@@ -26,4 +26,25 @@ class PlaylistFetcher @Inject constructor(private val client: OkHttpClient) {
             response.body?.string() ?: throw IOException("Empty playlist body")
         }
     }
+
+    /**
+     * Fetches a binary body (EPG guides are gzip/xz bytes). The caller MUST close the
+     * returned stream, which also closes the underlying OkHttp response.
+     */
+    suspend fun fetchBytes(url: String): java.io.InputStream = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "GreatestPlayer/0.1")
+            .build()
+
+        val response = client.newCall(request).execute()
+        if (!response.isSuccessful) {
+            response.close()
+            throw IOException("HTTP ${response.code} fetching EPG")
+        }
+        response.body?.byteStream() ?: run {
+            response.close()
+            throw IOException("Empty EPG body")
+        }
+    }
 }

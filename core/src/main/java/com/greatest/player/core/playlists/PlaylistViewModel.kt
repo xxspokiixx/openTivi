@@ -29,6 +29,8 @@ class PlaylistViewModel @Inject constructor(
     data class UiState(
         val playlists: List<PlaylistEntity> = emptyList(),
         val channels: List<ChannelEntity> = emptyList(),
+        /** channel tvgId -> current programme title (start <= now < stop). */
+        val epgNow: Map<String, String> = emptyMap(),
         val busy: Boolean = false,
         val message: String? = null,
     )
@@ -45,12 +47,16 @@ class PlaylistViewModel @Inject constructor(
         activePlaylistId.flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else repository.observeChannels(id)
         },
+        activePlaylistId.flatMapLatest { id ->
+            if (id == null) flowOf(emptyMap()) else repository.observeEpgNowForPlaylist(id)
+        },
         busy,
         message,
-    ) { playlists, channels, busyValue, messageValue ->
+    ) { playlists, channels, epgNow, busyValue, messageValue ->
         UiState(
             playlists = playlists,
             channels = channels,
+            epgNow = epgNow,
             busy = busyValue,
             message = messageValue,
         )
@@ -76,7 +82,13 @@ class PlaylistViewModel @Inject constructor(
             busy.value = true
             message.value = null
             repository.addXtreamPlaylist(host.trim(), user.trim(), pass.trim())
-                .onSuccess { message.value = null }
+                .onSuccess { id ->
+                    // Guide sync is best-effort (S8): a failure keeps the playlist and
+                    // only surfaces a message.
+                    repository.syncEpg(id)
+                        .onSuccess { message.value = null }
+                        .onFailure { message.value = "Guide could not be loaded: ${it.message}" }
+                }
                 .onFailure { message.value = "Could not load Xtream playlist: ${it.message}" }
             busy.value = false
         }

@@ -165,6 +165,13 @@ private fun PlaylistScreen(viewModel: PlaylistViewModel) {
                             .padding(vertical = 8.dp),
                     ) {
                         Text(text = channel.name, style = MaterialTheme.typography.bodyLarge)
+                        state.epgNow[channel.tvgId]?.let {
+                            Text(
+                                text = "Now: $it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         channel.groupName?.let {
                             Text(
                                 text = it,

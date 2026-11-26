@@ -2,14 +2,18 @@ package com.greatest.player.core.playlists
 
 import com.greatest.player.core.data.db.ChannelDao
 import com.greatest.player.core.data.db.ChannelEntity
+import com.greatest.player.core.data.db.EpgDao
+import com.greatest.player.core.data.db.EpgEntity
 import com.greatest.player.core.data.db.PlaylistDao
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.data.network.M3uParser
 import com.greatest.player.core.data.network.PlaylistFetcher
 import com.greatest.player.core.data.network.XtreamClient
+import com.greatest.player.core.data.network.XtreamEpgParser
 import com.greatest.player.core.data.network.XtreamParser
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,6 +26,7 @@ class PlaylistRepository @Inject constructor(
     private val database: com.greatest.player.core.data.db.GreatestDatabase,
     private val playlistDao: PlaylistDao,
     private val channelDao: ChannelDao,
+    private val epgDao: EpgDao,
     private val fetcher: PlaylistFetcher,
     private val xtreamClient: XtreamClient,
 ) {
@@ -100,4 +105,37 @@ class PlaylistRepository @Inject constructor(
         channelDao.deleteForPlaylist(id)
         playlistDao.deleteById(id)
     }
+
+    /**
+     * Fetches and replaces the XMLTV guide for a playlist (S8). Reads the Xtream
+     * credentials from the stored player_api base URL, so no re-entry is needed.
+     */
+    suspend fun syncEpg(playlistId: Long): Result<Unit> = runCatching {
+        val playlist = playlistDao.byId(playlistId)
+            ?: error("Playlist $playlistId not found")
+        val epgUrl = XtreamClient.epgUrlFromApiBase(playlist.url)
+            ?: error("Stored playlist URL is not a Xtream API base")
+        val programmes = fetcher.fetchBytes(epgUrl).use { stream ->
+            XtreamEpgParser.parse(stream)
+        }
+        val entities = programmes.map { draft ->
+            EpgEntity(
+                playlistId = playlistId,
+                tvgId = draft.tvgId,
+                start = draft.start,
+                stop = draft.stop,
+                title = draft.title,
+                desc = draft.desc,
+            )
+        }
+        database.withTransaction {
+            epgDao.deleteForPlaylist(playlistId)
+            epgDao.insertAll(entities)
+        }
+    }
+
+    /** Current programmes (start <= now < stop) for the playlist, keyed by channel tvgId. */
+    fun observeEpgNowForPlaylist(playlistId: Long): Flow<Map<String, String>> =
+        epgDao.observeNowForPlaylist(playlistId, System.currentTimeMillis())
+            .map { programmes -> programmes.associate { it.tvgId to it.title } }
 }

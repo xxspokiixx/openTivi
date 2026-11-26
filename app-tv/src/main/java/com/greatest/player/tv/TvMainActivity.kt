@@ -173,6 +173,14 @@ private fun ChannelGrid(viewModel: PlaylistViewModel) {
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2,
                         )
+                        state.epgNow[channel.tvgId]?.let {
+                            Text(
+                                text = "Now: $it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        }
                         channel.groupName?.let {
                             Text(
                                 text = it,

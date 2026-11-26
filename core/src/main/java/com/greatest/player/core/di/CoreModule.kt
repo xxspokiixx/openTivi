@@ -3,6 +3,7 @@ package com.greatest.player.core.di
 import android.content.Context
 import androidx.room.Room
 import com.greatest.player.core.data.db.ChannelDao
+import com.greatest.player.core.data.db.EpgDao
 import com.greatest.player.core.data.db.GreatestDatabase
 import com.greatest.player.core.data.db.PlaylistDao
 import com.greatest.player.core.player.VideoUpscaler
@@ -32,6 +33,9 @@ object CoreModule {
 
     @Provides
     fun provideChannelDao(database: GreatestDatabase): ChannelDao = database.channelDao()
+
+    @Provides
+    fun provideEpgDao(database: GreatestDatabase): EpgDao = database.epgDao()
 
     @Provides
     @Singleton

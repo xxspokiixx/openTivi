@@ -9,3 +9,12 @@ data class ChannelDraft(
     val logo: String? = null,
     val group: String? = null,
 )
+
+/** A programme parsed from XMLTV EPG data, before storage. */
+data class ProgrammeDraft(
+    val tvgId: String,
+    val start: Long,
+    val stop: Long?,
+    val title: String,
+    val desc: String? = null,
+)

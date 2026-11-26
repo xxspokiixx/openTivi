@@ -34,6 +34,7 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.gson)
+    implementation(libs.xz)
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.activity.ktx)
 
@@ -43,4 +44,5 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kxml2)
 }

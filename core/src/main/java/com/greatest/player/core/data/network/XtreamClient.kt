@@ -35,4 +35,28 @@ class XtreamClient @Inject constructor(private val fetcher: PlaylistFetcher) {
             "http://$trimmed"
         }
     }
+
+    companion object {
+        /**
+         * Rebuilds the XMLTV guide URL from a stored `player_api.php?username=U&password=P`
+         * base, so later guide refreshes need no credential re-entry. Null when the stored
+         * URL is not parseable or lacks credentials.
+         */
+        fun epgUrlFromApiBase(apiBase: String): String? = try {
+            val uri = java.net.URI(apiBase)
+            val params = uri.rawQuery.orEmpty().split('&').mapNotNull { pair ->
+                val eq = pair.indexOf('=')
+                if (eq > 0) {
+                    pair.substring(0, eq) to java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+                } else {
+                    null
+                }
+            }.toMap()
+            val user = params["username"] ?: return null
+            val pass = params["password"] ?: return null
+            "${uri.scheme}://${uri.authority}/xmltv.php?username=$user&password=$pass"
+        } catch (e: Exception) {
+            null
+        }
+    }
 }

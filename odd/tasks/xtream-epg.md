@@ -24,6 +24,31 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test)
   missing fields) + category mapping + URL building. `gradlew :core:test` green.
 - S6: Playback of a Xtream channel works through the existing PlayerActivity (no player
   changes) because stream URLs are stored fully-formed.
+- S7: `XtreamEpgParser` streams an XMLTV document (never DOM) into ProgrammeDraft
+  (channel `tvgId`, start/stop epoch millis from `yyyyMMddHHmmss Z` timestamps, title,
+  desc). Accepts plain, gzip (0x1f 0x8b magic) and xz (0xFD '7zXZ' magic) byte input.
+  Malformed entries/elements are skipped, never throws.
+- S8: `XtreamClient.epgUrl(host, user, pass)` builds `xmltv.php?username=U&password=P`;
+  `PlaylistRepository.syncEpg(playlistId)` fetches the panel XMLTV, parses and replaces
+  that playlist's programmes in one transaction. Triggered best-effort after a Xtream
+  playlist add succeeds: a sync failure must not fail the playlist add and surfaces as a
+  separate message.
+- S9: Room schema v2: `EpgEntity` (playlistId, tvgId, start, stop, title, desc; indices
+  on playlistId and tvgId) + `EpgDao` (replaceForPlaylist, observeNowForPlaylist(now)).
+  fallbackToDestructiveMigration already configured.
+- S10: Channel rows (mobile + TV) show the current programme title when one matches
+  (start <= now < stop) via the shared PlaylistViewModel state. Full guide grid is a
+  later task, not this unit.
+- S11: Unit tests: XMLTV fixture with 2 channels and 3 programmes (one malformed, one
+  missing stop), gzip and xz variants, timestamp conversion, URL building. `gradlew
+  :core:test` green; both apps assembleDebug.
+
+## Tasks (unit 2: EPG sync)
+
+- T5: S7,S11 — XtreamEpgParser + tests (RED → GREEN) — route: inline
+- T6: S8,S9 — epgUrl + fetchBytes + EpgRepository sync + Room v2 — route: inline
+- T7: S10 — now-playing in channel rows (mobile + TV) — route: inline
+- T8: device verification: fake panel serves XMLTV, guide shows on device — route: inline
 
 ## Tasks
 
@@ -58,3 +83,7 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test)
   `input keyevent 111` (ESC) does not dismiss the IME on this device — the Load button
   (y≈606) stayed covered and taps silently missed; BACK (keyevent 4) works. M3U control
   flow reproduced first to prove the tap harness.
+- L4 (2026-11-26): User: "continua". Unit 2 (EPG sync) started per blueprint item 3
+  ("EPG: XMLTV (gzip/xz) parse, per-playlist mapping, guide grid (mobile)"). Scope split
+  by parent: this unit = XMLTV parse + sync + now-playing rows; full guide grid stays a
+  later unit (UI-heavy, also touches TV item 5).

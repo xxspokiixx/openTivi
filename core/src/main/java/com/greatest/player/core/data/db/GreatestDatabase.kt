@@ -28,6 +28,20 @@ data class ChannelEntity(
     val tvgId: String? = null,
 )
 
+@Entity(
+    tableName = "epg",
+    indices = [androidx.room.Index("playlistId"), androidx.room.Index("tvgId")],
+)
+data class EpgEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val playlistId: Long,
+    val tvgId: String,
+    val start: Long,
+    val stop: Long?,
+    val title: String,
+    val desc: String? = null,
+)
+
 @Dao
 interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY id")
@@ -35,6 +49,9 @@ interface PlaylistDao {
 
     @Query("SELECT * FROM playlists ORDER BY id LIMIT 1")
     suspend fun first(): PlaylistEntity?
+
+    @Query("SELECT * FROM playlists WHERE id = :id")
+    suspend fun byId(id: Long): PlaylistEntity?
 
     @Insert
     suspend fun insert(playlist: PlaylistEntity): Long
@@ -55,12 +72,28 @@ interface ChannelDao {
     suspend fun deleteForPlaylist(playlistId: Long)
 }
 
+@Dao
+interface EpgDao {
+    @Query(
+        "SELECT * FROM epg WHERE playlistId = :playlistId AND start <= :now " +
+            "AND (stop IS NULL OR stop > :now) ORDER BY start"
+    )
+    fun observeNowForPlaylist(playlistId: Long, now: Long): Flow<List<EpgEntity>>
+
+    @Insert
+    suspend fun insertAll(programmes: List<EpgEntity>)
+
+    @Query("DELETE FROM epg WHERE playlistId = :playlistId")
+    suspend fun deleteForPlaylist(playlistId: Long)
+}
+
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class],
-    version = 1,
+    entities = [PlaylistEntity::class, ChannelEntity::class, EpgEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun channelDao(): ChannelDao
+    abstract fun epgDao(): EpgDao
 }
