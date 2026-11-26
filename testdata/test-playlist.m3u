@@ -1,0 +1,10 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="apple" tvg-name="Apple BipBop" group-title="Test",Apple BipBop HLS
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="mux" tvg-name="Mux Test" group-title="Test",Mux Test Stream
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="akamai" tvg-name="Akamai Live" group-title="Live",Akamai Live Test
+https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8
+#EXTINF:-1 tvg-id="garbage-demo" group-title="Test",Tolerance Channel
+this line is garbage
+https://test-streams.mux.dev/pts_shift/master.m3u8
