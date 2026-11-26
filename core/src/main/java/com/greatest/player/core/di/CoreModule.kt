@@ -1,0 +1,48 @@
+package com.greatest.player.core.di
+
+import android.content.Context
+import androidx.room.Room
+import com.greatest.player.core.data.db.ChannelDao
+import com.greatest.player.core.data.db.GreatestDatabase
+import com.greatest.player.core.data.db.PlaylistDao
+import com.greatest.player.core.player.NoopUpscaler
+import com.greatest.player.core.player.VideoUpscaler
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object CoreModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): GreatestDatabase =
+        Room.databaseBuilder(context, GreatestDatabase::class.java, "greatest.db")
+            .fallbackToDestructiveMigration()
+            .build()
+
+    @Provides
+    fun providePlaylistDao(database: GreatestDatabase): PlaylistDao = database.playlistDao()
+
+    @Provides
+    fun provideChannelDao(database: GreatestDatabase): ChannelDao = database.channelDao()
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient =
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+
+    @Provides
+    @Singleton
+    fun provideUpscaler(): VideoUpscaler = NoopUpscaler()
+}
