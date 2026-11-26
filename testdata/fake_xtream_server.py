@@ -11,6 +11,7 @@ Run: python testdata/fake_xtream_server.py [port]
 import http.server
 import json
 import os
+import time
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,10 +34,30 @@ STREAMS = [
         "stream_type": "live",
         "stream_id": 102,
         "stream_icon": "",
-        "epg_channel_id": "",
+        "epg_channel_id": "fx.2",
         "category_id": "1",
     },
 ]
+
+
+def xmltv_body():
+    """Guide around 'now' so the app always has a current programme to show."""
+    def stamp(epoch):
+        # localtime + %z keeps wall clock and offset consistent, so the XMLTV
+        # timestamps parse back to the intended epochs.
+        return time.strftime("%Y%m%d%H%M%S %z", time.localtime(epoch))
+
+    now = time.time()
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n'
+        f'  <programme start="{stamp(now - 600)}" stop="{stamp(now + 1800)}" channel="fx.1">\n'
+        "    <title>Fake News Hour</title>\n    <desc>Live from the fake panel</desc>\n"
+        "  </programme>\n"
+        f'  <programme start="{stamp(now - 300)}" stop="{stamp(now + 2400)}" channel="fx.2">\n'
+        "    <title>Apple Morning Show</title>\n"
+        "  </programme>\n"
+        "</tv>\n"
+    )
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -45,6 +66,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.endswith("/xmltv.php"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml")
+            self.end_headers()
+            self.wfile.write(xmltv_body().encode())
+            return
         if parsed.path.endswith("/player_api.php"):
             query = urllib.parse.parse_qs(parsed.query)
             action = query.get("action", [""])[0]
@@ -52,6 +79,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 body = json.dumps(CATEGORIES)
             elif action == "get_live_streams":
                 body = json.dumps(STREAMS)
+            elif action == "get_short_epg":
+                body = json.dumps({"epg_listings": []})
             else:
                 body = json.dumps({"user_info": {"auth": 1}})
             self.send_response(200)

@@ -12,8 +12,10 @@ import com.greatest.player.core.data.network.XtreamClient
 import com.greatest.player.core.data.network.XtreamEpgParser
 import com.greatest.player.core.data.network.XtreamParser
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -115,8 +117,12 @@ class PlaylistRepository @Inject constructor(
             ?: error("Playlist $playlistId not found")
         val epgUrl = XtreamClient.epgUrlFromApiBase(playlist.url)
             ?: error("Stored playlist URL is not a Xtream API base")
-        val programmes = fetcher.fetchBytes(epgUrl).use { stream ->
-            XtreamEpgParser.parse(stream)
+        // Read the network stream on IO: parse on the caller (Main) would throw
+        // NetworkOnMainThreadException, silently swallowed by the parser's runCatching.
+        val programmes = withContext(Dispatchers.IO) {
+            fetcher.fetchBytes(epgUrl).use { stream ->
+                XtreamEpgParser.parse(stream)
+            }
         }
         val entities = programmes.map { draft ->
             EpgEntity(
