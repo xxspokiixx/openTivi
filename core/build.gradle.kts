@@ -38,6 +38,7 @@ dependencies {
 
     api(libs.media3.exoplayer)
     api(libs.media3.ui)
+    implementation(libs.media3.effect)
     implementation(libs.media3.exoplayer.hls)
 
     testImplementation(libs.junit)

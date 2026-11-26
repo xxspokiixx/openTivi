@@ -6,7 +6,9 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -32,13 +34,26 @@ class PlayerActivity : ComponentActivity() {
 
         playerView = PlayerView(this).also { setContentView(it) }
 
-        player = ExoPlayer.Builder(this).build().also { exo ->
-            exo.setVideoEffects(upscaler.effects())
-            exo.setMediaItem(MediaItem.fromUri(url))
-            exo.prepare()
-            exo.playWhenReady = true
-            playerView?.player = exo
-        }
+        // IPTV servers commonly filter by User-Agent and redirect across protocols.
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("GreatestPlayer/0.1")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .build()
+            .also { exo ->
+                val effects = upscaler.effects()
+                if (effects.isNotEmpty()) {
+                    exo.setVideoEffects(effects)
+                }
+                exo.setMediaItem(MediaItem.fromUri(url))
+                exo.prepare()
+                exo.playWhenReady = true
+                playerView?.player = exo
+            }
     }
 
     override fun onDestroy() {
