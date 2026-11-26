@@ -29,14 +29,18 @@ Branch: main (fresh repository) · Delivery strategy: single-pr · Test runner: 
 
 ## Tasks
 
-- T1: S1 — Gradle skeleton (catalog, root+module build files, gradle.properties, local.properties,
-  .gitignore, git init) — route: inline — commit: (see Log)
-- T2: S2,S3 — M3U parser (RED test first, then implementation, GREEN) — route: inline
-- T3: S4 — Room entities/DAOs/db + OkHttp fetcher + repository + Hilt modules — route: inline
-- T4: S5 — app-mobile UI slice (playlist add → list → player) — route: inline
-- T5: S6 — app-tv TV shell (grid + player) — route: inline
-- T6: S7 — VideoUpscaler extension point + docs/06-upscaler-anime4k.md — route: inline
-- T7: Docs sync (blueprint structure note) — route: inline
+- T1: S1 — Gradle skeleton — route: inline — DONE, commit bc20ca8 (+catalog fix, see Log L3)
+- T2: S2,S3 — M3U parser — route: inline — DONE, RED observed (2 failed with stub), GREEN
+  3/3 (M3uParserTest), commit 9a4f515
+- T3: S4 — Room store + fetcher + repository + DI — route: inline — DONE, commit 9a4f515
+- T4: S5 — app-mobile UI slice — route: inline — DONE, commit ec58b91 (assembleDebug OK)
+- T5: S6 — app-tv TV shell — route: inline — DONE, commit 0d9078f (assembleDebug OK)
+- T6: S7 — VideoUpscaler hook + docs/06 — route: inline — DONE, commits 9a4f515/1f2aefb
+- T7: Docs sync — route: inline — DONE, commit 1f2aefb
+
+Verification evidence (2026-11-26): `gradlew :core:test :app-mobile:assembleDebug
+:app-tv:assembleDebug` → BUILD SUCCESSFUL; M3uParserTest 3/3; app-mobile-debug.apk +
+app-tv-debug.apk produced.
 
 ## Log
 
@@ -46,6 +50,11 @@ Branch: main (fresh repository) · Delivery strategy: single-pr · Test runner: 
   Gradle 9.9.2 + built-in Kotlin (kotlin-android plugin removed per AGP 9 migration docs;
   jvmTarget inherits from compileOptions; KGP aligned to 2.4.21 via kotlin-compose plugin
   declaration). minSdk raised 24→26 (adaptive icons without pre-26 fallback; S1 updated).
+- L3 (2026-11-26): compileSdk 36→37.2 (Compose BOM 2026.11.01 requires ≥37.1; platform
+  android-37.2 installed via sdkmanager; DSL `compileSdk { version = release(37) { minorApiLevel = 2 } }`).
+  Hilt requires @AndroidEntryPoint activities to extend androidx.activity.ComponentActivity
+  (PlayerActivity migrated; activity-ktx added to core). app-tv needed compose-material3 for
+  shared Material3 widgets alongside tv-material. Version catalog missed in first commit — added.
 - L1 (2026-11-26): User: "nos ayudaria la parte de emulador + Frida antes de continuar? si no,
   continuemos con el scaffolding, y para el reproductor quiero agregar el upscaler
   https://github.com/TianZerL/Anime4KCPP para el reproductor por default". Decision recorded:
