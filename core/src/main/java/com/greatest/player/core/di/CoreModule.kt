@@ -5,8 +5,8 @@ import androidx.room.Room
 import com.greatest.player.core.data.db.ChannelDao
 import com.greatest.player.core.data.db.GreatestDatabase
 import com.greatest.player.core.data.db.PlaylistDao
-import com.greatest.player.core.player.NoopUpscaler
 import com.greatest.player.core.player.VideoUpscaler
+import com.greatest.player.core.player.anime4k.Anime4kUpscaler
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -44,5 +44,5 @@ object CoreModule {
 
     @Provides
     @Singleton
-    fun provideUpscaler(): VideoUpscaler = NoopUpscaler()
+    fun provideUpscaler(): VideoUpscaler = Anime4kUpscaler()
 }
