@@ -45,10 +45,17 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test)
 
 ## Tasks (unit 2: EPG sync)
 
-- T5: S7,S11 — XtreamEpgParser + tests (RED → GREEN) — route: inline
-- T6: S8,S9 — epgUrl + fetchBytes + EpgRepository sync + Room v2 — route: inline
-- T7: S10 — now-playing in channel rows (mobile + TV) — route: inline
-- T8: device verification: fake panel serves XMLTV, guide shows on device — route: inline
+- T5: S7,S11 — XtreamEpgParser + tests (RED → GREEN) — route: inline — DONE, commit
+  1b27339; XtreamEpgParserTest 4/4 (plain, gzip, xz, garbage), RED observed as compile
+  failure before the parser existed
+- T6: S8,S9 — epgUrl + fetchBytes + EpgRepository sync + Room v2 — route: inline — DONE,
+  commit 1b27339 (schema 2.json exported); XtreamClientTest 2/2 for epgUrlFromApiBase
+- T7: S10 — now-playing in channel rows (mobile + TV) — route: inline — DONE, commit
+  1b27339; UiState.epgNow map (tvgId -> title) via EpgDao.observeNowForPlaylist
+- T8: device verification: fake panel serves XMLTV, guide shows on device — route:
+  inline — DONE: fresh pm clear → Xtream wizard → both rows show current programme
+  ("Now: Apple Morning Show", "Now: Fake News Hour"). Two bugs found on device and
+  fixed in commit e06bbed (see L5).
 
 ## Tasks
 
@@ -87,3 +94,13 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test)
   ("EPG: XMLTV (gzip/xz) parse, per-playlist mapping, guide grid (mobile)"). Scope split
   by parent: this unit = XMLTV parse + sync + now-playing rows; full guide grid stays a
   later unit (UI-heavy, also touches TV item 5).
+- L5 (2026-11-26): Two device-run bugs, both invisible to JVM tests. (1) fetchBytes
+  returned the OkHttp stream outside withContext(IO), so the parser read the network on
+  the Main thread → NetworkOnMainThreadException swallowed by the parser's runCatching
+  into an empty list: empty epg table, no error message. Fix: parse inside
+  withContext(Dispatchers.IO) in syncEpg. Lesson: a runCatching-to-empty parser hides
+  Android-only exceptions; JVM suites cannot catch threading violations. (2) Fixture
+  generator used time.gmtime (UTC wall clock) with %z (local offset) → programme epochs
+  ~16h in the future; fixed with time.localtime. Also: a stale python http.server from
+  a previous session held port 8765 and served the old fixture — check the port owner
+  before blaming the app.
