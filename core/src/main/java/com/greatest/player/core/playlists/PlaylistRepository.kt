@@ -6,19 +6,24 @@ import com.greatest.player.core.data.db.PlaylistDao
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.data.network.M3uParser
 import com.greatest.player.core.data.network.PlaylistFetcher
+import com.greatest.player.core.data.network.XtreamClient
+import com.greatest.player.core.data.network.XtreamParser
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Central store of playlists and channels. All playlist additions go through
- * [addPlaylist] so fetch → parse → store stays consistent in one transaction.
+ * [addPlaylist]/[addXtreamPlaylist] so fetch → parse → store stays consistent.
  */
 @Singleton
 class PlaylistRepository @Inject constructor(
+    private val database: com.greatest.player.core.data.db.GreatestDatabase,
     private val playlistDao: PlaylistDao,
     private val channelDao: ChannelDao,
     private val fetcher: PlaylistFetcher,
+    private val xtreamClient: XtreamClient,
 ) {
     fun observePlaylists(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
@@ -47,6 +52,49 @@ class PlaylistRepository @Inject constructor(
         )
         playlistId
     }
+
+    /** Fetches live streams from an Xtream Codes panel and stores them as a playlist. */
+    suspend fun addXtreamPlaylist(host: String, user: String, pass: String): Result<Long> =
+        runCatching {
+            val categories = XtreamParser.parseCategories(
+                xtreamClient.fetchLiveCategories(host, user, pass)
+            )
+            val drafts = XtreamParser.parseLiveStreams(
+                json = xtreamClient.fetchLiveStreams(host, user, pass),
+                host = host,
+                user = user,
+                pass = pass,
+                categories = categories,
+                streamUrlBuilder = { streamId -> xtreamClient.streamUrl(host, user, pass, streamId) },
+            )
+            if (drafts.isEmpty()) {
+                error("Xtream server returned no channels (check credentials)")
+            }
+            // Playlist + channels stored atomically (S4): a failure mid-store must not
+            // leave an empty playlist behind.
+            database.withTransaction {
+                val playlistId = playlistDao.insert(
+                    PlaylistEntity(
+                        // Stored for later EPG sync and credential refresh.
+                        name = "Xtream: ${host.removePrefix("http://").removePrefix("https://")}",
+                        url = xtreamClient.apiBase(host, user, pass),
+                    )
+                )
+                channelDao.insertAll(
+                    drafts.map { draft ->
+                        ChannelEntity(
+                            playlistId = playlistId,
+                            name = draft.name,
+                            url = draft.url,
+                            logo = draft.logo,
+                            groupName = draft.group,
+                            tvgId = draft.tvgId,
+                        )
+                    }
+                )
+                playlistId
+            }
+        }
 
     suspend fun deletePlaylist(id: Long) {
         channelDao.deleteForPlaylist(id)

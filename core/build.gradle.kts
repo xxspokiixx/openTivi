@@ -33,6 +33,7 @@ dependencies {
     ksp(libs.hilt.compiler)
 
     implementation(libs.okhttp)
+    implementation(libs.gson)
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.activity.ktx)
 

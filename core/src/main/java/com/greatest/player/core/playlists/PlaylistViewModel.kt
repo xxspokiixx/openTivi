@@ -69,4 +69,16 @@ class PlaylistViewModel @Inject constructor(
             busy.value = false
         }
     }
+
+    fun addXtreamPlaylist(host: String, user: String, pass: String) {
+        if (host.isBlank() || user.isBlank()) return
+        viewModelScope.launch {
+            busy.value = true
+            message.value = null
+            repository.addXtreamPlaylist(host.trim(), user.trim(), pass.trim())
+                .onSuccess { message.value = null }
+                .onFailure { message.value = "Could not load Xtream playlist: ${it.message}" }
+            busy.value = false
+        }
+    }
 }
