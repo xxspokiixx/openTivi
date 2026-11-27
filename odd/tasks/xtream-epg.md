@@ -42,6 +42,33 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test)
 - S11: Unit tests: XMLTV fixture with 2 channels and 3 programmes (one malformed, one
   missing stop), gzip and xz variants, timestamp conversion, URL building. `gradlew
   :core:test` green; both apps assembleDebug.
+- S12: `EpgDao.observeForWindow(playlistId, windowStart, windowEnd)` returns programmes
+  overlapping [windowStart, windowEnd) ordered by start;
+  `PlaylistRepository.observeGuideForPlaylist` combines channels + window programmes.
+- S13: `GuideLayout` (pure, JVM-testable): clamps programmes to the window, builds
+  per-channel blocks (width from duration at 3dp/min, min 64dp), marks the block
+  containing `now`, formats "HH:mm" labels, computes header ticks every 30 minutes.
+  Known simplification (shortcut: gaps between programmes collapse visually, upgrade
+  when the grid needs filler blocks).
+- S14: Mobile `GuideActivity` (core/guide, declared in app-mobile manifest like
+  PlayerActivity): 30-min tick header + channel rows with shared horizontal scroll,
+  now-highlighted block, tapping a block plays that channel; "Guide" button on the
+  mobile channel screen. TV entry stays for blueprint item 5.
+- S15: `gradlew :core:test :app-mobile:assembleDebug` green; device verification with
+  the fake panel: grid renders programme blocks and tapping one starts playback.
+
+## Tasks (unit 3: guide grid, mobile)
+
+- T9: S13 — GuideLayout + tests (RED → GREEN) — route: inline — DONE, commit 950e48b;
+  GuideLayoutTest 4/4 (clamping+now, null stop, placeholder, ticks); RED observed as
+  2 failures (zone mismatch in the test itself — fixed by injecting UTC)
+- T10: S12 — DAO window query + repository flow — route: inline — DONE, commit 950e48b
+- T11: S14 — GuideActivity + GuideViewModel + manifest + Guide button — route: inline —
+  DONE, commit 950e48b; placed in app-mobile (core has no Compose deps; TV is item 5)
+- T12: S15 — device verification — route: inline — DONE: fresh wizard run → Guide button
+  → grid renders ticks every 30 min from 17:30, both channels with 5 clamped blocks
+  ("Sports Prime 17:24" = clamped to window start), tap "Movie Marathon" → PlayerActivity
+  resumed, 0 playback errors, CPU 126% decoding.
 
 ## Tasks (unit 2: EPG sync)
 
@@ -104,3 +131,8 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test)
   ~16h in the future; fixed with time.localtime. Also: a stale python http.server from
   a previous session held port 8765 and served the old fixture — check the port owner
   before blaming the app.
+- L7 (2026-11-26): User: "continua". Unit 3 (guide grid, mobile) implemented: pure
+  GuideLayout (clamping/widths/ticks, zone injected for determinism) + GuideActivity in
+  app-mobile with shared horizontal scroll across rows. Known simplification (S13
+  shortcut): gaps between programmes collapse — filler blocks deferred. Engram mirror
+  degraded ([foreign-project] + HTTP degradation notices) — local doc authoritative.
