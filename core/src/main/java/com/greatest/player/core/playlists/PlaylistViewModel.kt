@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Shared state for both UIs (mobile and TV): the first playlist is the active one
- * until per-playlist switching lands.
+ * Shared state for both UIs (mobile and TV): everything derives from the persisted
+ * active playlist selection, so playlist switching updates every screen.
  */
 @HiltViewModel
 class PlaylistViewModel @Inject constructor(
@@ -28,6 +28,8 @@ class PlaylistViewModel @Inject constructor(
 
     data class UiState(
         val playlists: List<PlaylistEntity> = emptyList(),
+        val activePlaylistId: Long? = null,
+        val channelCounts: Map<Long, Int> = emptyMap(),
         val channels: List<ChannelEntity> = emptyList(),
         /** channel tvgId -> current programme title (start <= now < stop). */
         val epgNow: Map<String, String> = emptyMap(),
@@ -38,29 +40,39 @@ class PlaylistViewModel @Inject constructor(
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
 
-    private val activePlaylistId = repository.observePlaylists()
-        .map { it.firstOrNull()?.id }
-        .distinctUntilChanged()
+    private val meta = combine(
+        repository.observePlaylists(),
+        repository.observeActivePlaylistId(),
+        repository.observeChannelCounts(),
+    ) { playlists, activeId, counts -> Triple(playlists, activeId, counts) }
 
     val uiState: StateFlow<UiState> = combine(
-        repository.observePlaylists(),
-        activePlaylistId.flatMapLatest { id ->
+        meta,
+        repository.observeActivePlaylistId().flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else repository.observeChannels(id)
         },
-        activePlaylistId.flatMapLatest { id ->
+        repository.observeActivePlaylistId().flatMapLatest { id ->
             if (id == null) flowOf(emptyMap()) else repository.observeEpgNowForPlaylist(id)
         },
         busy,
         message,
-    ) { playlists, channels, epgNow, busyValue, messageValue ->
+    ) { (playlists, activeId, counts), channels, epgNow, busyValue, messageValue ->
         UiState(
             playlists = playlists,
+            activePlaylistId = activeId,
+            channelCounts = counts,
             channels = channels,
             epgNow = epgNow,
             busy = busyValue,
             message = messageValue,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
+
+    fun setActivePlaylist(id: Long) = repository.setActivePlaylist(id)
+
+    fun deletePlaylist(id: Long) {
+        viewModelScope.launch { repository.deletePlaylist(id) }
+    }
 
     fun addPlaylist(url: String) {
         val trimmed = url.trim()

@@ -29,6 +29,7 @@
             android:theme="@style/Theme.Greatest.Player" />
 
         <activity android:name="com.greatest.player.guide.GuideActivity" />
+        <activity android:name="com.greatest.player.playlists.PlaylistsActivity" />
     </application>
 
 </manifest>

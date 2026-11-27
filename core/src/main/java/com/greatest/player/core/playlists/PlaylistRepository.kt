@@ -14,10 +14,14 @@ import com.greatest.player.core.data.network.XtreamParser
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val KEY_ACTIVE_PLAYLIST = "active_playlist_id"
 
 /**
  * Central store of playlists and channels. All playlist additions go through
@@ -25,6 +29,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class PlaylistRepository @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val database: com.greatest.player.core.data.db.GreatestDatabase,
     private val playlistDao: PlaylistDao,
     private val channelDao: ChannelDao,
@@ -32,6 +37,25 @@ class PlaylistRepository @Inject constructor(
     private val fetcher: PlaylistFetcher,
     private val xtreamClient: XtreamClient,
 ) {
+    private val prefs =
+        context.getSharedPreferences("greatest", android.content.Context.MODE_PRIVATE)
+    private val storedActiveId = MutableStateFlow(prefs.getLong(KEY_ACTIVE_PLAYLIST, -1L))
+
+    /** Persists and re-publishes the active playlist selection (S16). */
+    fun setActivePlaylist(id: Long) {
+        prefs.edit().putLong(KEY_ACTIVE_PLAYLIST, id).apply()
+        storedActiveId.value = id
+    }
+
+    fun observeActivePlaylistId(): Flow<Long?> = combine(
+        storedActiveId,
+        playlistDao.observeAll(),
+    ) { stored, playlists -> ActivePlaylistResolver.resolve(stored, playlists) }
+
+    fun observeChannelCounts(): Flow<Map<Long, Int>> =
+        channelDao.observeChannelCounts()
+            .map { counts -> counts.associate { it.playlistId to it.count } }
+
     fun observePlaylists(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
     fun observeChannels(playlistId: Long): Flow<List<ChannelEntity>> =
@@ -104,6 +128,7 @@ class PlaylistRepository @Inject constructor(
         }
 
     suspend fun deletePlaylist(id: Long) {
+        epgDao.deleteForPlaylist(id)
         channelDao.deleteForPlaylist(id)
         playlistDao.deleteById(id)
     }

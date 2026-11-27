@@ -60,10 +60,16 @@ interface PlaylistDao {
     suspend fun deleteById(id: Long)
 }
 
+/** Channel count per playlist for the manager screen. */
+data class PlaylistChannelCount(val playlistId: Long, val count: Int)
+
 @Dao
 interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY name COLLATE NOCASE")
     fun observeForPlaylist(playlistId: Long): Flow<List<ChannelEntity>>
+
+    @Query("SELECT playlistId, COUNT(*) as count FROM channels GROUP BY playlistId")
+    fun observeChannelCounts(): Flow<List<PlaylistChannelCount>>
 
     @Insert
     suspend fun insertAll(channels: List<ChannelEntity>)

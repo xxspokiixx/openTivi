@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.guide.GuideActivity
+import com.greatest.player.playlists.PlaylistsActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -163,8 +164,13 @@ private fun PlaylistScreen(viewModel: PlaylistViewModel) {
                     text = "Channels (${state.channels.size})",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                TextButton(onClick = { GuideActivity.start(context) }) {
-                    Text("Guide")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { PlaylistsActivity.start(context) }) {
+                        Text("Playlists")
+                    }
+                    TextButton(onClick = { GuideActivity.start(context) }) {
+                        Text("Guide")
+                    }
                 }
             }
 
