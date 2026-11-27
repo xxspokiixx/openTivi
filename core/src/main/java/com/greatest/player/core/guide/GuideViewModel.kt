@@ -1,8 +1,7 @@
-package com.greatest.player.guide
+package com.greatest.player.core.guide
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.greatest.player.core.guide.GuideLayout
 import com.greatest.player.core.playlists.PlaylistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -15,8 +14,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Guide grid state: channel rows over a shared 4-hour timeline (30 min before now),
- * 30-minute tick header, tap a programme to play its channel.
+ * Guide grid state shared by mobile and TV: channel rows over a 4-hour timeline
+ * (30 min before now), 30-minute tick header, tap a programme to play its channel.
  */
 @HiltViewModel
 class GuideViewModel @Inject constructor(repository: PlaylistRepository) : ViewModel() {

@@ -26,7 +26,7 @@ import com.greatest.player.core.player.PlayerActivity
 
 /** Guide grid body shared by the Guide tab and the standalone activity (S14). */
 @Composable
-fun GuideScreenContent(state: GuideViewModel.UiState) {
+fun GuideScreenContent(state: com.greatest.player.core.guide.GuideViewModel.UiState) {
     val hScroll = rememberScrollState()
 
     Column {

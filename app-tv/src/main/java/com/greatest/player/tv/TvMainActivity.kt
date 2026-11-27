@@ -4,193 +4,482 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Surface
+import coil.compose.AsyncImage
+import com.greatest.player.core.data.db.ChannelEntity
+import com.greatest.player.core.data.db.PlaylistEntity
+import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.tv.ui.GreatestTvTheme
 import dagger.hilt.android.AndroidEntryPoint
 
+/** TV home: TiviMate-style left sidebar with Live TV / Guide / Favorites / Playlists. */
 @AndroidEntryPoint
 class TvMainActivity : ComponentActivity() {
 
     private val viewModel: PlaylistViewModel by viewModels()
+    private val guideViewModel: GuideViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                ChannelGrid(viewModel)
+            GreatestTvTheme {
+                TvHome(viewModel, guideViewModel)
+            }
+        }
+    }
+}
+
+private enum class Section(val label: String) {
+    LIVE_TV("Live TV"),
+    GUIDE("Guide"),
+    FAVORITES("Favorites"),
+    PLAYLISTS("Playlists"),
+}
+
+@Composable
+private fun TvHome(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel) {
+    val state by viewModel.uiState.collectAsState()
+    val guideState by guideViewModel.state.collectAsState()
+    val context = LocalContext.current
+    var section by remember { mutableStateOf(Section.LIVE_TV) }
+
+    Row(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(
+            modifier = Modifier
+                .width(220.dp)
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Greatest",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp),
+            )
+            Section.entries.forEach { item ->
+                val selected = section == item
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                        .clickable { section = item }
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f).padding(16.dp)) {
+            when (section) {
+                Section.LIVE_TV -> TvChannelGrid(state) { channel ->
+                    PlayerActivity.start(context, channel.url, channel.id)
+                }
+                Section.GUIDE -> TvGuideScreen(guideState)
+                Section.FAVORITES -> TvChannelGrid(
+                    state = state,
+                    channels = state.channels.filter { it.isFavorite },
+                ) { channel ->
+                    PlayerActivity.start(context, channel.url, channel.id)
+                }
+                Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
     }
 }
 
 @Composable
-private fun darkColorScheme() = androidx.compose.material3.darkColorScheme()
-
-private enum class SetupMode { M3U, XTREAM }
+private fun TvChannelGrid(
+    state: PlaylistViewModel.UiState,
+    channels: List<ChannelEntity> = state.channels,
+    onPlay: (ChannelEntity) -> Unit,
+) {
+    if (channels.isEmpty()) {
+        Text("No channels", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(channels, key = { it.id }) { channel ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.shapes.medium,
+                    )
+                    .clickable { onPlay(channel) }
+                    .padding(12.dp),
+            ) {
+                Column {
+                    if (channel.logo != null) {
+                        AsyncImage(
+                            model = channel.logo,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(width = 120.dp, height = 64.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 120.dp, height = 64.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = channel.name.take(1).uppercase(),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = channel.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    state.epgNow[channel.tvgId]?.let {
+                        Text(
+                            text = "Now: $it",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
-private fun ChannelGrid(viewModel: PlaylistViewModel) {
-    val state by viewModel.uiState.collectAsState()
+private fun TvGuideScreen(state: GuideViewModel.UiState) {
+    val hScroll = androidx.compose.foundation.rememberScrollState()
     val context = LocalContext.current
-    var mode by remember { mutableStateOf(SetupMode.M3U) }
+
+    Column {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
+            val ticks = state.ticks
+            if (ticks.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(TV_LABEL_DP.dp + ticks[0].offsetDp.dp))
+                ticks.forEachIndexed { index, tick ->
+                    val nextOffset = ticks.getOrNull(index + 1)?.offsetDp
+                        ?: (tick.offsetDp + 90)
+                    Box(modifier = Modifier.width((nextOffset - tick.offsetDp).dp)) {
+                        Text(text = tick.label, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        state.rows.forEach { row ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = row.channelName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .width(TV_LABEL_DP.dp)
+                        .padding(end = 8.dp),
+                    maxLines = 2,
+                )
+                Row(modifier = Modifier.weight(1f).horizontalScroll(hScroll)) {
+                    row.blocks.forEach { block ->
+                        Box(
+                            modifier = Modifier
+                                .width(block.widthDp.dp)
+                                .height(64.dp)
+                                .padding(horizontal = 1.dp)
+                                .background(
+                                    if (block.isNow) {
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    MaterialTheme.shapes.small,
+                                )
+                                .clickable {
+                                    PlayerActivity.start(context, row.channelUrl, row.channelId)
+                                }
+                                .padding(8.dp),
+                        ) {
+                            Column {
+                                Text(
+                                    text = block.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                )
+                                if (block.startLabel.isNotBlank()) {
+                                    Text(
+                                        text = block.startLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val TV_LABEL_DP = 140
+
+@Composable
+private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {
+    var pendingDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Playlists",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            TextButton(onClick = { showAdd = !showAdd }) {
+                Text(if (showAdd) "Close" else "Add playlist")
+            }
+        }
+
+        if (showAdd) {
+            TvAddPlaylistForm(viewModel, state.busy)
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(state.playlists, key = { it.id }) { playlist ->
+                val isActive = playlist.id == state.activePlaylistId
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .background(
+                            if (isActive) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            MaterialTheme.shapes.medium,
+                        )
+                        .clickable {
+                            viewModel.setActivePlaylist(playlist.id)
+                        }
+                        .padding(12.dp),
+                ) {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = "${state.channelCounts[playlist.id] ?: 0} channels" +
+                                    if (isActive) " · Active" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { pendingDelete = playlist }) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete playlist?") },
+            text = {
+                Text("\"${playlist.name}\" and its channels and guide data will be removed.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deletePlaylist(playlist.id)
+                    pendingDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+private enum class TvSetupMode { M3U, XTREAM }
+
+@Composable
+private fun TvAddPlaylistForm(viewModel: PlaylistViewModel, busy: Boolean) {
+    var mode by remember { mutableStateOf(TvSetupMode.M3U) }
     var url by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(text = "Greatest TV", style = MaterialTheme.typography.headlineMedium)
-
-        if (state.playlists.isEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = mode == SetupMode.M3U,
-                    onClick = { mode = SetupMode.M3U },
-                    label = { Text("M3U URL") },
-                )
-                FilterChip(
-                    selected = mode == SetupMode.XTREAM,
-                    onClick = { mode = SetupMode.XTREAM },
-                    label = { Text("Xtream Codes") },
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { mode = TvSetupMode.M3U }) {
+                Text(
+                    "M3U URL",
+                    color = if (mode == TvSetupMode.M3U) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
-
-            when (mode) {
-                SetupMode.M3U -> {
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text("Playlist URL (M3U)") },
-                        modifier = Modifier.width(560.dp),
-                        singleLine = true,
-                    )
-                }
-
-                SetupMode.XTREAM -> {
-                    OutlinedTextField(
-                        value = host,
-                        onValueChange = { host = it },
-                        label = { Text("Server (e.g. mypanel.tv:8080)") },
-                        modifier = Modifier.width(560.dp),
-                        singleLine = true,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = user,
-                            onValueChange = { user = it },
-                            label = { Text("Username") },
-                            modifier = Modifier.width(270.dp),
-                            singleLine = true,
-                        )
-                        OutlinedTextField(
-                            value = pass,
-                            onValueChange = { pass = it },
-                            label = { Text("Password") },
-                            modifier = Modifier.width(270.dp),
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                        )
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = {
-                        when (mode) {
-                            SetupMode.M3U -> viewModel.addPlaylist(url)
-                            SetupMode.XTREAM -> viewModel.addXtreamPlaylist(host, user, pass)
-                        }
-                        url = ""
-                        host = ""
-                        user = ""
-                        pass = ""
+            TextButton(onClick = { mode = TvSetupMode.XTREAM }) {
+                Text(
+                    "Xtream Codes",
+                    color = if (mode == TvSetupMode.XTREAM) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    enabled = !state.busy && when (mode) {
-                        SetupMode.M3U -> url.isNotBlank()
-                        SetupMode.XTREAM -> host.isNotBlank() && user.isNotBlank()
-                    },
-                ) {
-                    Text("Load playlist")
-                }
+                )
             }
         }
 
-        state.message?.let {
-            Text(text = it, color = MaterialTheme.colorScheme.error)
+        when (mode) {
+            TvSetupMode.M3U -> {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Playlist URL (M3U)") },
+                    modifier = Modifier.width(560.dp),
+                    singleLine = true,
+                )
+            }
+
+            TvSetupMode.XTREAM -> {
+                OutlinedTextField(
+                    value = host,
+                    onValueChange = { host = it },
+                    label = { Text("Server (e.g. mypanel.tv:8080)") },
+                    modifier = Modifier.width(560.dp),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = { user = it },
+                    label = { Text("Username") },
+                    modifier = Modifier.width(270.dp),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("Password") },
+                    modifier = Modifier.width(270.dp),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+            }
         }
 
-        Text(
-            text = "Channels (${state.channels.size})",
-            style = MaterialTheme.typography.titleMedium,
-        )
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        TextButton(
+            onClick = {
+                when (mode) {
+                    TvSetupMode.M3U -> viewModel.addPlaylist(url)
+                    TvSetupMode.XTREAM -> viewModel.addXtreamPlaylist(host, user, pass)
+                }
+                url = ""
+                host = ""
+                user = ""
+                pass = ""
+            },
+            enabled = !busy && when (mode) {
+                TvSetupMode.M3U -> url.isNotBlank()
+                TvSetupMode.XTREAM -> host.isNotBlank() && user.isNotBlank()
+            },
         ) {
-            items(state.channels, key = { it.id }) { channel ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { PlayerActivity.start(context, channel.url, channel.id) },
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = channel.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 2,
-                        )
-                        state.epgNow[channel.tvgId]?.let {
-                            Text(
-                                text = "Now: $it",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                            )
-                        }
-                        channel.groupName?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
+            Text("Load playlist")
         }
     }
 }

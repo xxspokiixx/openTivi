@@ -62,8 +62,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.guide.GuideScreenContent
-import com.greatest.player.guide.GuideViewModel
 import com.greatest.player.playlists.PlaylistsActivity
 import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
