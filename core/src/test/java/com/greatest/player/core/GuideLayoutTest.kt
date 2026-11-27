@@ -42,6 +42,7 @@ class GuideLayoutTest {
         )
 
         assertEquals(1, rows.size)
+        assertEquals(1L, rows[0].channelId)
         val blocks = rows[0].blocks
         assertEquals(2, blocks.size)
 

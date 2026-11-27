@@ -165,7 +165,7 @@ private fun ChannelGrid(viewModel: PlaylistViewModel) {
             items(state.channels, key = { it.id }) { channel ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { PlayerActivity.start(context, channel.url) },
+                    onClick = { PlayerActivity.start(context, channel.url, channel.id) },
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(

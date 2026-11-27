@@ -5,13 +5,16 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.greatest.player.core.playlists.PlaybackRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 /** Fullscreen video playback shared by the mobile and TV apps. */
 @AndroidEntryPoint
@@ -20,12 +23,17 @@ class PlayerActivity : ComponentActivity() {
     @Inject
     lateinit var upscaler: VideoUpscaler
 
+    @Inject
+    lateinit var playbackRepository: PlaybackRepository
+
     private var player: ExoPlayer? = null
     private var playerView: PlayerView? = null
+    private var channelId: Long = -1L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL)
+        channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
         if (url.isNullOrEmpty()) {
             finish()
             return
@@ -53,7 +61,31 @@ class PlayerActivity : ComponentActivity() {
                 exo.prepare()
                 exo.playWhenReady = true
                 playerView?.player = exo
+                if (channelId > 0) {
+                    // Resume (S23): only meaningful positions; near-end restarts.
+                    lifecycleScope.launch {
+                        val saved = playbackRepository.byChannel(channelId) ?: return@launch
+                        val resumable = saved.positionMs >= 5_000 &&
+                            (saved.durationMs <= 0 || saved.positionMs < saved.durationMs - 10_000)
+                        if (resumable) exo.seekTo(saved.positionMs)
+                    }
+                }
             }
+    }
+
+    override fun onStop() {
+        // Save before release: onDestroy may already have torn the player down.
+        val current = player
+        if (channelId > 0 && current != null) {
+            val position = current.currentPosition
+            val duration = if (current.duration == androidx.media3.common.C.TIME_UNSET) {
+                0L
+            } else {
+                current.duration
+            }
+            lifecycleScope.launch { playbackRepository.save(channelId, position, duration) }
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -65,10 +97,13 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_URL = "extra_url"
+        private const val EXTRA_CHANNEL_ID = "extra_channel_id"
 
-        fun start(context: Context, url: String) {
+        fun start(context: Context, url: String, channelId: Long = -1L) {
             context.startActivity(
-                Intent(context, PlayerActivity::class.java).putExtra(EXTRA_URL, url)
+                Intent(context, PlayerActivity::class.java)
+                    .putExtra(EXTRA_URL, url)
+                    .putExtra(EXTRA_CHANNEL_ID, channelId)
             )
         }
     }

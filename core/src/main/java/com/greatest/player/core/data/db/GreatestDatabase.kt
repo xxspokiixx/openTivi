@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
@@ -26,6 +27,7 @@ data class ChannelEntity(
     val logo: String? = null,
     val groupName: String? = null,
     val tvgId: String? = null,
+    val isFavorite: Boolean = false,
 )
 
 @Entity(
@@ -71,11 +73,37 @@ interface ChannelDao {
     @Query("SELECT playlistId, COUNT(*) as count FROM channels GROUP BY playlistId")
     fun observeChannelCounts(): Flow<List<PlaylistChannelCount>>
 
+    @Query("UPDATE channels SET isFavorite = :favorite WHERE id = :channelId")
+    suspend fun setFavorite(channelId: Long, favorite: Boolean)
+
     @Insert
     suspend fun insertAll(channels: List<ChannelEntity>)
 
     @Query("DELETE FROM channels WHERE playlistId = :playlistId")
     suspend fun deleteForPlaylist(playlistId: Long)
+}
+
+@Entity(tableName = "playback_positions")
+data class PlaybackPositionEntity(
+    @PrimaryKey val channelId: Long,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+)
+
+@Dao
+interface PlaybackDao {
+    @Query("SELECT * FROM playback_positions WHERE channelId = :channelId")
+    suspend fun byChannel(channelId: Long): PlaybackPositionEntity?
+
+    @Query(
+        "SELECT p.* FROM playback_positions p INNER JOIN channels c ON c.id = p.channelId " +
+            "WHERE c.playlistId = :playlistId"
+    )
+    fun observeForPlaylist(playlistId: Long): Flow<List<PlaybackPositionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(position: PlaybackPositionEntity)
 }
 
 @Dao
@@ -104,12 +132,13 @@ interface EpgDao {
 }
 
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class, EpgEntity::class],
-    version = 2,
+    entities = [PlaylistEntity::class, ChannelEntity::class, EpgEntity::class, PlaybackPositionEntity::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun channelDao(): ChannelDao
     abstract fun epgDao(): EpgDao
+    abstract fun playbackDao(): PlaybackDao
 }

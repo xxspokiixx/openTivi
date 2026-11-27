@@ -24,6 +24,7 @@ import javax.inject.Inject
 @HiltViewModel
 class PlaylistViewModel @Inject constructor(
     private val repository: PlaylistRepository,
+    private val playbackRepository: PlaybackRepository,
 ) : ViewModel() {
 
     data class UiState(
@@ -33,6 +34,8 @@ class PlaylistViewModel @Inject constructor(
         val channels: List<ChannelEntity> = emptyList(),
         /** channel tvgId -> current programme title (start <= now < stop). */
         val epgNow: Map<String, String> = emptyMap(),
+        /** channelId -> playback fraction (0f..1f) for progress indicators. */
+        val progress: Map<Long, Float> = emptyMap(),
         val busy: Boolean = false,
         val message: String? = null,
     )
@@ -40,29 +43,50 @@ class PlaylistViewModel @Inject constructor(
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
 
+    private data class Meta(
+        val playlists: List<PlaylistEntity>,
+        val activeId: Long?,
+        val counts: Map<Long, Int>,
+    )
+
     private val meta = combine(
         repository.observePlaylists(),
         repository.observeActivePlaylistId(),
         repository.observeChannelCounts(),
-    ) { playlists, activeId, counts -> Triple(playlists, activeId, counts) }
+    ) { playlists, activeId, counts -> Meta(playlists, activeId, counts) }
+
+    private data class Live(
+        val channels: List<ChannelEntity>,
+        val epgNow: Map<String, String>,
+        val progress: Map<Long, Float>,
+    )
+
+    private val live = repository.observeActivePlaylistId()
+        .flatMapLatest { id ->
+            if (id == null) {
+                flowOf(Live(emptyList(), emptyMap(), emptyMap()))
+            } else {
+                combine(
+                    repository.observeChannels(id),
+                    repository.observeEpgNowForPlaylist(id),
+                    playbackRepository.observeProgressForPlaylist(id),
+                ) { channels, epgNow, progress -> Live(channels, epgNow, progress) }
+            }
+        }
 
     val uiState: StateFlow<UiState> = combine(
         meta,
-        repository.observeActivePlaylistId().flatMapLatest { id ->
-            if (id == null) flowOf(emptyList()) else repository.observeChannels(id)
-        },
-        repository.observeActivePlaylistId().flatMapLatest { id ->
-            if (id == null) flowOf(emptyMap()) else repository.observeEpgNowForPlaylist(id)
-        },
+        live,
         busy,
         message,
-    ) { (playlists, activeId, counts), channels, epgNow, busyValue, messageValue ->
+    ) { meta, live, busyValue, messageValue ->
         UiState(
-            playlists = playlists,
-            activePlaylistId = activeId,
-            channelCounts = counts,
-            channels = channels,
-            epgNow = epgNow,
+            playlists = meta.playlists,
+            activePlaylistId = meta.activeId,
+            channelCounts = meta.counts,
+            channels = live.channels,
+            epgNow = live.epgNow,
+            progress = live.progress,
             busy = busyValue,
             message = messageValue,
         )
@@ -72,6 +96,10 @@ class PlaylistViewModel @Inject constructor(
 
     fun deletePlaylist(id: Long) {
         viewModelScope.launch { repository.deletePlaylist(id) }
+    }
+
+    fun setFavorite(channelId: Long, favorite: Boolean) {
+        viewModelScope.launch { repository.setFavorite(channelId, favorite) }
     }
 
     fun addPlaylist(url: String) {

@@ -24,6 +24,7 @@ object GuideLayout {
     )
 
     data class Row(
+        val channelId: Long,
         val channelName: String,
         val channelUrl: String,
         val blocks: List<Block>,
@@ -41,6 +42,7 @@ object GuideLayout {
     ): List<Row> = channels.map { channel ->
         val programmes = programmesByTvgId[channel.tvgId].orEmpty()
         Row(
+            channelId = channel.id,
             channelName = channel.name,
             channelUrl = channel.url,
             blocks = if (programmes.isEmpty()) {

@@ -1,21 +1,44 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.greatest.player
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,25 +51,282 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.greatest.player.core.player.PlayerActivity
-import com.greatest.player.guide.GuideActivity
-import com.greatest.player.playlists.PlaylistsActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.guide.GuideScreenContent
+import com.greatest.player.guide.GuideViewModel
+import com.greatest.player.playlists.PlaylistsActivity
+import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: PlaylistViewModel by viewModels()
+    private val guideViewModel: GuideViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                PlaylistScreen(viewModel)
+            GreatestTheme {
+                MainScreen(viewModel, guideViewModel)
+            }
+        }
+    }
+}
+
+private enum class Tab { LIVE_TV, GUIDE }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainScreen(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel) {
+    val state by viewModel.uiState.collectAsState()
+    val guideState by guideViewModel.state.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var tab by remember { mutableStateOf(Tab.LIVE_TV) }
+    var showAdd by remember { mutableStateOf(false) }
+
+    val hasPlaylists = state.playlists.isNotEmpty()
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (hasPlaylists) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = tab == Tab.LIVE_TV,
+                        onClick = { tab = Tab.LIVE_TV },
+                        icon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                        label = { Text("Live TV") },
+                    )
+                    NavigationBarItem(
+                        selected = tab == Tab.GUIDE,
+                        onClick = { tab = Tab.GUIDE },
+                        icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                        label = { Text("Guide") },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        when {
+            !hasPlaylists || showAdd -> SetupPane(
+                viewModel = viewModel,
+                busy = state.busy,
+                cancellable = hasPlaylists,
+                onCancel = { showAdd = false },
+                modifier = Modifier.padding(padding),
+            )
+
+            tab == Tab.GUIDE -> Column(Modifier.padding(padding)) {
+                GuideScreenContent(guideState)
+            }
+
+            else -> LiveTvPane(
+                state = state,
+                viewModel = viewModel,
+                onOpenPlaylists = { PlaylistsActivity.start(context) },
+                onShowAdd = { showAdd = true },
+                modifier = Modifier.padding(padding),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveTvPane(
+    state: PlaylistViewModel.UiState,
+    viewModel: PlaylistViewModel,
+    onOpenPlaylists: () -> Unit,
+    onShowAdd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var favoritesOnly by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activePlaylist = state.playlists.firstOrNull { it.id == state.activePlaylistId }
+    val visibleChannels = state.channels.filter { !favoritesOnly || it.isFavorite }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Greatest",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(
+                selected = false,
+                onClick = onOpenPlaylists,
+                label = {
+                    Text(
+                        activePlaylist?.name ?: "Playlists",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            IconButton(onClick = onShowAdd) {
+                Icon(Icons.Filled.Add, contentDescription = "Add playlist")
+            }
+        }
+
+        state.message?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = !favoritesOnly,
+                onClick = { favoritesOnly = false },
+                label = { Text("All") },
+            )
+            FilterChip(
+                selected = favoritesOnly,
+                onClick = { favoritesOnly = true },
+                label = { Text("Favorites") },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                },
+            )
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(visibleChannels, key = { it.id }) { channel ->
+                ChannelCard(
+                    channel = channel,
+                    nowPlaying = state.epgNow[channel.tvgId],
+                    progress = state.progress[channel.id] ?: 0f,
+                    onPlay = { PlayerActivity.start(context, channel.url, channel.id) },
+                    onToggleFavorite = {
+                        viewModel.setFavorite(channel.id, !channel.isFavorite)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelCard(
+    channel: com.greatest.player.core.data.db.ChannelEntity,
+    nowPlaying: String?,
+    progress: Float,
+    onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clickable(onClick = onPlay),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (channel.logo != null) {
+                    AsyncImage(
+                        model = channel.logo,
+                        contentDescription = channel.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = channel.name.take(1).uppercase(),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                ) {
+                    Text(
+                        text = channel.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    nowPlaying?.let {
+                        Text(
+                            text = "Now: $it",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    channel.groupName?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.Star,
+                        contentDescription = if (channel.isFavorite) "Unfavorite" else "Favorite",
+                        tint = if (channel.isFavorite) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            if (progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.Transparent,
+                )
             }
         }
     }
@@ -55,153 +335,109 @@ class MainActivity : ComponentActivity() {
 private enum class SetupMode { M3U, XTREAM }
 
 @Composable
-private fun PlaylistScreen(viewModel: PlaylistViewModel) {
-    val state by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+private fun SetupPane(
+    viewModel: PlaylistViewModel,
+    busy: Boolean,
+    cancellable: Boolean,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var mode by remember { mutableStateOf(SetupMode.M3U) }
     var url by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
 
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(text = "Greatest", style = MaterialTheme.typography.headlineMedium)
-
-            if (state.playlists.isEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == SetupMode.M3U,
-                        onClick = { mode = SetupMode.M3U },
-                        label = { Text("M3U URL") },
-                    )
-                    FilterChip(
-                        selected = mode == SetupMode.XTREAM,
-                        onClick = { mode = SetupMode.XTREAM },
-                        label = { Text("Xtream Codes") },
-                    )
-                }
-
-                when (mode) {
-                    SetupMode.M3U -> {
-                        OutlinedTextField(
-                            value = url,
-                            onValueChange = { url = it },
-                            label = { Text("Playlist URL (M3U)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                        )
-                    }
-
-                    SetupMode.XTREAM -> {
-                        OutlinedTextField(
-                            value = host,
-                            onValueChange = { host = it },
-                            label = { Text("Server (e.g. mypanel.tv:8080)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                        )
-                        OutlinedTextField(
-                            value = user,
-                            onValueChange = { user = it },
-                            label = { Text("Username") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                        )
-                        OutlinedTextField(
-                            value = pass,
-                            onValueChange = { pass = it },
-                            label = { Text("Password") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(
-                        onClick = {
-                            when (mode) {
-                                SetupMode.M3U -> viewModel.addPlaylist(url)
-                                SetupMode.XTREAM -> viewModel.addXtreamPlaylist(host, user, pass)
-                            }
-                            url = ""
-                            host = ""
-                            user = ""
-                            pass = ""
-                        },
-                        enabled = !state.busy && when (mode) {
-                            SetupMode.M3U -> url.isNotBlank()
-                            SetupMode.XTREAM -> host.isNotBlank() && user.isNotBlank()
-                        },
-                    ) {
-                        Text("Load playlist")
-                    }
-                    if (state.busy) CircularProgressIndicator()
-                }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Add playlist",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f),
+            )
+            if (cancellable) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
             }
+        }
 
-            state.message?.let {
-                Text(text = it, color = MaterialTheme.colorScheme.error)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = mode == SetupMode.M3U,
+                onClick = { mode = SetupMode.M3U },
+                label = { Text("M3U URL") },
+            )
+            FilterChip(
+                selected = mode == SetupMode.XTREAM,
+                onClick = { mode = SetupMode.XTREAM },
+                label = { Text("Xtream Codes") },
+            )
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Channels (${state.channels.size})",
-                    style = MaterialTheme.typography.titleMedium,
+        when (mode) {
+            SetupMode.M3U -> {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Playlist URL (M3U)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { PlaylistsActivity.start(context) }) {
-                        Text("Playlists")
-                    }
-                    TextButton(onClick = { GuideActivity.start(context) }) {
-                        Text("Guide")
-                    }
-                }
             }
 
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(state.channels, key = { it.id }) { channel ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                    ) {
-                        Text(text = channel.name, style = MaterialTheme.typography.bodyLarge)
-                        state.epgNow[channel.tvgId]?.let {
-                            Text(
-                                text = "Now: $it",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        channel.groupName?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Button(onClick = { PlayerActivity.start(context, channel.url) }) {
-                            Text("Watch")
-                        }
-                    }
-                }
+            SetupMode.XTREAM -> {
+                OutlinedTextField(
+                    value = host,
+                    onValueChange = { host = it },
+                    label = { Text("Server (e.g. mypanel.tv:8080)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = { user = it },
+                    label = { Text("Username") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("Password") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
             }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextButton(
+                onClick = {
+                    when (mode) {
+                        SetupMode.M3U -> viewModel.addPlaylist(url)
+                        SetupMode.XTREAM -> viewModel.addXtreamPlaylist(host, user, pass)
+                    }
+                    url = ""
+                    host = ""
+                    user = ""
+                    pass = ""
+                },
+                enabled = !busy && when (mode) {
+                    SetupMode.M3U -> url.isNotBlank()
+                    SetupMode.XTREAM -> host.isNotBlank() && user.isNotBlank()
+                },
+            ) {
+                Text("Load playlist")
+            }
+            if (busy) CircularProgressIndicator()
         }
     }
 }

@@ -56,6 +56,9 @@ class PlaylistRepository @Inject constructor(
         channelDao.observeChannelCounts()
             .map { counts -> counts.associate { it.playlistId to it.count } }
 
+    suspend fun setFavorite(channelId: Long, favorite: Boolean) =
+        channelDao.setFavorite(channelId, favorite)
+
     fun observePlaylists(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
     fun observeChannels(playlistId: Long): Flow<List<ChannelEntity>> =
