@@ -41,23 +41,30 @@ STREAMS = [
 
 
 def xmltv_body():
-    """Guide around 'now' so the app always has a current programme to show."""
+    """Hourly guide from the previous hour up to +5h so the grid has several blocks."""
     def stamp(epoch):
         # localtime + %z keeps wall clock and offset consistent, so the XMLTV
         # timestamps parse back to the intended epochs.
         return time.strftime("%Y%m%d%H%M%S %z", time.localtime(epoch))
 
     now = time.time()
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n'
-        f'  <programme start="{stamp(now - 600)}" stop="{stamp(now + 1800)}" channel="fx.1">\n'
-        "    <title>Fake News Hour</title>\n    <desc>Live from the fake panel</desc>\n"
-        "  </programme>\n"
-        f'  <programme start="{stamp(now - 300)}" stop="{stamp(now + 2400)}" channel="fx.2">\n'
-        "    <title>Apple Morning Show</title>\n"
-        "  </programme>\n"
-        "</tv>\n"
-    )
+    hour_start = now - (now % 3600) - 3600  # top of the previous hour
+    titles = [
+        "Fake News Hour", "Sports Prime", "Movie Marathon",
+        "Late Replay", "Morning Show", "Talk of the Town",
+    ]
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<tv>"]
+    for channel_id in ("fx.1", "fx.2"):
+        for index in range(6):
+            start = hour_start + index * 3600
+            lines.append(
+                f'  <programme start="{stamp(start)}" stop="{stamp(start + 3600)}" '
+                f'channel="{channel_id}">'
+            )
+            lines.append(f"    <title>{titles[index]}</title>")
+            lines.append("  </programme>")
+    lines.append("</tv>")
+    return "\n".join(lines) + "\n"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

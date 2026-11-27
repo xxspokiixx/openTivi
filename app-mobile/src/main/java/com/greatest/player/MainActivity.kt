@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.greatest.player.core.player.PlayerActivity
+import com.greatest.player.guide.GuideActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -152,10 +154,19 @@ private fun PlaylistScreen(viewModel: PlaylistViewModel) {
                 Text(text = it, color = MaterialTheme.colorScheme.error)
             }
 
-            Text(
-                text = "Channels (${state.channels.size})",
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Channels (${state.channels.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                TextButton(onClick = { GuideActivity.start(context) }) {
+                    Text("Guide")
+                }
+            }
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(state.channels, key = { it.id }) { channel ->

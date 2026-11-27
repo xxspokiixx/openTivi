@@ -80,6 +80,16 @@ interface EpgDao {
     )
     fun observeNowForPlaylist(playlistId: Long, now: Long): Flow<List<EpgEntity>>
 
+    @Query(
+        "SELECT * FROM epg WHERE playlistId = :playlistId AND start < :windowEnd " +
+            "AND (stop IS NULL OR stop > :windowStart) ORDER BY start"
+    )
+    fun observeForWindow(
+        playlistId: Long,
+        windowStart: Long,
+        windowEnd: Long,
+    ): Flow<List<EpgEntity>>
+
     @Insert
     suspend fun insertAll(programmes: List<EpgEntity>)
 

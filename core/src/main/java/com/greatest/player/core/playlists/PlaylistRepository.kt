@@ -144,4 +144,15 @@ class PlaylistRepository @Inject constructor(
     fun observeEpgNowForPlaylist(playlistId: Long): Flow<Map<String, String>> =
         epgDao.observeNowForPlaylist(playlistId, System.currentTimeMillis())
             .map { programmes -> programmes.associate { it.tvgId to it.title } }
+
+    /** Channels plus their guide programmes overlapping the window, grouped by tvgId. */
+    fun observeGuideForPlaylist(
+        playlistId: Long,
+        windowStart: Long,
+        windowEnd: Long,
+    ): Flow<Pair<List<ChannelEntity>, Map<String, List<EpgEntity>>>> =
+        kotlinx.coroutines.flow.combine(
+            channelDao.observeForPlaylist(playlistId),
+            epgDao.observeForWindow(playlistId, windowStart, windowEnd),
+        ) { channels, programmes -> channels to programmes.groupBy { it.tvgId } }
 }
