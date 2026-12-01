@@ -11,45 +11,60 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.greatest.player.core.parental.ParentalPrefs
+import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.core.theme.AccentPalette
 import com.greatest.player.core.theme.ThemeDensity
 import com.greatest.player.core.theme.ThemeMode
 import com.greatest.player.core.theme.ThemePrefs
 import com.greatest.player.core.theme.ThemeSettings
 import com.greatest.player.ui.GreatestTheme
+import androidx.activity.viewModels
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
-/** Theme settings (S3 v0.3); parental controls land with S4 v0.3. */
+/** Theme settings (S3 v0.3) and parental control (S4 v0.3). */
 @AndroidEntryPoint
 class SettingsActivity : ComponentActivity() {
 
     @Inject
     lateinit var themePrefs: ThemePrefs
 
+    @Inject
+    lateinit var parentalPrefs: ParentalPrefs
+
+    private val viewModel: PlaylistViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTheme(themePrefs) {
-                SettingsScreen(themePrefs, onClose = { finish() })
+                SettingsScreen(themePrefs, viewModel, parentalPrefs, onClose = { finish() })
             }
         }
     }
@@ -62,7 +77,12 @@ class SettingsActivity : ComponentActivity() {
 }
 
 @Composable
-fun SettingsScreen(themePrefs: ThemePrefs, onClose: () -> Unit) {
+fun SettingsScreen(
+    themePrefs: ThemePrefs,
+    viewModel: PlaylistViewModel,
+    parentalPrefs: ParentalPrefs,
+    onClose: () -> Unit,
+) {
     val settings by themePrefs.settings.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -117,6 +137,128 @@ fun SettingsScreen(themePrefs: ThemePrefs, onClose: () -> Unit) {
                 )
             }
         }
+
+        ParentalSection(viewModel, parentalPrefs)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: ParentalPrefs) {
+    val state by viewModel.uiState.collectAsState()
+    val parental by parentalPrefs.state.collectAsState()
+    var pinDialog by remember { mutableStateOf<String?>(null) } // "set" | "confirm"
+    var firstPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+    var removeDialog by remember { mutableStateOf(false) }
+
+    val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
+
+    Text(
+        text = "Parental control",
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!parental.hasPin) {
+            TextButton(onClick = { pinDialog = "set"; firstPin = ""; pinError = false }) {
+                Text("Set PIN")
+            }
+        } else {
+            TextButton(onClick = { pinDialog = "confirm"; firstPin = ""; pinError = false }) {
+                Text("Change PIN")
+            }
+            TextButton(onClick = { removeDialog = true }) {
+                Text("Remove PIN", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    if (parental.hasPin) {
+        if (groups.isEmpty()) {
+            Text(
+                text = "No groups in the active playlist.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                text = "Locked groups (hidden until unlocked with the PIN):",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                groups.forEach { group ->
+                    FilterChip(
+                        selected = group in parental.lockedGroups,
+                        onClick = { parentalPrefs.toggleLockedGroup(group) },
+                        label = { Text(group, maxLines = 1) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (pinDialog != null) {
+        var pin by remember { mutableStateOf("") }
+        var confirm by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pinDialog = null },
+            title = { Text("Set parental PIN") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
+                        label = { Text("PIN (4+ digits)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it.filter { c -> c.isDigit() }.take(8) },
+                        label = { Text("Confirm PIN") },
+                        singleLine = true,
+                    )
+                    if (pinError) {
+                        Text(
+                            text = "PINs must match and have 4+ digits",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pin.length >= 4 && pin == confirm) {
+                        parentalPrefs.setPin(pin)
+                        pinDialog = null
+                    } else {
+                        pinError = true
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pinDialog = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (removeDialog) {
+        AlertDialog(
+            onDismissRequest = { removeDialog = false },
+            title = { Text("Remove parental PIN?") },
+            text = { Text("All groups unlock and the PIN is deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    parentalPrefs.setPin(null)
+                    removeDialog = false
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

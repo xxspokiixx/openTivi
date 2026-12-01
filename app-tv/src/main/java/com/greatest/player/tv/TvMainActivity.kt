@@ -69,6 +69,9 @@ class TvMainActivity : ComponentActivity() {
     @javax.inject.Inject
     lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
 
+    @javax.inject.Inject
+    lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
@@ -77,7 +80,7 @@ class TvMainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTvTheme(themePrefs) {
-                TvHome(viewModel, guideViewModel, statsViewModel, themePrefs)
+                TvHome(viewModel, guideViewModel, statsViewModel, themePrefs, parentalPrefs)
             }
         }
         handleDeepLink(intent)
@@ -116,6 +119,7 @@ private fun TvHome(
     guideViewModel: GuideViewModel,
     statsViewModel: com.greatest.player.core.player.stats.StatsViewModel,
     themePrefs: com.greatest.player.core.theme.ThemePrefs,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -168,7 +172,7 @@ private fun TvHome(
 
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
             when (section) {
-                Section.LIVE_TV -> TvLiveTv(state, viewModel) { channel ->
+                Section.LIVE_TV -> TvLiveTv(state, viewModel, parentalPrefs) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState, viewModel)
@@ -181,7 +185,7 @@ private fun TvHome(
                 )
                 Section.RECORDINGS -> TvRecordings(state, viewModel)
                 Section.STATS -> TvStats(statsState)
-                Section.SETTINGS -> TvSettings(themePrefs)
+                Section.SETTINGS -> TvSettings(themePrefs, viewModel, parentalPrefs)
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
@@ -192,14 +196,19 @@ private fun TvHome(
 private fun TvLiveTv(
     state: PlaylistViewModel.UiState,
     viewModel: PlaylistViewModel,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     onPlay: (ChannelEntity) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf<String?>(null) }
     var quality by remember { mutableStateOf<String?>(null) }
     var recordTarget by remember { mutableStateOf<ChannelEntity?>(null) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    val parentalState by parentalPrefs.state.collectAsState()
+    val sessionUnlocked by parentalPrefs.sessionUnlocked.collectAsState()
     val filtered = ChannelFilter
         .apply(state.channels, state.epgNow, ChannelFilter.Criteria(query, group, quality))
+        .filter { parentalPrefs.allows(it.groupName) }
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
     val qualityBuckets = ChannelFilter.QUALITY_BUCKETS.filter { bucket ->
         state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
@@ -232,6 +241,11 @@ private fun TvLiveTv(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (parentalState.lockedGroups.isNotEmpty() && !sessionUnlocked) {
+                TextButton(onClick = { showPinDialog = true }) {
+                    Text("Locked (${parentalState.lockedGroups.size})")
+                }
             }
         }
 
@@ -290,6 +304,54 @@ private fun TvLiveTv(
             },
         )
     }
+
+    if (showPinDialog) {
+        TvPinDialog(
+            title = "Enter parental PIN",
+            onDismiss = { showPinDialog = false },
+            onVerify = { pin -> parentalPrefs.verify(pin) },
+        )
+    }
+}
+
+/** PIN entry dialog; stays open showing an error when onVerify returns false. */
+@Composable
+private fun TvPinDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onVerify: (pin: String) -> Boolean,
+) {
+    var pin by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
+                    label = { Text("PIN") },
+                    singleLine = true,
+                )
+                if (failed) {
+                    Text(
+                        text = "Wrong PIN",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (pin.isNotBlank()) failed = !onVerify(pin) }) {
+                Text("Unlock")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -316,7 +378,11 @@ private fun TvRecordDurationDialog(
 }
 
 @Composable
-private fun TvSettings(themePrefs: com.greatest.player.core.theme.ThemePrefs) {
+private fun TvSettings(
+    themePrefs: com.greatest.player.core.theme.ThemePrefs,
+    viewModel: PlaylistViewModel,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+) {
     val settings by themePrefs.settings.collectAsState()
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -369,6 +435,135 @@ private fun TvSettings(themePrefs: com.greatest.player.core.theme.ThemePrefs) {
                 }
             }
         }
+
+        TvParentalSection(viewModel, parentalPrefs)
+    }
+}
+
+@Composable
+private fun TvParentalSection(
+    viewModel: PlaylistViewModel,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+) {
+    val state by viewModel.uiState.collectAsState()
+    val parental by parentalPrefs.state.collectAsState()
+    var pinDialog by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+    var removeDialog by remember { mutableStateOf(false) }
+    val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
+
+    Text("Parental control", style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!parental.hasPin) {
+            TextButton(onClick = { pinDialog = true; pin = ""; confirm = ""; pinError = false }) {
+                Text("Set PIN")
+            }
+        } else {
+            TextButton(onClick = { pinDialog = true; pin = ""; confirm = ""; pinError = false }) {
+                Text("Change PIN")
+            }
+            TextButton(onClick = { removeDialog = true }) {
+                Text("Remove PIN", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    if (parental.hasPin) {
+        if (groups.isEmpty()) {
+            Text(
+                "No groups in the active playlist.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                "Locked groups (hidden until unlocked with the PIN):",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                groups.forEach { group ->
+                    TextButton(onClick = { parentalPrefs.toggleLockedGroup(group) }) {
+                        Text(
+                            group,
+                            color = if (group in parental.lockedGroups) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (pinDialog) {
+        AlertDialog(
+            onDismissRequest = { pinDialog = false },
+            title = { Text("Set parental PIN") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
+                        label = { Text("PIN (4+ digits)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it.filter { c -> c.isDigit() }.take(8) },
+                        label = { Text("Confirm PIN") },
+                        singleLine = true,
+                    )
+                    if (pinError) {
+                        Text(
+                            text = "PINs must match and have 4+ digits",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pin.length >= 4 && pin == confirm) {
+                        parentalPrefs.setPin(pin)
+                        pinDialog = false
+                    } else {
+                        pinError = true
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pinDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (removeDialog) {
+        AlertDialog(
+            onDismissRequest = { removeDialog = false },
+            title = { Text("Remove parental PIN?") },
+            text = { Text("All groups unlock and the PIN is deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    parentalPrefs.setPin(null)
+                    removeDialog = false
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

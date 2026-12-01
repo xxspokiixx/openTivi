@@ -94,6 +94,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
 
+    @Inject
+    lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
+
 
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
@@ -103,7 +106,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTheme(themePrefs) {
-                MainScreen(viewModel, guideViewModel, statsViewModel)
+                MainScreen(viewModel, guideViewModel, statsViewModel, parentalPrefs)
             }
         }
         handleDeepLink(intent)
@@ -134,6 +137,7 @@ private fun MainScreen(
     viewModel: PlaylistViewModel,
     guideViewModel: GuideViewModel,
     statsViewModel: StatsViewModel,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -189,6 +193,7 @@ private fun MainScreen(
             else -> LiveTvPane(
                 state = state,
                 viewModel = viewModel,
+                parentalPrefs = parentalPrefs,
                 onOpenPlaylists = { PlaylistsActivity.start(context) },
                 onShowAdd = { showAdd = true },
                 modifier = Modifier.padding(padding),
@@ -258,6 +263,7 @@ private fun StatsPane(state: StatsViewModel.UiState, modifier: Modifier = Modifi
 private fun LiveTvPane(
     state: PlaylistViewModel.UiState,
     viewModel: PlaylistViewModel,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     onOpenPlaylists: () -> Unit,
     onShowAdd: () -> Unit,
     modifier: Modifier = Modifier,
@@ -267,11 +273,15 @@ private fun LiveTvPane(
     var group by remember { mutableStateOf<String?>(null) }
     var quality by remember { mutableStateOf<String?>(null) }
     var recordTarget by remember { mutableStateOf<com.greatest.player.core.data.db.ChannelEntity?>(null) }
+    var showPinDialog by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val parentalState by parentalPrefs.state.collectAsState()
+    val sessionUnlocked by parentalPrefs.sessionUnlocked.collectAsState()
     val activePlaylist = state.playlists.firstOrNull { it.id == state.activePlaylistId }
     val visibleChannels = ChannelFilter
         .apply(state.channels, state.epgNow, ChannelFilter.Criteria(query, group, quality))
         .filter { !favoritesOnly || it.isFavorite }
+        .filter { parentalPrefs.allows(it.groupName) }
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
     val qualityBuckets = ChannelFilter.QUALITY_BUCKETS.filter { bucket ->
         state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
@@ -356,6 +366,13 @@ private fun LiveTvPane(
                 onClick = { RecordingsActivity.start(context) },
                 label = { Text("Recordings") },
             )
+            if (parentalState.lockedGroups.isNotEmpty() && !sessionUnlocked) {
+                FilterChip(
+                    selected = false,
+                    onClick = { showPinDialog = true },
+                    label = { Text("Locked (${parentalState.lockedGroups.size})") },
+                )
+            }
         }
 
         OutlinedTextField(
@@ -418,6 +435,56 @@ private fun LiveTvPane(
             },
         )
     }
+
+    if (showPinDialog) {
+        PinDialog(
+            title = "Enter parental PIN",
+            onDismiss = { showPinDialog = false },
+            onVerify = { pin -> parentalPrefs.verify(pin) },
+        )
+    }
+}
+
+/** PIN entry dialog; stays open showing an error when onVerify returns false. */
+@Composable
+private fun PinDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onVerify: (pin: String) -> Boolean,
+) {
+    var pin by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
+                    label = { Text("PIN") },
+                    singleLine = true,
+                )
+                if (failed) {
+                    Text(
+                        text = "Wrong PIN",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (pin.isNotBlank()) failed = !onVerify(pin)
+                },
+            ) { Text("Unlock") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 /** Duration chooser for a new recording; requests the notification permission once. */
