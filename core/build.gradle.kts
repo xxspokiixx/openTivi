@@ -14,6 +14,13 @@ android {
         minSdk = 26
     }
 
+    testOptions {
+        unitTests {
+            // Let Robolectric see test assets (Room schemas for MigrationTestHelper).
+            isIncludeAndroidResources = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -21,7 +28,8 @@ android {
 }
 
 ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
+    // Schemas live on the unit-test asset path so MigrationTestHelper reads them.
+    arg("room.schemaLocation", "$projectDir/src/test/assets/schemas")
 }
 
 dependencies {
@@ -50,4 +58,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kxml2)
     testImplementation(libs.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.room.testing)
 }

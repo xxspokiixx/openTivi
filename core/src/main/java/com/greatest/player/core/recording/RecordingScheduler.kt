@@ -12,7 +12,7 @@ import javax.inject.Inject
 
 /** Sets/cancels the exact alarm that starts a recording (S1 v0.3). */
 class RecordingScheduler @Inject constructor(
-    private val context: Context,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
 ) {
     fun schedule(recordingId: Long, startAt: Long) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
