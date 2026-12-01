@@ -6,6 +6,7 @@ import com.greatest.player.core.data.db.ChannelDao
 import com.greatest.player.core.data.db.ChannelHealthDao
 import com.greatest.player.core.data.db.EpgDao
 import com.greatest.player.core.data.db.EngineOverrideDao
+import com.greatest.player.core.data.db.PlaybackStatsDao
 import com.greatest.player.core.data.db.RecordingDao
 import com.greatest.player.core.data.db.GreatestDatabase
 import com.greatest.player.core.data.db.Migrations
@@ -57,6 +58,10 @@ object CoreModule {
     @Provides
     fun provideRecordingDao(database: GreatestDatabase): RecordingDao =
         database.recordingDao()
+
+    @Provides
+    fun providePlaybackStatsDao(database: GreatestDatabase): PlaybackStatsDao =
+        database.playbackStatsDao()
 
     @Provides
     @Singleton

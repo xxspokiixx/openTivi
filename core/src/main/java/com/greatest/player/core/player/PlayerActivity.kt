@@ -34,6 +34,9 @@ class PlayerActivity : ComponentActivity() {
     @Inject
     lateinit var playbackRepository: PlaybackRepository
 
+    @Inject
+    lateinit var statsRepository: com.greatest.player.core.player.stats.PlaybackStatsRepository
+
     private var engine: EnginePlayer? = null
     private var pendingEngines: List<PlaybackEngineId> = emptyList()
     private var currentEngineId: PlaybackEngineId? = null
@@ -41,6 +44,7 @@ class PlayerActivity : ComponentActivity() {
     private var channelId: Long = -1L
     private var resumeMs = 0L
     private var started = false
+    private var sessionStartedAt = 0L
 
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
@@ -167,7 +171,10 @@ class PlayerActivity : ComponentActivity() {
         // A bad URI or a dead panel can throw synchronously; treat it as engine failure.
         runCatching { created.start(uri) }
             .onFailure { started = false; onEngineFailed(it.message) }
-            .onSuccess { started = true }
+            .onSuccess {
+                started = true
+                if (sessionStartedAt == 0L) sessionStartedAt = System.currentTimeMillis()
+            }
     }
 
     private fun onEngineFailed(message: String?) {
@@ -242,6 +249,22 @@ class PlayerActivity : ComponentActivity() {
                     channelId,
                     current.currentPositionMs(),
                     current.durationMs(),
+                )
+                // Stats dashboard (S2 v0.3): one row per playback session.
+                val watchMs = if (sessionStartedAt > 0) {
+                    (System.currentTimeMillis() - sessionStartedAt).coerceAtLeast(0)
+                } else {
+                    0L
+                }
+                statsRepository.record(
+                    com.greatest.player.core.data.db.PlaybackStatsEntity(
+                        channelId = channelId,
+                        engine = currentEngineId?.name ?: "EXOPLAYER",
+                        startedAt = sessionStartedAt,
+                        watchDurationMs = watchMs,
+                        bufferingCount = current.bufferingCount(),
+                        errorCount = current.errorCount(),
+                    )
                 )
             }
         }

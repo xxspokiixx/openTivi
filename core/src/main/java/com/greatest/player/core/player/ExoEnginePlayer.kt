@@ -38,6 +38,8 @@ class ExoEnginePlayer(
     override var onError: ((message: String?) -> Unit)? = null
     override var onReady: (() -> Unit)? = null
     private var readyFired = false
+    private var bufferingCount = 0
+    private var errorCount = 0
 
     init {
         playerView.player = player
@@ -50,7 +52,16 @@ class ExoEnginePlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                errorCount++
                 onError?.invoke(error.message)
+            }
+        })
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onPlaybackStateChanged(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                playbackState: Int,
+            ) {
+                if (playbackState == Player.STATE_BUFFERING) bufferingCount++
             }
         })
     }
@@ -69,6 +80,10 @@ class ExoEnginePlayer(
 
     override fun durationMs(): Long =
         if (player.duration == androidx.media3.common.C.TIME_UNSET) 0L else player.duration
+
+    override fun bufferingCount(): Int = bufferingCount
+
+    override fun errorCount(): Int = errorCount
 
     override fun release() {
         playerView.player = null

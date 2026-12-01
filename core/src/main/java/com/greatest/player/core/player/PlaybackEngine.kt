@@ -17,6 +17,10 @@ interface EnginePlayer {
     fun currentPositionMs(): Long
     fun durationMs(): Long
     fun release()
+
+    /** Session counters for the stats dashboard (S2 v0.3). */
+    fun bufferingCount(): Int
+    fun errorCount(): Int
 }
 
 /** Engine chain resolution (S2 v0.2): a per-channel override always plays first. */

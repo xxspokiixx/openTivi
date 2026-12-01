@@ -200,6 +200,27 @@ interface RecordingDao {
     suspend fun deleteById(id: Long)
 }
 
+/** One playback session's counters (S2 v0.3); engine is a PlaybackEngineId name. */
+@Entity(tableName = "playback_stats")
+data class PlaybackStatsEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelId: Long,
+    val engine: String,
+    val startedAt: Long,
+    val watchDurationMs: Long,
+    val bufferingCount: Int,
+    val errorCount: Int,
+)
+
+@Dao
+interface PlaybackStatsDao {
+    @Query("SELECT * FROM playback_stats ORDER BY startedAt DESC LIMIT 100")
+    fun observeRecent(): Flow<List<PlaybackStatsEntity>>
+
+    @Insert
+    suspend fun insert(stats: PlaybackStatsEntity)
+}
+
 @Dao
 interface EpgDao {
     @Query(
@@ -234,8 +255,9 @@ interface EpgDao {
         ChannelHealthEntity::class,
         EngineOverrideEntity::class,
         RecordingEntity::class,
+        PlaybackStatsEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
@@ -246,6 +268,7 @@ abstract class GreatestDatabase : RoomDatabase() {
     abstract fun channelHealthDao(): ChannelHealthDao
     abstract fun engineOverrideDao(): EngineOverrideDao
     abstract fun recordingDao(): RecordingDao
+    abstract fun playbackStatsDao(): PlaybackStatsDao
 }
 
 /** Additive migration chain: keeps user data (favorites, positions) across versions. */
@@ -290,5 +313,20 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `playback_stats` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`channelId` INTEGER NOT NULL, " +
+                    "`engine` TEXT NOT NULL, " +
+                    "`startedAt` INTEGER NOT NULL, " +
+                    "`watchDurationMs` INTEGER NOT NULL, " +
+                    "`bufferingCount` INTEGER NOT NULL, " +
+                    "`errorCount` INTEGER NOT NULL)"
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 }

@@ -22,6 +22,8 @@ class VlcEnginePlayer(
     override var onError: ((message: String?) -> Unit)? = null
     override var onReady: (() -> Unit)? = null
     private var readyFired = false
+    private var bufferingCount = 0
+    private var errorCount = 0
 
     init {
         mediaPlayer.setEventListener { event ->
@@ -31,7 +33,11 @@ class VlcEnginePlayer(
                         readyFired = true
                         onReady?.invoke()
                     }
-                    MediaPlayer.Event.EncounteredError -> onError?.invoke(null)
+                    MediaPlayer.Event.Buffering -> bufferingCount++
+                    MediaPlayer.Event.EncounteredError -> {
+                        errorCount++
+                        onError?.invoke(null)
+                    }
                 }
             }
         }
@@ -56,6 +62,10 @@ class VlcEnginePlayer(
     override fun currentPositionMs(): Long = mediaPlayer.time.coerceAtLeast(0)
 
     override fun durationMs(): Long = mediaPlayer.length.coerceAtLeast(0)
+
+    override fun bufferingCount(): Int = bufferingCount
+
+    override fun errorCount(): Int = errorCount
 
     override fun release() {
         mediaPlayer.stop()
