@@ -15,12 +15,15 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class GuideActivity : ComponentActivity() {
 
+    @javax.inject.Inject
+    lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
+
     private val viewModel: GuideViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            GreatestTheme {
+            GreatestTheme(themePrefs) {
                 val state by viewModel.state.collectAsState()
                 GuideScreenContent(state)
             }

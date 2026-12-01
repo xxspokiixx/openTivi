@@ -85,9 +85,14 @@ import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
 import java.util.Date
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
+
 
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
@@ -96,7 +101,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            GreatestTheme {
+            GreatestTheme(themePrefs) {
                 MainScreen(viewModel, guideViewModel, statsViewModel)
             }
         }

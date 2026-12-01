@@ -66,6 +66,9 @@ import java.util.Date
 @AndroidEntryPoint
 class TvMainActivity : ComponentActivity() {
 
+    @javax.inject.Inject
+    lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
@@ -73,7 +76,7 @@ class TvMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            GreatestTvTheme {
+            GreatestTvTheme(themePrefs) {
                 TvHome(viewModel, guideViewModel, statsViewModel)
             }
         }
