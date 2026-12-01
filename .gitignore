@@ -12,3 +12,4 @@ captures/
 *.apk
 *.apkm
 apkm-extracted/
+.tmp-screenshot.png
