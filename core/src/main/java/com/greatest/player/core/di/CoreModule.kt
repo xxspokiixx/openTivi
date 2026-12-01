@@ -75,4 +75,12 @@ object CoreModule {
     @Provides
     @Singleton
     fun provideUpscaler(): VideoUpscaler = Anime4kUpscaler()
+
+    /** App-lifetime scope for fire-and-forget writes started from lifecycle callbacks. */
+    @Provides
+    @Singleton
+    fun provideApplicationScope(): kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        )
 }

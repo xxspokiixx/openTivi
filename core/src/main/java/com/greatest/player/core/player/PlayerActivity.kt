@@ -37,6 +37,9 @@ class PlayerActivity : ComponentActivity() {
     @Inject
     lateinit var statsRepository: com.greatest.player.core.player.stats.PlaybackStatsRepository
 
+    @Inject
+    lateinit var appScope: kotlinx.coroutines.CoroutineScope
+
     private var engine: EnginePlayer? = null
     private var pendingEngines: List<PlaybackEngineId> = emptyList()
     private var currentEngineId: PlaybackEngineId? = null
@@ -241,29 +244,33 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Save before release: onDestroy may already have torn the engine down.
+        // Save before release: onDestroy may already have torn the engine down. The app
+        // scope survives onDestroy, unlike lifecycleScope (whose launch here is cancelled
+        // before it runs — a real lost-write race observed on device).
         val current = engine
         if (channelId > 0 && current != null && started) {
-            lifecycleScope.launch {
-                playbackRepository.save(
-                    channelId,
-                    current.currentPositionMs(),
-                    current.durationMs(),
-                )
+            val watchMs = if (sessionStartedAt > 0) {
+                (System.currentTimeMillis() - sessionStartedAt).coerceAtLeast(0)
+            } else {
+                0L
+            }
+            val position = current.currentPositionMs()
+            val duration = current.durationMs()
+            val buffering = current.bufferingCount()
+            val errors = current.errorCount()
+            val engineName = currentEngineId?.name ?: "EXOPLAYER"
+            val startedAt = sessionStartedAt
+            appScope.launch {
+                playbackRepository.save(channelId, position, duration)
                 // Stats dashboard (S2 v0.3): one row per playback session.
-                val watchMs = if (sessionStartedAt > 0) {
-                    (System.currentTimeMillis() - sessionStartedAt).coerceAtLeast(0)
-                } else {
-                    0L
-                }
                 statsRepository.record(
                     com.greatest.player.core.data.db.PlaybackStatsEntity(
                         channelId = channelId,
-                        engine = currentEngineId?.name ?: "EXOPLAYER",
-                        startedAt = sessionStartedAt,
+                        engine = engineName,
+                        startedAt = startedAt,
                         watchDurationMs = watchMs,
-                        bufferingCount = current.bufferingCount(),
-                        errorCount = current.errorCount(),
+                        bufferingCount = buffering,
+                        errorCount = errors,
                     )
                 )
             }
