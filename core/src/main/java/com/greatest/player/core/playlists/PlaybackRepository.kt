@@ -9,9 +9,28 @@ import javax.inject.Singleton
 
 /** Last playback position per channel: saved on stop, restored on open (S22-S23). */
 @Singleton
-class PlaybackRepository @Inject constructor(private val dao: PlaybackDao) {
+class PlaybackRepository @Inject constructor(
+    private val dao: PlaybackDao,
+    private val engineOverrideDao: com.greatest.player.core.data.db.EngineOverrideDao,
+) {
 
     suspend fun byChannel(channelId: Long): PlaybackPositionEntity? = dao.byChannel(channelId)
+
+    /** Forced engine for a channel (S2 v0.2), or null when the default chain applies. */
+    suspend fun engineOverride(channelId: Long): com.greatest.player.core.player.PlaybackEngineId? =
+        engineOverrideDao.byChannel(channelId)?.engine?.let { name ->
+            runCatching { com.greatest.player.core.player.PlaybackEngineId.valueOf(name) }.getOrNull()
+        }
+
+    suspend fun setEngineOverride(
+        channelId: Long,
+        engine: com.greatest.player.core.player.PlaybackEngineId,
+    ) = engineOverrideDao.upsert(
+        com.greatest.player.core.data.db.EngineOverrideEntity(channelId, engine.name)
+    )
+
+    suspend fun clearEngineOverride(channelId: Long) =
+        engineOverrideDao.deleteForChannel(channelId)
 
     suspend fun save(channelId: Long, positionMs: Long, durationMs: Long) =
         dao.upsert(

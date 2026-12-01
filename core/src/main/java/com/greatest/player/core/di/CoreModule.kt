@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.greatest.player.core.data.db.ChannelDao
 import com.greatest.player.core.data.db.ChannelHealthDao
 import com.greatest.player.core.data.db.EpgDao
+import com.greatest.player.core.data.db.EngineOverrideDao
 import com.greatest.player.core.data.db.GreatestDatabase
 import com.greatest.player.core.data.db.Migrations
 import com.greatest.player.core.data.db.PlaybackDao
@@ -47,6 +48,10 @@ object CoreModule {
     @Provides
     fun provideChannelHealthDao(database: GreatestDatabase): ChannelHealthDao =
         database.channelHealthDao()
+
+    @Provides
+    fun provideEngineOverrideDao(database: GreatestDatabase): EngineOverrideDao =
+        database.engineOverrideDao()
 
     @Provides
     @Singleton

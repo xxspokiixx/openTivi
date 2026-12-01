@@ -1,38 +1,58 @@
 package com.greatest.player.core.player
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
+import android.view.TextureView
+import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.MediaItem
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.greatest.player.core.playlists.PlaybackRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
-/** Fullscreen video playback shared by the mobile and TV apps. */
+/**
+ * Fullscreen video playback shared by the mobile and TV apps. Drives the engine
+ * fallback chain (S2 v0.2): ExoPlayer first, libVLC second, per-channel override first.
+ */
 @AndroidEntryPoint
 class PlayerActivity : ComponentActivity() {
 
     @Inject
-    lateinit var upscaler: VideoUpscaler
+    lateinit var engineFactory: EnginePlayerFactory
 
     @Inject
     lateinit var playbackRepository: PlaybackRepository
 
-    private var player: ExoPlayer? = null
-    private var playerView: PlayerView? = null
+    private var engine: EnginePlayer? = null
+    private var pendingEngines: List<PlaybackEngineId> = emptyList()
+    private var currentEngineId: PlaybackEngineId? = null
+    private var url: String? = null
     private var channelId: Long = -1L
+    private var resumeMs = 0L
+    private var started = false
 
+    private lateinit var root: FrameLayout
+    private lateinit var playerView: PlayerView
+    private lateinit var textureView: TextureView
+    private var vlcSurface: android.view.Surface? = null
+    private var vlcPendingStart = false
+    private var errorOverlay: LinearLayout? = null
+
+    @SuppressLint("SetTextI18n")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = intent.getStringExtra(EXTRA_URL)
+        url = intent.getStringExtra(EXTRA_URL)
         channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
         if (url.isNullOrEmpty()) {
             finish()
@@ -40,58 +60,196 @@ class PlayerActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        playerView = PlayerView(this).also { setContentView(it) }
-
-        // IPTV servers commonly filter by User-Agent and redirect across protocols.
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("GreatestPlayer/0.1")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build()
-            .also { exo ->
-                val effects = upscaler.effects()
-                if (effects.isNotEmpty()) {
-                    exo.setVideoEffects(effects)
-                }
-                exo.setMediaItem(MediaItem.fromUri(url))
-                exo.prepare()
-                exo.playWhenReady = true
-                playerView?.player = exo
-                if (channelId > 0) {
-                    // Resume (S23): only meaningful positions; near-end restarts.
-                    lifecycleScope.launch {
-                        val saved = playbackRepository.byChannel(channelId) ?: return@launch
-                        val resumable = saved.positionMs >= 5_000 &&
-                            (saved.durationMs <= 0 || saved.positionMs < saved.durationMs - 10_000)
-                        if (resumable) exo.seekTo(saved.positionMs)
-                    }
+        root = FrameLayout(this).also { setContentView(it) }
+        playerView = PlayerView(this)
+        textureView = TextureView(this)
+        root.addView(
+            playerView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        root.addView(
+            textureView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        // VLC renders straight into the TextureView surface; ExoPlayer uses PlayerView.
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(
+                surfaceTexture: android.graphics.SurfaceTexture,
+                width: Int,
+                height: Int,
+            ) {
+                vlcSurface = android.view.Surface(surfaceTexture)
+                if (vlcPendingStart) {
+                    vlcPendingStart = false
+                    startCurrentEngine()
                 }
             }
+
+            override fun onSurfaceTextureSizeChanged(
+                surfaceTexture: android.graphics.SurfaceTexture,
+                width: Int,
+                height: Int,
+            ) = Unit
+
+            override fun onSurfaceTextureDestroyed(
+                surfaceTexture: android.graphics.SurfaceTexture,
+            ): Boolean {
+                vlcSurface = null
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(
+                surfaceTexture: android.graphics.SurfaceTexture,
+            ) = Unit
+        }
+
+        lifecycleScope.launch {
+            val override = if (channelId > 0) {
+                playbackRepository.engineOverride(channelId)
+            } else {
+                null
+            }
+            pendingEngines = EngineFallback.chain(override)
+            loadResumePosition()
+            startNextEngine()
+        }
+    }
+
+    private suspend fun loadResumePosition() {
+        if (channelId <= 0) return
+        // Resume (S23): only meaningful positions; near-end restarts.
+        val saved = playbackRepository.byChannel(channelId) ?: return
+        val resumable = saved.positionMs >= 5_000 &&
+            (saved.durationMs <= 0 || saved.positionMs < saved.durationMs - 10_000)
+        if (resumable) resumeMs = saved.positionMs
+    }
+
+    /** Advances to the next engine of the chain; shows the error overlay when exhausted. */
+    private fun startNextEngine() {
+        val next = pendingEngines.firstOrNull()
+        pendingEngines = pendingEngines.drop(1)
+        if (next == null) {
+            showChainExhausted()
+            return
+        }
+        currentEngineId = next
+        hideErrorOverlay()
+        textureView.visibility = if (next == PlaybackEngineId.VLC) View.VISIBLE else View.GONE
+        playerView.visibility = if (next == PlaybackEngineId.EXOPLAYER) View.VISIBLE else View.GONE
+        releaseEngine()
+        if (next == PlaybackEngineId.VLC && vlcSurface == null) {
+            // Surface not ready yet; the SurfaceTextureListener triggers the start.
+            vlcPendingStart = true
+            return
+        }
+        startCurrentEngine()
+    }
+
+    private fun startCurrentEngine() {
+        val id = currentEngineId ?: return
+        val uri = url ?: return
+        val created = engineFactory.create(id, playerView, textureView)
+        created.onError = { message ->
+            runOnUiThread { onEngineFailed(message) }
+        }
+        created.onReady = {
+            runOnUiThread {
+                if (resumeMs > 0) created.seekTo(resumeMs)
+            }
+        }
+        engine = created
+        // A bad URI or a dead panel can throw synchronously; treat it as engine failure.
+        runCatching { created.start(uri) }
+            .onFailure { started = false; onEngineFailed(it.message) }
+            .onSuccess { started = true }
+    }
+
+    private fun onEngineFailed(message: String?) {
+        if (isFinishing || isDestroyed) return
+        // Fall through the chain once started; a failure before any engine ran also falls back.
+        if (pendingEngines.isNotEmpty()) {
+            startNextEngine()
+        } else {
+            showChainExhausted()
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun showChainExhausted() {
+        hideErrorOverlay()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+        }
+        val title = TextView(this).apply {
+            text = "Playback failed on all engines"
+            gravity = Gravity.CENTER
+            setPadding(32, 16, 32, 16)
+        }
+        container.addView(title)
+        // Offer each engine: tapping persists the per-channel override (S2 v0.2) and retries.
+        PlaybackEngineId.entries.forEach { id ->
+            val button = Button(this).apply {
+                text = "Retry with ${if (id == PlaybackEngineId.EXOPLAYER) "ExoPlayer" else "VLC"}"
+                setOnClickListener { retryWithOverride(id) }
+            }
+            container.addView(button)
+        }
+        root.addView(
+            container,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        errorOverlay = container
+    }
+
+    private fun retryWithOverride(id: PlaybackEngineId) {
+        hideErrorOverlay()
+        lifecycleScope.launch {
+            if (channelId > 0) playbackRepository.setEngineOverride(channelId, id)
+            pendingEngines = EngineFallback.chain(id)
+            startNextEngine()
+        }
+    }
+
+    private fun hideErrorOverlay() {
+        errorOverlay?.let { root.removeView(it) }
+        errorOverlay = null
+    }
+
+    private fun releaseEngine() {
+        engine?.let {
+            runCatching { it.release() }
+        }
+        engine = null
     }
 
     override fun onStop() {
-        // Save before release: onDestroy may already have torn the player down.
-        val current = player
-        if (channelId > 0 && current != null) {
-            val position = current.currentPosition
-            val duration = if (current.duration == androidx.media3.common.C.TIME_UNSET) {
-                0L
-            } else {
-                current.duration
+        // Save before release: onDestroy may already have torn the engine down.
+        val current = engine
+        if (channelId > 0 && current != null && started) {
+            lifecycleScope.launch {
+                playbackRepository.save(
+                    channelId,
+                    current.currentPositionMs(),
+                    current.durationMs(),
+                )
             }
-            lifecycleScope.launch { playbackRepository.save(channelId, position, duration) }
         }
         super.onStop()
     }
 
     override fun onDestroy() {
-        playerView?.player = null
-        player?.release()
-        player = null
+        releaseEngine()
         super.onDestroy()
     }
 

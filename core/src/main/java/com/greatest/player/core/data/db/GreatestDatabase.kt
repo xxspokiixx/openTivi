@@ -136,6 +136,31 @@ interface ChannelHealthDao {
     suspend fun deleteForPlaylist(playlistId: Long)
 }
 
+/** Per-channel forced playback engine (S2 v0.2); engine stored as PlaybackEngineId name. */
+@Entity(tableName = "engine_overrides")
+data class EngineOverrideEntity(
+    @PrimaryKey val channelId: Long,
+    val engine: String,
+)
+
+@Dao
+interface EngineOverrideDao {
+    @Query("SELECT * FROM engine_overrides WHERE channelId = :channelId")
+    suspend fun byChannel(channelId: Long): EngineOverrideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(override: EngineOverrideEntity)
+
+    @Query("DELETE FROM engine_overrides WHERE channelId = :channelId")
+    suspend fun deleteForChannel(channelId: Long)
+
+    @Query(
+        "DELETE FROM engine_overrides WHERE channelId IN " +
+            "(SELECT id FROM channels WHERE playlistId = :playlistId)"
+    )
+    suspend fun deleteForPlaylist(playlistId: Long)
+}
+
 @Dao
 interface EpgDao {
     @Query(
@@ -168,8 +193,9 @@ interface EpgDao {
         EpgEntity::class,
         PlaybackPositionEntity::class,
         ChannelHealthEntity::class,
+        EngineOverrideEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
@@ -178,6 +204,7 @@ abstract class GreatestDatabase : RoomDatabase() {
     abstract fun epgDao(): EpgDao
     abstract fun playbackDao(): PlaybackDao
     abstract fun channelHealthDao(): ChannelHealthDao
+    abstract fun engineOverrideDao(): EngineOverrideDao
 }
 
 /** Additive migration chain: keeps user data (favorites, positions) across versions. */
@@ -195,5 +222,16 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_3_4)
+    val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `engine_overrides` (" +
+                    "`channelId` INTEGER NOT NULL, " +
+                    "`engine` TEXT NOT NULL, " +
+                    "PRIMARY KEY(`channelId`))"
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_3_4, MIGRATION_4_5)
 }

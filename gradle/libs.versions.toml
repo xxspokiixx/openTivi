@@ -15,6 +15,7 @@ gson = "2.15.0"
 xz = "1.10"
 kxml2 = "2.3.0"
 coil = "2.7.0"
+libvlc = "3.7.8"
 junit = "4.13.2"
 
 [libraries]
@@ -51,6 +52,7 @@ gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version.ref = "kxml2" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+libvlc = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
