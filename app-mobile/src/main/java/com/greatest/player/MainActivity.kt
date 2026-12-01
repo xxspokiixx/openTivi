@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.core.guide.GuideViewModel
@@ -151,9 +154,18 @@ private fun LiveTvPane(
     modifier: Modifier = Modifier,
 ) {
     var favoritesOnly by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf<String?>(null) }
+    var quality by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val activePlaylist = state.playlists.firstOrNull { it.id == state.activePlaylistId }
-    val visibleChannels = state.channels.filter { !favoritesOnly || it.isFavorite }
+    val visibleChannels = ChannelFilter
+        .apply(state.channels, state.epgNow, ChannelFilter.Criteria(query, group, quality))
+        .filter { !favoritesOnly || it.isFavorite }
+    val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
+    val qualityBuckets = ChannelFilter.QUALITY_BUCKETS.filter { bucket ->
+        state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -225,6 +237,39 @@ private fun LiveTvPane(
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
                 HealthSummaryText(state.healthSummary)
+            }
+        }
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search channels, groups, programmes") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            singleLine = true,
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            groups.take(20).forEach { candidate ->
+                FilterChip(
+                    selected = group == candidate,
+                    onClick = { group = if (group == candidate) null else candidate },
+                    label = { Text(candidate, maxLines = 1) },
+                )
+            }
+            qualityBuckets.forEach { bucket ->
+                FilterChip(
+                    selected = quality == bucket,
+                    onClick = { quality = if (quality == bucket) null else bucket },
+                    label = { Text(bucket) },
+                )
             }
         }
 

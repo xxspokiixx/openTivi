@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.data.db.ChannelEntity
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.guide.GuideViewModel
@@ -153,12 +154,29 @@ private fun TvLiveTv(
     viewModel: PlaylistViewModel,
     onPlay: (ChannelEntity) -> Unit,
 ) {
+    var query by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf<String?>(null) }
+    var quality by remember { mutableStateOf<String?>(null) }
+    val filtered = ChannelFilter
+        .apply(state.channels, state.epgNow, ChannelFilter.Criteria(query, group, quality))
+    val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
+    val qualityBuckets = ChannelFilter.QUALITY_BUCKETS.filter { bucket ->
+        state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search") },
+                modifier = Modifier.width(420.dp),
+                singleLine = true,
+            )
             TextButton(
                 onClick = viewModel::checkChannelHealth,
                 enabled = !state.healthBusy && state.channels.isNotEmpty(),
@@ -175,7 +193,45 @@ private fun TvLiveTv(
                 )
             }
         }
-        TvChannelGrid(state = state, onPlay = onPlay)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            groups.take(20).forEach { candidate ->
+                TextButton(onClick = {
+                    group = if (group == candidate) null else candidate
+                }) {
+                    Text(
+                        candidate,
+                        color = if (group == candidate) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
+                }
+            }
+            qualityBuckets.forEach { bucket ->
+                TextButton(onClick = {
+                    quality = if (quality == bucket) null else bucket
+                }) {
+                    Text(
+                        bucket,
+                        color = if (quality == bucket) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+
+        TvChannelGrid(state = state, channels = filtered, onPlay = onPlay)
     }
 }
 
