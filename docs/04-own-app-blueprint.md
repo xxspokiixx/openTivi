@@ -61,6 +61,10 @@ complete in TV UI; backup round-trips encrypted.
 
 ## 4. "More options" roadmap (post-MVP)
 
+> Status: v0.2 column delivered 2026-12-01 (commits 5baa435..3b84d6c): channel health
+> checker, engine fallback chain (ExoPlayer→libVLC) with per-channel override, EPG search
+> + what's-on filters, scheduled playlist/EPG auto-refresh and `player://` deep links.
+
 | v0.2 | v0.3 | v0.4+ |
 |------|------|-------|
 | Channel health checker (batch HEAD probe, latency ms, dead list) | Recording scheduler with exact alarms + MediaStore output | Multi-device sync (own backend, optional) |
