@@ -34,6 +34,7 @@ class PlaylistRepository @Inject constructor(
     private val playlistDao: PlaylistDao,
     private val channelDao: ChannelDao,
     private val epgDao: EpgDao,
+    private val healthDao: com.greatest.player.core.data.db.ChannelHealthDao,
     private val fetcher: PlaylistFetcher,
     private val xtreamClient: XtreamClient,
 ) {
@@ -131,6 +132,7 @@ class PlaylistRepository @Inject constructor(
         }
 
     suspend fun deletePlaylist(id: Long) {
+        healthDao.deleteForPlaylist(id)
         epgDao.deleteForPlaylist(id)
         channelDao.deleteForPlaylist(id)
         playlistDao.deleteById(id)

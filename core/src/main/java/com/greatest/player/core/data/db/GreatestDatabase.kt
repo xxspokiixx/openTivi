@@ -70,6 +70,9 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY name COLLATE NOCASE")
     fun observeForPlaylist(playlistId: Long): Flow<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY name COLLATE NOCASE")
+    suspend fun byPlaylist(playlistId: Long): List<ChannelEntity>
+
     @Query("SELECT playlistId, COUNT(*) as count FROM channels GROUP BY playlistId")
     fun observeChannelCounts(): Flow<List<PlaylistChannelCount>>
 
@@ -106,6 +109,33 @@ interface PlaybackDao {
     suspend fun upsert(position: PlaybackPositionEntity)
 }
 
+/** Probe result for one channel (S1 v0.2): status ok/dead/timeout/error + latency. */
+@Entity(tableName = "channel_health")
+data class ChannelHealthEntity(
+    @PrimaryKey val channelId: Long,
+    val status: String,
+    val latencyMs: Int? = null,
+    val checkedAt: Long,
+)
+
+@Dao
+interface ChannelHealthDao {
+    @Query(
+        "SELECT ch.* FROM channel_health ch INNER JOIN channels c ON c.id = ch.channelId " +
+            "WHERE c.playlistId = :playlistId"
+    )
+    fun observeForPlaylist(playlistId: Long): Flow<List<ChannelHealthEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(results: List<ChannelHealthEntity>)
+
+    @Query(
+        "DELETE FROM channel_health WHERE channelId IN " +
+            "(SELECT id FROM channels WHERE playlistId = :playlistId)"
+    )
+    suspend fun deleteForPlaylist(playlistId: Long)
+}
+
 @Dao
 interface EpgDao {
     @Query(
@@ -132,8 +162,14 @@ interface EpgDao {
 }
 
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class, EpgEntity::class, PlaybackPositionEntity::class],
-    version = 3,
+    entities = [
+        PlaylistEntity::class,
+        ChannelEntity::class,
+        EpgEntity::class,
+        PlaybackPositionEntity::class,
+        ChannelHealthEntity::class,
+    ],
+    version = 4,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
@@ -141,4 +177,23 @@ abstract class GreatestDatabase : RoomDatabase() {
     abstract fun channelDao(): ChannelDao
     abstract fun epgDao(): EpgDao
     abstract fun playbackDao(): PlaybackDao
+    abstract fun channelHealthDao(): ChannelHealthDao
+}
+
+/** Additive migration chain: keeps user data (favorites, positions) across versions. */
+object Migrations {
+    val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `channel_health` (" +
+                    "`channelId` INTEGER NOT NULL, " +
+                    "`status` TEXT NOT NULL, " +
+                    "`latencyMs` INTEGER, " +
+                    "`checkedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`channelId`))"
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_3_4)
 }

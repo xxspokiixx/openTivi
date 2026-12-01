@@ -3,8 +3,10 @@ package com.greatest.player.core.di
 import android.content.Context
 import androidx.room.Room
 import com.greatest.player.core.data.db.ChannelDao
+import com.greatest.player.core.data.db.ChannelHealthDao
 import com.greatest.player.core.data.db.EpgDao
 import com.greatest.player.core.data.db.GreatestDatabase
+import com.greatest.player.core.data.db.Migrations
 import com.greatest.player.core.data.db.PlaybackDao
 import com.greatest.player.core.data.db.PlaylistDao
 import com.greatest.player.core.player.VideoUpscaler
@@ -26,6 +28,7 @@ object CoreModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): GreatestDatabase =
         Room.databaseBuilder(context, GreatestDatabase::class.java, "greatest.db")
+            .addMigrations(*Migrations.ALL)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -40,6 +43,10 @@ object CoreModule {
 
     @Provides
     fun providePlaybackDao(database: GreatestDatabase): PlaybackDao = database.playbackDao()
+
+    @Provides
+    fun provideChannelHealthDao(database: GreatestDatabase): ChannelHealthDao =
+        database.channelHealthDao()
 
     @Provides
     @Singleton

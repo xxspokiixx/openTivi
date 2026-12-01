@@ -46,6 +46,7 @@ hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.r
 tv-material = { group = "androidx.tv", name = "tv-material", version.ref = "tvMaterial" }
 
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version.ref = "kxml2" }

@@ -196,6 +196,7 @@ private fun LiveTvPane(
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             FilterChip(
                 selected = !favoritesOnly,
@@ -214,6 +215,17 @@ private fun LiveTvPane(
                     )
                 },
             )
+            FilterChip(
+                selected = false,
+                onClick = viewModel::checkChannelHealth,
+                enabled = !state.healthBusy && state.channels.isNotEmpty(),
+                label = { Text("Check channels") },
+            )
+            if (state.healthBusy) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                HealthSummaryText(state.healthSummary)
+            }
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -222,6 +234,7 @@ private fun LiveTvPane(
                     channel = channel,
                     nowPlaying = state.epgNow[channel.tvgId],
                     progress = state.progress[channel.id] ?: 0f,
+                    health = state.health[channel.id],
                     onPlay = { PlayerActivity.start(context, channel.url, channel.id) },
                     onToggleFavorite = {
                         viewModel.setFavorite(channel.id, !channel.isFavorite)
@@ -237,6 +250,7 @@ private fun ChannelCard(
     channel: com.greatest.player.core.data.db.ChannelEntity,
     nowPlaying: String?,
     progress: Float,
+    health: com.greatest.player.core.data.db.ChannelHealthEntity?,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
@@ -283,12 +297,23 @@ private fun ChannelCard(
                         .weight(1f)
                         .padding(horizontal = 12.dp),
                 ) {
-                    Text(
-                        text = channel.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        health?.let {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(healthColor(it.status)),
+                            )
+                        }
+                        Text(
+                            text = channel.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     nowPlaying?.let {
                         Text(
                             text = "Now: $it",
@@ -440,4 +465,21 @@ private fun SetupPane(
             if (busy) CircularProgressIndicator()
         }
     }
+}
+
+@Composable
+private fun HealthSummaryText(summary: com.greatest.player.core.health.HealthSummary) {
+    if (summary.total == 0 || summary.total == summary.unchecked) return
+    Text(
+        text = "${summary.ok}/${summary.total} ok · ${summary.dead + summary.timeout + summary.error} down",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+internal fun healthColor(status: String): Color = when (status) {
+    com.greatest.player.core.health.ChannelHealthChecker.STATUS_OK -> Color(0xFF4CAF50)
+    com.greatest.player.core.health.ChannelHealthChecker.STATUS_DEAD -> MaterialTheme.colorScheme.error
+    else -> Color(0xFFFFC107)
 }

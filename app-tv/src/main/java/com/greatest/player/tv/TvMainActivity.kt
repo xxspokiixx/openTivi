@@ -131,7 +131,7 @@ private fun TvHome(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel)
 
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
             when (section) {
-                Section.LIVE_TV -> TvChannelGrid(state) { channel ->
+                Section.LIVE_TV -> TvLiveTv(state, viewModel) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState)
@@ -144,6 +144,38 @@ private fun TvHome(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel)
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
+    }
+}
+
+@Composable
+private fun TvLiveTv(
+    state: PlaylistViewModel.UiState,
+    viewModel: PlaylistViewModel,
+    onPlay: (ChannelEntity) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = viewModel::checkChannelHealth,
+                enabled = !state.healthBusy && state.channels.isNotEmpty(),
+            ) {
+                Text(if (state.healthBusy) "Checking…" else "Check channels")
+            }
+            val summary = state.healthSummary
+            if (summary.total > 0 && summary.total != summary.unchecked) {
+                Text(
+                    text = "${summary.ok}/${summary.total} ok · " +
+                        "${summary.dead + summary.timeout + summary.error} down",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        TvChannelGrid(state = state, onPlay = onPlay)
     }
 }
 
@@ -201,12 +233,23 @@ private fun TvChannelGrid(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = channel.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        state.health[channel.id]?.let { health ->
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(healthColor(health.status)),
+                            )
+                        }
+                        Text(
+                            text = channel.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     state.epgNow[channel.tvgId]?.let {
                         Text(
                             text = "Now: $it",
@@ -300,6 +343,12 @@ private fun TvGuideScreen(state: GuideViewModel.UiState) {
 }
 
 private const val TV_LABEL_DP = 140
+
+private fun healthColor(status: String): Color = when (status) {
+    com.greatest.player.core.health.ChannelHealthChecker.STATUS_OK -> Color(0xFF4CAF50)
+    com.greatest.player.core.health.ChannelHealthChecker.STATUS_DEAD -> Color(0xFFF44336)
+    else -> Color(0xFFFFC107)
+}
 
 @Composable
 private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {

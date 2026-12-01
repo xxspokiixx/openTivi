@@ -45,4 +45,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kxml2)
+    testImplementation(libs.mockwebserver)
 }

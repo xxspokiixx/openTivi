@@ -3,7 +3,11 @@ package com.greatest.player.core.playlists
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.greatest.player.core.data.db.ChannelEntity
+import com.greatest.player.core.data.db.ChannelHealthEntity
 import com.greatest.player.core.data.db.PlaylistEntity
+import com.greatest.player.core.health.ChannelHealthChecker
+import com.greatest.player.core.health.ChannelHealthRepository
+import com.greatest.player.core.health.HealthSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +29,7 @@ import javax.inject.Inject
 class PlaylistViewModel @Inject constructor(
     private val repository: PlaylistRepository,
     private val playbackRepository: PlaybackRepository,
+    private val healthRepository: ChannelHealthRepository,
 ) : ViewModel() {
 
     data class UiState(
@@ -36,12 +41,26 @@ class PlaylistViewModel @Inject constructor(
         val epgNow: Map<String, String> = emptyMap(),
         /** channelId -> playback fraction (0f..1f) for progress indicators. */
         val progress: Map<Long, Float> = emptyMap(),
+        /** channelId -> last probe result (S1 v0.2). */
+        val health: Map<Long, ChannelHealthEntity> = emptyMap(),
+        val healthBusy: Boolean = false,
         val busy: Boolean = false,
         val message: String? = null,
-    )
+    ) {
+        /** Derived badge data: total counts every channel, the rest only probed ones. */
+        val healthSummary: HealthSummary
+            get() = HealthSummary(
+                total = channels.size,
+                ok = health.values.count { it.status == ChannelHealthChecker.STATUS_OK },
+                dead = health.values.count { it.status == ChannelHealthChecker.STATUS_DEAD },
+                timeout = health.values.count { it.status == ChannelHealthChecker.STATUS_TIMEOUT },
+                error = health.values.count { it.status == ChannelHealthChecker.STATUS_ERROR },
+            )
+    }
 
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
+    private val healthBusy = MutableStateFlow(false)
 
     private data class Meta(
         val playlists: List<PlaylistEntity>,
@@ -59,18 +78,22 @@ class PlaylistViewModel @Inject constructor(
         val channels: List<ChannelEntity>,
         val epgNow: Map<String, String>,
         val progress: Map<Long, Float>,
+        val health: Map<Long, ChannelHealthEntity>,
     )
 
     private val live = repository.observeActivePlaylistId()
         .flatMapLatest { id ->
             if (id == null) {
-                flowOf(Live(emptyList(), emptyMap(), emptyMap()))
+                flowOf(Live(emptyList(), emptyMap(), emptyMap(), emptyMap()))
             } else {
                 combine(
                     repository.observeChannels(id),
                     repository.observeEpgNowForPlaylist(id),
                     playbackRepository.observeProgressForPlaylist(id),
-                ) { channels, epgNow, progress -> Live(channels, epgNow, progress) }
+                    healthRepository.observeHealth(id),
+                ) { channels, epgNow, progress, health ->
+                    Live(channels, epgNow, progress, health)
+                }
             }
         }
 
@@ -79,7 +102,8 @@ class PlaylistViewModel @Inject constructor(
         live,
         busy,
         message,
-    ) { meta, live, busyValue, messageValue ->
+        healthBusy,
+    ) { meta, live, busyValue, messageValue, healthBusyValue ->
         UiState(
             playlists = meta.playlists,
             activePlaylistId = meta.activeId,
@@ -87,6 +111,8 @@ class PlaylistViewModel @Inject constructor(
             channels = live.channels,
             epgNow = live.epgNow,
             progress = live.progress,
+            health = live.health,
+            healthBusy = healthBusyValue,
             busy = busyValue,
             message = messageValue,
         )
@@ -100,6 +126,24 @@ class PlaylistViewModel @Inject constructor(
 
     fun setFavorite(channelId: Long, favorite: Boolean) {
         viewModelScope.launch { repository.setFavorite(channelId, favorite) }
+    }
+
+    /** Probes every channel of the active playlist (S1 v0.2). One run at a time. */
+    fun checkChannelHealth() {
+        val id = uiState.value.activePlaylistId ?: return
+        if (healthBusy.value) return
+        viewModelScope.launch {
+            healthBusy.value = true
+            message.value = null
+            healthRepository.checkPlaylist(id)
+                .onSuccess { summary ->
+                    val failed = summary.dead + summary.timeout + summary.error
+                    message.value = "Health check: ${summary.ok} ok, $failed failed " +
+                        "(${summary.unchecked} unchecked)"
+                }
+                .onFailure { message.value = "Health check failed: ${it.message}" }
+            healthBusy.value = false
+        }
     }
 
     fun addPlaylist(url: String) {
