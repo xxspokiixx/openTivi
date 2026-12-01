@@ -77,7 +77,7 @@ class TvMainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTvTheme(themePrefs) {
-                TvHome(viewModel, guideViewModel, statsViewModel)
+                TvHome(viewModel, guideViewModel, statsViewModel, themePrefs)
             }
         }
         handleDeepLink(intent)
@@ -106,6 +106,7 @@ private enum class Section(val label: String) {
     FAVORITES("Favorites"),
     RECORDINGS("Recordings"),
     STATS("Stats"),
+    SETTINGS("Settings"),
     PLAYLISTS("Playlists"),
 }
 
@@ -114,6 +115,7 @@ private fun TvHome(
     viewModel: PlaylistViewModel,
     guideViewModel: GuideViewModel,
     statsViewModel: com.greatest.player.core.player.stats.StatsViewModel,
+    themePrefs: com.greatest.player.core.theme.ThemePrefs,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -179,6 +181,7 @@ private fun TvHome(
                 )
                 Section.RECORDINGS -> TvRecordings(state, viewModel)
                 Section.STATS -> TvStats(statsState)
+                Section.SETTINGS -> TvSettings(themePrefs)
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
@@ -313,8 +316,64 @@ private fun TvRecordDurationDialog(
 }
 
 @Composable
-private fun TvStats(state: com.greatest.player.core.player.stats.StatsViewModel.UiState) {
-    val watchMin = state.summary.totalWatchMs / 60_000
+private fun TvSettings(themePrefs: com.greatest.player.core.theme.ThemePrefs) {
+    val settings by themePrefs.settings.collectAsState()
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Settings",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text("Theme mode", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.greatest.player.core.theme.ThemeMode.entries.forEach { mode ->
+                TextButton(onClick = { themePrefs.update(settings.copy(mode = mode)) }) {
+                    Text(
+                        mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                        color = if (settings.mode == mode) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+        Text("Accent", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.greatest.player.core.theme.AccentPalette.ALL.forEach { swatch ->
+                TextButton(onClick = { themePrefs.update(settings.copy(accent = swatch.hex)) }) {
+                    Text(
+                        swatch.label,
+                        color = if (settings.accent == swatch.hex) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+        Text("Density", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.greatest.player.core.theme.ThemeDensity.entries.forEach { density ->
+                TextButton(onClick = { themePrefs.update(settings.copy(density = density)) }) {
+                    Text(
+                        density.label,
+                        color = if (settings.density == density) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvStats(state: com.greatest.player.core.player.stats.StatsViewModel.UiState) {    val watchMin = state.summary.totalWatchMs / 60_000
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Playback stats",

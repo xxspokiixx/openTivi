@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
@@ -289,6 +290,9 @@ private fun LiveTvPane(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = { com.greatest.player.settings.SettingsActivity.start(context) }) {
+                Icon(Icons.Filled.Settings, contentDescription = "Settings")
+            }
             FilterChip(
                 selected = false,
                 onClick = onOpenPlaylists,
