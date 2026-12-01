@@ -3,6 +3,13 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- TODO(#netsec): restrict cleartext to user-configured hosts via network security config. -->
     <application
@@ -50,6 +57,15 @@
 
         <activity android:name="com.greatest.player.guide.GuideActivity" />
         <activity android:name="com.greatest.player.playlists.PlaylistsActivity" />
+
+        <!-- Recording pipeline (S1 v0.3) lives in :core -->
+        <service
+            android:name="com.greatest.player.core.recording.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <receiver
+            android:name="com.greatest.player.core.recording.RecordingReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

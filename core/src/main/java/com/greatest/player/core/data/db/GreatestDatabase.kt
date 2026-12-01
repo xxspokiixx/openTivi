@@ -161,6 +161,45 @@ interface EngineOverrideDao {
     suspend fun deleteForPlaylist(playlistId: Long)
 }
 
+/** A scheduled or running stream recording (S1 v0.3); status constants on RecordingStatus. */
+@Entity(tableName = "recordings")
+data class RecordingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelId: Long,
+    val name: String,
+    val url: String,
+    val startAt: Long,
+    val durationMs: Long,
+    val status: String,
+    val createdAt: Long,
+)
+
+object RecordingStatus {
+    const val SCHEDULED = "scheduled"
+    const val RECORDING = "recording"
+    const val DONE = "done"
+    const val FAILED = "failed"
+    const val CANCELLED = "cancelled"
+}
+
+@Dao
+interface RecordingDao {
+    @Query("SELECT * FROM recordings ORDER BY startAt DESC")
+    fun observeAll(): Flow<List<RecordingEntity>>
+
+    @Query("SELECT * FROM recordings WHERE id = :id")
+    suspend fun byId(id: Long): RecordingEntity?
+
+    @Insert
+    suspend fun insert(recording: RecordingEntity): Long
+
+    @Query("UPDATE recordings SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
+    @Query("DELETE FROM recordings WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
 @Dao
 interface EpgDao {
     @Query(
@@ -194,8 +233,9 @@ interface EpgDao {
         PlaybackPositionEntity::class,
         ChannelHealthEntity::class,
         EngineOverrideEntity::class,
+        RecordingEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
@@ -205,6 +245,7 @@ abstract class GreatestDatabase : RoomDatabase() {
     abstract fun playbackDao(): PlaybackDao
     abstract fun channelHealthDao(): ChannelHealthDao
     abstract fun engineOverrideDao(): EngineOverrideDao
+    abstract fun recordingDao(): RecordingDao
 }
 
 /** Additive migration chain: keeps user data (favorites, positions) across versions. */
@@ -233,5 +274,21 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_3_4, MIGRATION_4_5)
+    val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recordings` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`channelId` INTEGER NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`url` TEXT NOT NULL, " +
+                    "`startAt` INTEGER NOT NULL, " +
+                    "`durationMs` INTEGER NOT NULL, " +
+                    "`status` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL)"
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }
