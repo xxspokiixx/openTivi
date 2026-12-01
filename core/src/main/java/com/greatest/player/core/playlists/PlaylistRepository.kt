@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -131,6 +132,53 @@ class PlaylistRepository @Inject constructor(
                 playlistId
             }
         }
+
+    /** Re-fetches and replaces a playlist's channels, preserving favorites (S4 v0.2). */
+    suspend fun refreshPlaylist(playlistId: Long): Result<Unit> = runCatching {
+        val playlist = playlistDao.byId(playlistId)
+            ?: error("Playlist $playlistId not found")
+        val drafts = if (XtreamClient.isApiBase(playlist.url)) {
+            val (host, user, pass) = XtreamClient.credentialsFromApiBase(playlist.url)
+                ?: error("Stored playlist URL is not a Xtream API base")
+            val categories = XtreamParser.parseCategories(
+                xtreamClient.fetchLiveCategories(host, user, pass)
+            )
+            XtreamParser.parseLiveStreams(
+                json = xtreamClient.fetchLiveStreams(host, user, pass),
+                host = host,
+                user = user,
+                pass = pass,
+                categories = categories,
+                streamUrlBuilder = { streamId -> xtreamClient.streamUrl(host, user, pass, streamId) },
+            )
+        } else {
+            M3uParser.parse(fetcher.fetchText(playlist.url))
+        }
+        if (drafts.isEmpty()) {
+            error("Refresh returned no channels")
+        }
+        database.withTransaction {
+            val existing = channelDao.byPlaylist(playlistId)
+            val rows = PlaylistRefresh.mergeChannels(playlistId, existing, drafts)
+            channelDao.deleteForPlaylist(playlistId)
+            channelDao.insertAll(rows)
+        }
+    }
+
+    /**
+     * Refreshes every playlist and its guide. A playlist that fails is recorded and
+     * skipped; the others still refresh. Returns the failed playlist ids with causes.
+     */
+    suspend fun refreshAll(): List<Pair<Long, Throwable>> {
+        val failures = mutableListOf<Pair<Long, Throwable>>()
+        val playlists = playlistDao.observeAll().first()
+        for (playlist in playlists) {
+            refreshPlaylist(playlist.id).onFailure { failures += playlist.id to it }
+            // Guide sync stays best-effort: a failed guide never blocks the channel refresh.
+            runCatching { syncEpg(playlist.id) }
+        }
+        return failures
+    }
 
     suspend fun deletePlaylist(id: Long) {
         healthDao.deleteForPlaylist(id)

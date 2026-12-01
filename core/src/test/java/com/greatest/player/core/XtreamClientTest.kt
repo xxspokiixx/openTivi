@@ -18,6 +18,25 @@ class XtreamClientTest {
     }
 
     @Test
+    fun `recovers credentials and host from stored api base`() {
+        assertEquals(
+            Triple("http://mypanel.tv:8080", "u", "p"),
+            XtreamClient.credentialsFromApiBase(
+                "http://mypanel.tv:8080/player_api.php?username=u&password=p"
+            ),
+        )
+        assertNull(
+            XtreamClient.credentialsFromApiBase("http://mypanel.tv:8080/m3u.php")
+        )
+    }
+
+    @Test
+    fun `detects api base urls`() {
+        assertEquals(true, XtreamClient.isApiBase("http://h:8080/player_api.php?username=u&password=p"))
+        assertEquals(false, XtreamClient.isApiBase("http://h:8080/get.php?username=u"))
+    }
+
+    @Test
     fun `missing credentials yields null`() {
         assertNull(
             XtreamClient.epgUrlFromApiBase("http://mypanel.tv:8080/player_api.php?username=u")

@@ -37,14 +37,12 @@ class XtreamClient @Inject constructor(private val fetcher: PlaylistFetcher) {
     }
 
     companion object {
-        /**
-         * Rebuilds the XMLTV guide URL from a stored `player_api.php?username=U&password=P`
-         * base, so later guide refreshes need no credential re-entry. Null when the stored
-         * URL is not parseable or lacks credentials.
-         */
-        fun epgUrlFromApiBase(apiBase: String): String? = try {
+        /** True when a stored playlist URL is a Xtream player_api base. */
+        fun isApiBase(url: String): Boolean = url.contains("player_api.php")
+
+        private fun queryParams(apiBase: String): Map<String, String> {
             val uri = java.net.URI(apiBase)
-            val params = uri.rawQuery.orEmpty().split('&').mapNotNull { pair ->
+            return uri.rawQuery.orEmpty().split('&').mapNotNull { pair ->
                 val eq = pair.indexOf('=')
                 if (eq > 0) {
                     pair.substring(0, eq) to java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
@@ -52,9 +50,30 @@ class XtreamClient @Inject constructor(private val fetcher: PlaylistFetcher) {
                     null
                 }
             }.toMap()
+        }
+
+        /**
+         * Rebuilds the XMLTV guide URL from a stored `player_api.php?username=U&password=P`
+         * base, so later guide refreshes need no credential re-entry. Null when the stored
+         * URL is not parseable or lacks credentials.
+         */
+        fun epgUrlFromApiBase(apiBase: String): String? = try {
+            val uri = java.net.URI(apiBase)
+            val params = queryParams(apiBase)
             val user = params["username"] ?: return null
             val pass = params["password"] ?: return null
             "${uri.scheme}://${uri.authority}/xmltv.php?username=$user&password=$pass"
+        } catch (e: Exception) {
+            null
+        }
+
+        /** (scheme://authority, user, pass) from a stored api base, or null. */
+        fun credentialsFromApiBase(apiBase: String): Triple<String, String, String>? = try {
+            val uri = java.net.URI(apiBase)
+            val params = queryParams(apiBase)
+            val user = params["username"] ?: return null
+            val pass = params["password"] ?: return null
+            Triple("${uri.scheme}://${uri.authority}", user, pass)
         } catch (e: Exception) {
             null
         }
