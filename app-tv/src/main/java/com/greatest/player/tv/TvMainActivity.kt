@@ -1,5 +1,6 @@
 package com.greatest.player.tv
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -69,6 +70,23 @@ class TvMainActivity : ComponentActivity() {
             GreatestTvTheme {
                 TvHome(viewModel, guideViewModel)
             }
+        }
+        handleDeepLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    /** `player://play` / `player://add` deep links (S4 v0.2). */
+    private fun handleDeepLink(intent: Intent?) {
+        when (val link = com.greatest.player.core.domain.DeepLinks.parse(intent?.dataString)) {
+            is com.greatest.player.core.domain.DeepLink.Play ->
+                PlayerActivity.start(this, link.url)
+            is com.greatest.player.core.domain.DeepLink.Add ->
+                viewModel.addPlaylist(link.url, link.name)
+            null -> Unit
         }
     }
 }

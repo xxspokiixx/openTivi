@@ -146,14 +146,15 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun addPlaylist(url: String) {
+    fun addPlaylist(url: String, name: String? = null) {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             busy.value = true
             message.value = null
-            val name = trimmed.substringBefore('?').substringAfterLast('/').ifEmpty { "Playlist" }
-            repository.addPlaylist(name = name, url = trimmed)
+            val resolvedName = name
+                ?: trimmed.substringBefore('?').substringAfterLast('/').ifEmpty { "Playlist" }
+            repository.addPlaylist(name = resolvedName, url = trimmed)
                 .onSuccess { message.value = null }
                 .onFailure { message.value = "Could not load playlist: ${it.message}" }
             busy.value = false
