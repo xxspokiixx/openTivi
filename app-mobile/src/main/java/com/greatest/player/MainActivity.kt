@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
@@ -76,23 +77,27 @@ import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.core.guide.GuideViewModel
+import com.greatest.player.core.player.stats.StatsViewModel
 import com.greatest.player.guide.GuideScreenContent
 import com.greatest.player.playlists.PlaylistsActivity
 import com.greatest.player.recordings.RecordingsActivity
 import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
+import java.text.DateFormat
+import java.util.Date
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
+    private val statsViewModel: StatsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTheme {
-                MainScreen(viewModel, guideViewModel)
+                MainScreen(viewModel, guideViewModel, statsViewModel)
             }
         }
         handleDeepLink(intent)
@@ -115,13 +120,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { LIVE_TV, GUIDE }
+private enum class Tab { LIVE_TV, GUIDE, STATS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScreen(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel) {
+private fun MainScreen(
+    viewModel: PlaylistViewModel,
+    guideViewModel: GuideViewModel,
+    statsViewModel: StatsViewModel,
+) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
+    val statsState by statsViewModel.state.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     var tab by remember { mutableStateOf(Tab.LIVE_TV) }
     var showAdd by remember { mutableStateOf(false) }
@@ -145,6 +155,12 @@ private fun MainScreen(viewModel: PlaylistViewModel, guideViewModel: GuideViewMo
                         icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
                         label = { Text("Guide") },
                     )
+                    NavigationBarItem(
+                        selected = tab == Tab.STATS,
+                        onClick = { tab = Tab.STATS },
+                        icon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                        label = { Text("Stats") },
+                    )
                 }
             }
         },
@@ -162,6 +178,8 @@ private fun MainScreen(viewModel: PlaylistViewModel, guideViewModel: GuideViewMo
                 GuideScreenContent(guideState)
             }
 
+            tab == Tab.STATS -> StatsPane(statsState, Modifier.padding(padding))
+
             else -> LiveTvPane(
                 state = state,
                 viewModel = viewModel,
@@ -169,6 +187,63 @@ private fun MainScreen(viewModel: PlaylistViewModel, guideViewModel: GuideViewMo
                 onShowAdd = { showAdd = true },
                 modifier = Modifier.padding(padding),
             )
+        }
+    }
+}
+
+@Composable
+private fun StatsPane(state: StatsViewModel.UiState, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Text(
+            text = "Playback stats",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(vertical = 10.dp),
+        )
+        val watchMin = state.summary.totalWatchMs / 60_000
+        Text(
+            text = "${state.summary.sessions} sessions · ${watchMin} min watched · " +
+                "${state.summary.totalBuffering} buffering events · " +
+                "${state.summary.totalErrors} errors",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.rows.isEmpty()) {
+            Text(
+                text = "Play something to collect stats.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
+            items(state.rows, key = { it.stats.id }) { row ->
+                val stats = row.stats
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                ) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(
+                            text = row.channelName ?: "Unknown channel",
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = DateFormat.getDateTimeInstance(
+                                DateFormat.SHORT, DateFormat.SHORT,
+                            ).format(Date(stats.startedAt)) +
+                                " · ${stats.engine} · ${stats.watchDurationMs / 60_000} min · " +
+                                "${stats.bufferingCount} buffering · ${stats.errorCount} errors",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }

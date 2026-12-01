@@ -212,10 +212,19 @@ data class PlaybackStatsEntity(
     val errorCount: Int,
 )
 
+/** Stats row joined with the channel display name (null when the channel was deleted). */
+data class PlaybackStatsRow(
+    @androidx.room.Embedded val stats: PlaybackStatsEntity,
+    val channelName: String?,
+)
+
 @Dao
 interface PlaybackStatsDao {
-    @Query("SELECT * FROM playback_stats ORDER BY startedAt DESC LIMIT 100")
-    fun observeRecent(): Flow<List<PlaybackStatsEntity>>
+    @Query(
+        "SELECT s.*, c.name AS channelName FROM playback_stats s " +
+            "LEFT JOIN channels c ON c.id = s.channelId ORDER BY s.startedAt DESC LIMIT 100"
+    )
+    fun observeRecent(): Flow<List<PlaybackStatsRow>>
 
     @Insert
     suspend fun insert(stats: PlaybackStatsEntity)

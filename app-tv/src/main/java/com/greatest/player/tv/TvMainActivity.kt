@@ -68,12 +68,13 @@ class TvMainActivity : ComponentActivity() {
 
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
+    private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTvTheme {
-                TvHome(viewModel, guideViewModel)
+                TvHome(viewModel, guideViewModel, statsViewModel)
             }
         }
         handleDeepLink(intent)
@@ -101,13 +102,19 @@ private enum class Section(val label: String) {
     GUIDE("Guide"),
     FAVORITES("Favorites"),
     RECORDINGS("Recordings"),
+    STATS("Stats"),
     PLAYLISTS("Playlists"),
 }
 
 @Composable
-private fun TvHome(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel) {
+private fun TvHome(
+    viewModel: PlaylistViewModel,
+    guideViewModel: GuideViewModel,
+    statsViewModel: com.greatest.player.core.player.stats.StatsViewModel,
+) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
+    val statsState by statsViewModel.state.collectAsState()
     val context = LocalContext.current
     var section by remember { mutableStateOf(Section.LIVE_TV) }
 
@@ -168,6 +175,7 @@ private fun TvHome(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel)
                     },
                 )
                 Section.RECORDINGS -> TvRecordings(state, viewModel)
+                Section.STATS -> TvStats(statsState)
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
@@ -302,8 +310,56 @@ private fun TvRecordDurationDialog(
 }
 
 @Composable
-private fun TvRecordings(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {
-    if (state.recordings.isEmpty()) {
+private fun TvStats(state: com.greatest.player.core.player.stats.StatsViewModel.UiState) {
+    val watchMin = state.summary.totalWatchMs / 60_000
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Playback stats",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "${state.summary.sessions} sessions · ${watchMin} min watched · " +
+                "${state.summary.totalBuffering} buffering events · " +
+                "${state.summary.totalErrors} errors",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.rows.isEmpty()) {
+            Text("Play something to collect stats.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.rows, key = { it.stats.id }) { row ->
+                val stats = row.stats
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
+                        .padding(12.dp),
+                ) {
+                    Column {
+                        Text(
+                            text = row.channelName ?: "Unknown channel",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = DateFormat.getDateTimeInstance(
+                                DateFormat.SHORT, DateFormat.SHORT,
+                            ).format(Date(stats.startedAt)) +
+                                " · ${stats.engine} · ${stats.watchDurationMs / 60_000} min · " +
+                                "${stats.bufferingCount} buffering · ${stats.errorCount} errors",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvRecordings(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {    if (state.recordings.isEmpty()) {
         Text("No recordings yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
