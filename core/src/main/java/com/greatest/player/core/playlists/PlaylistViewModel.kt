@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.greatest.player.core.data.db.ChannelEntity
 import com.greatest.player.core.data.db.ChannelHealthEntity
 import com.greatest.player.core.data.db.PlaylistEntity
+import com.greatest.player.core.data.db.RecordingEntity
+import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.health.ChannelHealthChecker
 import com.greatest.player.core.health.ChannelHealthRepository
 import com.greatest.player.core.health.HealthSummary
@@ -30,6 +32,7 @@ class PlaylistViewModel @Inject constructor(
     private val repository: PlaylistRepository,
     private val playbackRepository: PlaybackRepository,
     private val healthRepository: ChannelHealthRepository,
+    private val recordingRepository: com.greatest.player.core.recording.RecordingRepository,
 ) : ViewModel() {
 
     data class UiState(
@@ -44,6 +47,8 @@ class PlaylistViewModel @Inject constructor(
         /** channelId -> last probe result (S1 v0.2). */
         val health: Map<Long, ChannelHealthEntity> = emptyMap(),
         val healthBusy: Boolean = false,
+        /** All recordings, newest first (S1 v0.3). */
+        val recordings: List<RecordingEntity> = emptyList(),
         val busy: Boolean = false,
         val message: String? = null,
     ) {
@@ -79,20 +84,22 @@ class PlaylistViewModel @Inject constructor(
         val epgNow: Map<String, String>,
         val progress: Map<Long, Float>,
         val health: Map<Long, ChannelHealthEntity>,
+        val recordings: List<RecordingEntity>,
     )
 
     private val live = repository.observeActivePlaylistId()
         .flatMapLatest { id ->
             if (id == null) {
-                flowOf(Live(emptyList(), emptyMap(), emptyMap(), emptyMap()))
+                flowOf(Live(emptyList(), emptyMap(), emptyMap(), emptyMap(), emptyList()))
             } else {
                 combine(
                     repository.observeChannels(id),
                     repository.observeEpgNowForPlaylist(id),
                     playbackRepository.observeProgressForPlaylist(id),
                     healthRepository.observeHealth(id),
-                ) { channels, epgNow, progress, health ->
-                    Live(channels, epgNow, progress, health)
+                    recordingRepository.observeAll(),
+                ) { channels, epgNow, progress, health, recordings ->
+                    Live(channels, epgNow, progress, health, recordings)
                 }
             }
         }
@@ -112,6 +119,7 @@ class PlaylistViewModel @Inject constructor(
             epgNow = live.epgNow,
             progress = live.progress,
             health = live.health,
+            recordings = live.recordings,
             healthBusy = healthBusyValue,
             busy = busyValue,
             message = messageValue,
@@ -144,6 +152,50 @@ class PlaylistViewModel @Inject constructor(
                 .onFailure { message.value = "Health check failed: ${it.message}" }
             healthBusy.value = false
         }
+    }
+
+    /** Records a channel starting now for [minutes] (S1 v0.3). */
+    fun recordChannel(channelId: Long, name: String, url: String, minutes: Int) {
+        viewModelScope.launch {
+            recordingRepository.schedule(
+                channelId = channelId,
+                name = name,
+                url = url,
+                startAt = System.currentTimeMillis(),
+                durationMs = minutes * 60_000L,
+            )
+            message.value = "Recording scheduled ($minutes min)"
+        }
+    }
+
+    /** Records a guide programme at its start time; a running one starts now. */
+    fun recordProgramme(
+        channelId: Long,
+        name: String,
+        url: String,
+        startAt: Long,
+        stopAt: Long,
+    ) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val effectiveStart = maxOf(startAt, now)
+            recordingRepository.schedule(
+                channelId = channelId,
+                name = name,
+                url = url,
+                startAt = effectiveStart,
+                durationMs = (stopAt - effectiveStart).coerceAtLeast(60_000L),
+            )
+            message.value = "Recording scheduled"
+        }
+    }
+
+    fun cancelRecording(id: Long) {
+        viewModelScope.launch { recordingRepository.cancel(id) }
+    }
+
+    fun deleteRecording(id: Long) {
+        viewModelScope.launch { recordingRepository.delete(id) }
     }
 
     fun addPlaylist(url: String, name: String? = null) {

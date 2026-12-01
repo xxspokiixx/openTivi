@@ -2,13 +2,20 @@
 
 package com.greatest.player
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +38,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,12 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.guide.GuideScreenContent
 import com.greatest.player.playlists.PlaylistsActivity
+import com.greatest.player.recordings.RecordingsActivity
 import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -175,6 +185,7 @@ private fun LiveTvPane(
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf<String?>(null) }
     var quality by remember { mutableStateOf<String?>(null) }
+    var recordTarget by remember { mutableStateOf<com.greatest.player.core.data.db.ChannelEntity?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val activePlaylist = state.playlists.firstOrNull { it.id == state.activePlaylistId }
     val visibleChannels = ChannelFilter
@@ -256,6 +267,11 @@ private fun LiveTvPane(
             } else {
                 HealthSummaryText(state.healthSummary)
             }
+            FilterChip(
+                selected = false,
+                onClick = { RecordingsActivity.start(context) },
+                label = { Text("Recordings") },
+            )
         }
 
         OutlinedTextField(
@@ -299,6 +315,7 @@ private fun LiveTvPane(
                     progress = state.progress[channel.id] ?: 0f,
                     health = state.health[channel.id],
                     onPlay = { PlayerActivity.start(context, channel.url, channel.id) },
+                    onLongClick = { recordTarget = channel },
                     onToggleFavorite = {
                         viewModel.setFavorite(channel.id, !channel.isFavorite)
                     },
@@ -306,8 +323,52 @@ private fun LiveTvPane(
             }
         }
     }
+
+    recordTarget?.let { channel ->
+        RecordDurationDialog(
+            channelName = channel.name,
+            onDismiss = { recordTarget = null },
+            onConfirm = { minutes ->
+                recordTarget = null
+                viewModel.recordChannel(channel.id, channel.name, channel.url, minutes)
+            },
+        )
+    }
 }
 
+/** Duration chooser for a new recording; requests the notification permission once. */
+@Composable
+private fun RecordDurationDialog(
+    channelName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (minutes: Int) -> Unit,
+) {
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record \"$channelName\"") },
+        text = { Text("How long should the recording run?") },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(15, 30, 60, 120).forEach { minutes ->
+                    TextButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        onConfirm(minutes)
+                    }) { Text("${minutes}m") }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChannelCard(
     channel: com.greatest.player.core.data.db.ChannelEntity,
@@ -315,13 +376,14 @@ private fun ChannelCard(
     progress: Float,
     health: com.greatest.player.core.data.db.ChannelHealthEntity?,
     onPlay: () -> Unit,
+    onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clickable(onClick = onPlay),
+            .combinedClickable(onClick = onPlay, onLongClick = onLongClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column {

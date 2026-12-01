@@ -57,6 +57,7 @@
 
         <activity android:name="com.greatest.player.guide.GuideActivity" />
         <activity android:name="com.greatest.player.playlists.PlaylistsActivity" />
+        <activity android:name="com.greatest.player.recordings.RecordingsActivity" />
 
         <!-- Recording pipeline (S1 v0.3) lives in :core -->
         <service

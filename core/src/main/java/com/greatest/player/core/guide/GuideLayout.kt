@@ -21,6 +21,9 @@ object GuideLayout {
         val startLabel: String,
         val widthDp: Int,
         val isNow: Boolean,
+        /** Programme epoch window when known; null for the "No guide data" filler. */
+        val startMs: Long? = null,
+        val stopMs: Long? = null,
     )
 
     data class Row(
@@ -72,6 +75,8 @@ object GuideLayout {
             startLabel = format(clampedStart, zone),
             widthDp = maxOf(MIN_BLOCK_DP, (minutes * DP_PER_MINUTE).toInt()),
             isNow = programme.start <= now && (programme.stop == null || now < programme.stop),
+            startMs = programme.start,
+            stopMs = effectiveStop,
         )
     }
 

@@ -5,8 +5,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,11 +53,14 @@ import coil.compose.AsyncImage
 import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.data.db.ChannelEntity
 import com.greatest.player.core.data.db.PlaylistEntity
+import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.tv.ui.GreatestTvTheme
 import dagger.hilt.android.AndroidEntryPoint
+import java.text.DateFormat
+import java.util.Date
 
 /** TV home: TiviMate-style left sidebar with Live TV / Guide / Favorites / Playlists. */
 @AndroidEntryPoint
@@ -95,6 +100,7 @@ private enum class Section(val label: String) {
     LIVE_TV("Live TV"),
     GUIDE("Guide"),
     FAVORITES("Favorites"),
+    RECORDINGS("Recordings"),
     PLAYLISTS("Playlists"),
 }
 
@@ -153,13 +159,15 @@ private fun TvHome(viewModel: PlaylistViewModel, guideViewModel: GuideViewModel)
                 Section.LIVE_TV -> TvLiveTv(state, viewModel) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id)
                 }
-                Section.GUIDE -> TvGuideScreen(guideState)
+                Section.GUIDE -> TvGuideScreen(guideState, viewModel)
                 Section.FAVORITES -> TvChannelGrid(
                     state = state,
                     channels = state.channels.filter { it.isFavorite },
-                ) { channel ->
-                    PlayerActivity.start(context, channel.url, channel.id)
-                }
+                    onPlay = { channel ->
+                        PlayerActivity.start(context, channel.url, channel.id)
+                    },
+                )
+                Section.RECORDINGS -> TvRecordings(state, viewModel)
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
@@ -175,6 +183,7 @@ private fun TvLiveTv(
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf<String?>(null) }
     var quality by remember { mutableStateOf<String?>(null) }
+    var recordTarget by remember { mutableStateOf<ChannelEntity?>(null) }
     val filtered = ChannelFilter
         .apply(state.channels, state.epgNow, ChannelFilter.Criteria(query, group, quality))
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
@@ -249,7 +258,89 @@ private fun TvLiveTv(
             }
         }
 
-        TvChannelGrid(state = state, channels = filtered, onPlay = onPlay)
+        TvChannelGrid(
+            state = state,
+            channels = filtered,
+            onPlay = onPlay,
+            onRecord = { channel -> recordTarget = channel },
+        )
+    }
+
+    recordTarget?.let { channel ->
+        TvRecordDurationDialog(
+            channelName = channel.name,
+            onDismiss = { recordTarget = null },
+            onConfirm = { minutes ->
+                recordTarget = null
+                viewModel.recordChannel(channel.id, channel.name, channel.url, minutes)
+            },
+        )
+    }
+}
+
+@Composable
+private fun TvRecordDurationDialog(
+    channelName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (minutes: Int) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record \"$channelName\"") },
+        text = { Text("How long should the recording run?") },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(15, 30, 60, 120).forEach { minutes ->
+                    TextButton(onClick = { onConfirm(minutes) }) { Text("${minutes}m") }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun TvRecordings(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {
+    if (state.recordings.isEmpty()) {
+        Text("No recordings yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(state.recordings, key = { it.id }) { recording ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
+                    .padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = recording.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = "${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(recording.startAt))} · " +
+                                "${recording.durationMs / 60_000} min · ${recording.status}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (recording.status == RecordingStatus.SCHEDULED ||
+                        recording.status == RecordingStatus.RECORDING
+                    ) {
+                        TextButton(onClick = { viewModel.cancelRecording(recording.id) }) {
+                            Text("Cancel")
+                        }
+                    }
+                    TextButton(onClick = { viewModel.deleteRecording(recording.id) }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -258,6 +349,7 @@ private fun TvChannelGrid(
     state: PlaylistViewModel.UiState,
     channels: List<ChannelEntity> = state.channels,
     onPlay: (ChannelEntity) -> Unit,
+    onRecord: ((ChannelEntity) -> Unit)? = null,
 ) {
     if (channels.isEmpty()) {
         Text("No channels", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -322,7 +414,16 @@ private fun TvChannelGrid(
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (onRecord != null) {
+                            TextButton(
+                                onClick = { onRecord!!(channel) },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Text("REC", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                     state.epgNow[channel.tvgId]?.let {
                         Text(
@@ -339,8 +440,9 @@ private fun TvChannelGrid(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvGuideScreen(state: GuideViewModel.UiState) {
+private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistViewModel) {
     val hScroll = androidx.compose.foundation.rememberScrollState()
     val context = LocalContext.current
 
@@ -389,9 +491,24 @@ private fun TvGuideScreen(state: GuideViewModel.UiState) {
                                     },
                                     MaterialTheme.shapes.small,
                                 )
-                                .clickable {
-                                    PlayerActivity.start(context, row.channelUrl, row.channelId)
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        PlayerActivity.start(context, row.channelUrl, row.channelId)
+                                    },
+                                    onLongClick = {
+                                        val start = block.startMs
+                                        val stop = block.stopMs
+                                        if (start != null && stop != null) {
+                                            viewModel.recordProgramme(
+                                                channelId = row.channelId,
+                                                name = "${row.channelName} — ${block.title}",
+                                                url = row.channelUrl,
+                                                startAt = start,
+                                                stopAt = stop,
+                                            )
+                                        }
+                                    },
+                                )
                                 .padding(8.dp),
                         ) {
                             Column {
