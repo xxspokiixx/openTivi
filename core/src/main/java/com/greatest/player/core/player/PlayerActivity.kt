@@ -41,6 +41,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     @Inject
+    lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
+
+    @Inject
     lateinit var castInjector: java.util.Optional<CastController>
 
     private var engine: EnginePlayer? = null
@@ -288,6 +291,8 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                         errorCount = errors,
                     )
                 )
+                // Multi-device sync (S1 v0.4-sync): debounced after the save.
+                syncEngine.syncNow(force = false)
             }
         }
         super.onStop()

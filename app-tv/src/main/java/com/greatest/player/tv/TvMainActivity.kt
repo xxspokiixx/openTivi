@@ -59,6 +59,7 @@ import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.tv.ui.GreatestTvTheme
+import kotlinx.coroutines.launch
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
 import java.util.Date
@@ -71,6 +72,15 @@ class TvMainActivity : ComponentActivity() {
     lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
 
     @javax.inject.Inject
+    lateinit var syncPrefs: com.greatest.player.core.sync.SyncPrefs
+
+    @javax.inject.Inject
+    lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
+
+    @javax.inject.Inject
+    lateinit var appScope: kotlinx.coroutines.CoroutineScope
+
+    @javax.inject.Inject
     lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
 
     private val viewModel: PlaylistViewModel by viewModels()
@@ -81,10 +91,21 @@ class TvMainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTvTheme(themePrefs) {
-                TvHome(viewModel, guideViewModel, statsViewModel, themePrefs, parentalPrefs)
+                TvHome(
+                    viewModel,
+                    guideViewModel,
+                    statsViewModel,
+                    themePrefs,
+                    parentalPrefs,
+                    syncPrefs,
+                    syncEngine,
+                    appScope,
+                )
             }
         }
         handleDeepLink(intent)
+        // Multi-device pull on start (S1 v0.4-sync); debounced, no-op when unconfigured.
+        appScope.launch { syncEngine.syncNow(force = false) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -121,6 +142,9 @@ private fun TvHome(
     statsViewModel: com.greatest.player.core.player.stats.StatsViewModel,
     themePrefs: com.greatest.player.core.theme.ThemePrefs,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    syncPrefs: com.greatest.player.core.sync.SyncPrefs,
+    syncEngine: com.greatest.player.core.sync.SyncEngine,
+    appScope: kotlinx.coroutines.CoroutineScope,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -186,7 +210,14 @@ private fun TvHome(
                 )
                 Section.RECORDINGS -> TvRecordings(state, viewModel)
                 Section.STATS -> TvStats(statsState)
-                Section.SETTINGS -> TvSettings(themePrefs, viewModel, parentalPrefs)
+                Section.SETTINGS -> TvSettings(
+                    themePrefs,
+                    viewModel,
+                    parentalPrefs,
+                    syncPrefs,
+                    syncEngine,
+                    appScope,
+                )
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
         }
@@ -385,6 +416,9 @@ private fun TvSettings(
     themePrefs: com.greatest.player.core.theme.ThemePrefs,
     viewModel: PlaylistViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    syncPrefs: com.greatest.player.core.sync.SyncPrefs,
+    syncEngine: com.greatest.player.core.sync.SyncEngine,
+    appScope: kotlinx.coroutines.CoroutineScope,
 ) {
     val settings by themePrefs.settings.collectAsState()
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -440,6 +474,55 @@ private fun TvSettings(
         }
 
         TvParentalSection(viewModel, parentalPrefs)
+
+        TvSyncSection(syncPrefs, syncEngine, appScope)
+    }
+}
+
+/** Multi-device sync configuration (S2 v0.4-sync). */
+@Composable
+private fun TvSyncSection(
+    syncPrefs: com.greatest.player.core.sync.SyncPrefs,
+    syncEngine: com.greatest.player.core.sync.SyncEngine,
+    appScope: kotlinx.coroutines.CoroutineScope,
+) {
+    val config by syncPrefs.config.collectAsState()
+    val status by syncEngine.status.collectAsState()
+    var url by remember(config.url) { mutableStateOf(config.url ?: "") }
+    var token by remember(config.token) { mutableStateOf(config.token ?: "") }
+
+    Text("Sync (favorites + resume across devices)", style = MaterialTheme.typography.titleSmall)
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text("Server URL") },
+        singleLine = true,
+        modifier = Modifier.width(560.dp),
+    )
+    OutlinedTextField(
+        value = token,
+        onValueChange = { token = it },
+        label = { Text("Token") },
+        singleLine = true,
+        modifier = Modifier.width(560.dp),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { syncPrefs.save(url, token) }) { Text("Save") }
+        TextButton(onClick = {
+            syncPrefs.save(url, token)
+            appScope.launch { syncEngine.syncNow(force = true) }
+        }) { Text("Sync now") }
+        Text(
+            text = status.ifBlank {
+                if (config.enabled) {
+                    "Last sync: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(config.lastSyncAt))}"
+                } else {
+                    "Device: ${config.deviceId}"
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
     }
 }
 

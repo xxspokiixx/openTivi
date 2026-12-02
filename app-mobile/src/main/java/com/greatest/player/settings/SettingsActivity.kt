@@ -46,9 +46,10 @@ import com.greatest.player.core.theme.ThemeSettings
 import com.greatest.player.ui.GreatestTheme
 import androidx.activity.viewModels
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Theme settings (S3 v0.3) and parental control (S4 v0.3). */
+/** Theme settings (S3 v0.3), parental control (S4 v0.3) and sync (S2 v0.4-sync). */
 @AndroidEntryPoint
 class SettingsActivity : ComponentActivity() {
 
@@ -58,13 +59,30 @@ class SettingsActivity : ComponentActivity() {
     @Inject
     lateinit var parentalPrefs: ParentalPrefs
 
+    @Inject
+    lateinit var syncPrefs: com.greatest.player.core.sync.SyncPrefs
+
+    @Inject
+    lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
+
+    @Inject
+    lateinit var appScope: kotlinx.coroutines.CoroutineScope
+
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTheme(themePrefs) {
-                SettingsScreen(themePrefs, viewModel, parentalPrefs, onClose = { finish() })
+                SettingsScreen(
+                    themePrefs,
+                    viewModel,
+                    parentalPrefs,
+                    syncPrefs,
+                    syncEngine,
+                    appScope,
+                    onClose = { finish() },
+                )
             }
         }
     }
@@ -81,6 +99,9 @@ fun SettingsScreen(
     themePrefs: ThemePrefs,
     viewModel: PlaylistViewModel,
     parentalPrefs: ParentalPrefs,
+    syncPrefs: com.greatest.player.core.sync.SyncPrefs,
+    syncEngine: com.greatest.player.core.sync.SyncEngine,
+    appScope: kotlinx.coroutines.CoroutineScope,
     onClose: () -> Unit,
 ) {
     val settings by themePrefs.settings.collectAsState()
@@ -139,6 +160,65 @@ fun SettingsScreen(
         }
 
         ParentalSection(viewModel, parentalPrefs)
+
+        SyncSection(syncPrefs, syncEngine, appScope)
+    }
+}
+
+/** Multi-device sync configuration (S2 v0.4-sync). */
+@Composable
+private fun SyncSection(
+    syncPrefs: com.greatest.player.core.sync.SyncPrefs,
+    syncEngine: com.greatest.player.core.sync.SyncEngine,
+    appScope: kotlinx.coroutines.CoroutineScope,
+) {
+    val config by syncPrefs.config.collectAsState()
+    val status by syncEngine.status.collectAsState()
+    var url by remember(config.url) { mutableStateOf(config.url ?: "") }
+    var token by remember(config.token) { mutableStateOf(config.token ?: "") }
+
+    Text(
+        text = "Sync (favorites + resume across devices)",
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 16.dp),
+    )
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text("Server URL (e.g. http://192.168.1.10:8090)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = token,
+        onValueChange = { token = it },
+        label = { Text("Token") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = { syncPrefs.save(url, token) }) { Text("Save") }
+        TextButton(
+            onClick = {
+                syncPrefs.save(url, token)
+                appScope.launch { syncEngine.syncNow(force = true) }
+            },
+        ) { Text("Sync now") }
+        Text(
+            text = status.ifBlank {
+                if (config.enabled) {
+                    "Last sync: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(config.lastSyncAt))}"
+                } else {
+                    "Device: ${config.deviceId}"
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

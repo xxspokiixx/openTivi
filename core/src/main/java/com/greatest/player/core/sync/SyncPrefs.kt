@@ -2,6 +2,7 @@ package com.greatest.player.core.sync
 
 import android.content.Context
 import android.content.SharedPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
@@ -13,7 +14,7 @@ import javax.inject.Singleton
  * Disabled until both url and token are set.
  */
 @Singleton
-class SyncPrefs @Inject constructor(context: Context) {
+class SyncPrefs @Inject constructor(@ApplicationContext context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("sync", Context.MODE_PRIVATE)

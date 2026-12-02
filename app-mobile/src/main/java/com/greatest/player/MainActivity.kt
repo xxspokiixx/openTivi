@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -97,6 +98,12 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
 
+    @Inject
+    lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
+
+    @Inject
+    lateinit var appScope: kotlinx.coroutines.CoroutineScope
+
 
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
@@ -106,10 +113,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GreatestTheme(themePrefs) {
-                MainScreen(viewModel, guideViewModel, statsViewModel, parentalPrefs)
+                MainScreen(
+                    viewModel,
+                    guideViewModel,
+                    statsViewModel,
+                    parentalPrefs,
+                    onFavoritesChanged = { syncEngine.requestSync(appScope) },
+                )
             }
         }
         handleDeepLink(intent)
+        // Multi-device pull on start (S1 v0.4-sync); debounced, no-op when unconfigured.
+        appScope.launch { syncEngine.syncNow(force = false) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -138,6 +153,7 @@ private fun MainScreen(
     guideViewModel: GuideViewModel,
     statsViewModel: StatsViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    onFavoritesChanged: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -199,6 +215,7 @@ private fun MainScreen(
                 onOpenPlaylists = { PlaylistsActivity.start(context) },
                 onShowAdd = { showAdd = true },
                 modifier = Modifier.padding(padding),
+                onFavoritesChanged = onFavoritesChanged,
             )
         }
     }
@@ -269,6 +286,7 @@ private fun LiveTvPane(
     onOpenPlaylists: () -> Unit,
     onShowAdd: () -> Unit,
     modifier: Modifier = Modifier,
+    onFavoritesChanged: () -> Unit = {},
 ) {
     var favoritesOnly by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -421,6 +439,7 @@ private fun LiveTvPane(
                     onLongClick = { recordTarget = channel },
                     onToggleFavorite = {
                         viewModel.setFavorite(channel.id, !channel.isFavorite)
+                        onFavoritesChanged()
                     },
                 )
             }
