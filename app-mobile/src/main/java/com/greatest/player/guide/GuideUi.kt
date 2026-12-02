@@ -1,7 +1,9 @@
 package com.greatest.player.guide
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +28,10 @@ import com.greatest.player.core.player.PlayerActivity
 
 /** Guide grid body shared by the Guide tab and the standalone activity (S14). */
 @Composable
-fun GuideScreenContent(state: com.greatest.player.core.guide.GuideViewModel.UiState) {
+fun GuideScreenContent(
+    state: com.greatest.player.core.guide.GuideViewModel.UiState,
+    onRecordProgramme: ((channelId: Long, name: String, url: String, startAt: Long, stopAt: Long) -> Unit)? = null,
+) {
     val hScroll = rememberScrollState()
 
     Column {
@@ -47,15 +52,20 @@ fun GuideScreenContent(state: com.greatest.player.core.guide.GuideViewModel.UiSt
         }
 
         state.rows.forEach { row ->
-            GuideRowView(row, hScroll)
+            GuideRowView(row, hScroll, onRecordProgramme)
         }
     }
 }
 
 const val CHANNEL_LABEL_DP = 96
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GuideRowView(row: GuideLayout.Row, hScroll: ScrollState) {
+private fun GuideRowView(
+    row: GuideLayout.Row,
+    hScroll: ScrollState,
+    onRecordProgramme: ((channelId: Long, name: String, url: String, startAt: Long, stopAt: Long) -> Unit)?,
+) {
     val context = LocalContext.current
 
     Row(
@@ -90,7 +100,22 @@ private fun GuideRowView(row: GuideLayout.Row, hScroll: ScrollState) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             }
                         )
-                        .clickable { PlayerActivity.start(context, row.channelUrl, row.channelId) }
+                        .combinedClickable(
+                            onClick = { PlayerActivity.start(context, row.channelUrl, row.channelId) },
+                            onLongClick = {
+                                val start = block.startMs
+                                val stop = block.stopMs
+                                if (onRecordProgramme != null && start != null && stop != null) {
+                                    onRecordProgramme(
+                                        row.channelId,
+                                        "${row.channelName} — ${block.title}",
+                                        row.channelUrl,
+                                        start,
+                                        stop,
+                                    )
+                                }
+                            },
+                        )
                         .padding(6.dp),
                 ) {
                     Column {
