@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.greatest.player.core.domain.CatchupUrl
 import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.data.db.ChannelEntity
 import com.greatest.player.core.data.db.PlaylistEntity
@@ -814,13 +815,29 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                                         val start = block.startMs
                                         val stop = block.stopMs
                                         if (start != null && stop != null) {
-                                            viewModel.recordProgramme(
-                                                channelId = row.channelId,
-                                                name = "${row.channelName} — ${block.title}",
-                                                url = row.channelUrl,
-                                                startAt = start,
-                                                stopAt = stop,
-                                            )
+                                            val now = System.currentTimeMillis()
+                                            if (stop < now) {
+                                                // Catch-up (S2 v0.4): replay from start.
+                                                val url = CatchupUrl.resolve(
+                                                    channelUrl = row.channelUrl,
+                                                    catchupSource = row.catchupSource,
+                                                    catchupDays = row.catchupDays,
+                                                    startMs = start,
+                                                    nowMs = now,
+                                                    durationMs = stop - start,
+                                                )
+                                                if (url != null) {
+                                                    PlayerActivity.start(context, url, row.channelId)
+                                                }
+                                            } else {
+                                                viewModel.recordProgramme(
+                                                    channelId = row.channelId,
+                                                    name = "${row.channelName} — ${block.title}",
+                                                    url = row.channelUrl,
+                                                    startAt = start,
+                                                    stopAt = stop,
+                                                )
+                                            }
                                         }
                                     },
                                 )

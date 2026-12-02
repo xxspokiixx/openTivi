@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.greatest.player.core.domain.CatchupUrl
 import com.greatest.player.core.guide.GuideLayout
 import com.greatest.player.core.player.PlayerActivity
 
@@ -105,14 +106,31 @@ private fun GuideRowView(
                             onLongClick = {
                                 val start = block.startMs
                                 val stop = block.stopMs
-                                if (onRecordProgramme != null && start != null && stop != null) {
-                                    onRecordProgramme(
-                                        row.channelId,
-                                        "${row.channelName} — ${block.title}",
-                                        row.channelUrl,
-                                        start,
-                                        stop,
-                                    )
+                                if (start != null && stop != null) {
+                                    val now = System.currentTimeMillis()
+                                    if (stop < now) {
+                                        // Catch-up (S2 v0.4): replay a past programme from
+                                        // its start when the provider offers it.
+                                        val url = CatchupUrl.resolve(
+                                            channelUrl = row.channelUrl,
+                                            catchupSource = row.catchupSource,
+                                            catchupDays = row.catchupDays,
+                                            startMs = start,
+                                            nowMs = now,
+                                            durationMs = stop - start,
+                                        )
+                                        if (url != null) {
+                                            PlayerActivity.start(context, url, row.channelId)
+                                        }
+                                    } else if (onRecordProgramme != null) {
+                                        onRecordProgramme(
+                                            row.channelId,
+                                            "${row.channelName} — ${block.title}",
+                                            row.channelUrl,
+                                            start,
+                                            stop,
+                                        )
+                                    }
                                 }
                             },
                         )

@@ -27,6 +27,8 @@ STREAMS = [
         "stream_icon": "",
         "epg_channel_id": "fx.1",
         "category_id": "1",
+        "tv_archive": 1,
+        "tv_archive_duration": 7,
     },
     {
         "num": 2,
@@ -36,6 +38,8 @@ STREAMS = [
         "stream_icon": "",
         "epg_channel_id": "fx.2",
         "category_id": "1",
+        "tv_archive": 1,
+        "tv_archive_duration": 7,
     },
 ]
 
@@ -95,9 +99,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body.encode())
             return
-        if parsed.path.startswith("/live/"):
-            # HLS fixtures live under testdata/live/, not at repo root.
-            self.path = "/testdata" + parsed.path
+        if parsed.path.startswith("/live/") or parsed.path.startswith("/streaming/"):
+            # HLS fixtures live under testdata/live/, not at repo root; the timeshift
+            # (catch-up) route replays the same fixture content for device testing.
+            self.path = "/testdata" + parsed.path.replace("/streaming/", "/live/", 1)
         super().do_GET()
 
 

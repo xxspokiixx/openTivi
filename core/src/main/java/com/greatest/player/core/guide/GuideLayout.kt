@@ -31,6 +31,9 @@ object GuideLayout {
         val channelName: String,
         val channelUrl: String,
         val blocks: List<Block>,
+        /** Catch-up capability of the channel (S2 v0.4); null when unsupported. */
+        val catchupSource: String? = null,
+        val catchupDays: Int? = null,
     )
 
     data class Tick(val offsetDp: Int, val label: String)
@@ -48,6 +51,8 @@ object GuideLayout {
             channelId = channel.id,
             channelName = channel.name,
             channelUrl = channel.url,
+            catchupSource = channel.catchupSource,
+            catchupDays = channel.catchupDays,
             blocks = if (programmes.isEmpty()) {
                 listOf(Block("No guide data", "", MIN_BLOCK_DP, isNow = false))
             } else {
