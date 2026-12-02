@@ -81,6 +81,12 @@ interface ChannelDao {
     @Query("UPDATE channels SET isFavorite = :favorite WHERE id = :channelId")
     suspend fun setFavorite(channelId: Long, favorite: Boolean)
 
+    @Query("SELECT * FROM channels ORDER BY name COLLATE NOCASE")
+    suspend fun all(): List<ChannelEntity>
+
+    @Query("SELECT * FROM channels WHERE url = :url LIMIT 1")
+    suspend fun byUrl(url: String): ChannelEntity?
+
     @Insert
     suspend fun insertAll(channels: List<ChannelEntity>)
 
@@ -109,6 +115,9 @@ interface PlaybackDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(position: PlaybackPositionEntity)
+
+    @Query("SELECT * FROM playback_positions")
+    suspend fun all(): List<PlaybackPositionEntity>
 }
 
 /** Probe result for one channel (S1 v0.2): status ok/dead/timeout/error + latency. */
