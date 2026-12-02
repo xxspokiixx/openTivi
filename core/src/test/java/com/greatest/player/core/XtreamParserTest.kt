@@ -37,6 +37,20 @@ class XtreamParserTest {
             "name": "Movies",
             "stream_id": "606",
             "epg_channel_id": null
+          },
+          {
+            "num": 7,
+            "name": "Archive One",
+            "stream_id": 707,
+            "tv_archive": 1,
+            "tv_archive_duration": "5"
+          },
+          {
+            "num": 8,
+            "name": "Archive Off",
+            "stream_id": 808,
+            "tv_archive": 0,
+            "tv_archive_duration": 0
           }
         ]
     """.trimIndent()
@@ -61,7 +75,7 @@ class XtreamParserTest {
     @Test
     fun `parses channels, skips malformed entries and maps categories`() {
         val channels = parse()
-        assertEquals(3, channels.size)
+        assertEquals(5, channels.size)
 
         val first = channels[0]
         assertEquals("Sports HD", first.name)
@@ -79,10 +93,21 @@ class XtreamParserTest {
 
     @Test
     fun `handles numeric stream ids sent as strings`() {
-        val last = parse().last()
-        assertEquals("Movies", last.name)
-        assertEquals("http://panel.example/live/u/p/606.m3u8", last.url)
-        assertNull(last.tvgId)
+        val movies = parse().first { it.name == "Movies" }
+        assertEquals("http://panel.example/live/u/p/606.m3u8", movies.url)
+        assertNull(movies.tvgId)
+    }
+
+    @Test
+    fun `maps xtream tv_archive into catchup days and skips disabled archive`() {
+        val channels = parse()
+
+        val archiveOn = channels.first { it.name == "Archive One" }
+        assertEquals(5, archiveOn.catchupDays)
+        assertNull(archiveOn.catchupSource)
+
+        val archiveOff = channels.first { it.name == "Archive Off" }
+        assertNull(archiveOff.catchupDays)
     }
 
     @Test

@@ -27,6 +27,8 @@ object PlaylistRefresh {
                 groupName = draft.group,
                 tvgId = draft.tvgId,
                 isFavorite = old?.isFavorite ?: false,
+                catchupSource = draft.catchupSource,
+                catchupDays = draft.catchupDays,
             )
         }
     }

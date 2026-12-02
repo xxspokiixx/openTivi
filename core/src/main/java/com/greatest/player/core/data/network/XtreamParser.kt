@@ -51,6 +51,16 @@ object XtreamParser {
                         tvgName = null,
                         logo = obj.get("stream_icon")?.asStringSafe(),
                         group = obj.get("category_id")?.asStringSafe()?.let { categories[it] },
+                        // Panel-side catch-up signal (S2 v0.4): tv_archive=1 + duration days.
+                        catchupDays = obj.get("tv_archive")?.let { archive ->
+                            if (archive.asStringSafe() == "1" || archive.asStringSafe()?.toIntOrNull() == 1
+                            ) {
+                                obj.get("tv_archive_duration")?.asStringSafe()?.toIntOrNull()
+                                    ?.takeIf { it > 0 }
+                            } else {
+                                null
+                            }
+                        },
                     )
                 }
             }

@@ -8,6 +8,8 @@ data class ChannelDraft(
     val tvgName: String? = null,
     val logo: String? = null,
     val group: String? = null,
+    val catchupSource: String? = null,
+    val catchupDays: Int? = null,
 )
 
 /** A programme parsed from XMLTV EPG data, before storage. */

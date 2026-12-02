@@ -20,6 +20,25 @@ class M3uParserTest {
     """.trimIndent()
 
     @Test
+    fun `parses catchup attributes when present and leaves them absent otherwise`() {
+        val text = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="c1" catchup="default" catchup-days="7" catchup-source="/ts.php?u={utc}&d={duration}",Catchup Chan
+            http://stream.example/1.m3u8
+            #EXTINF:-1 tvg-id="c2",Plain Chan
+            http://stream.example/2.m3u8
+        """.trimIndent()
+
+        val channels = M3uParser.parse(text)
+
+        assertEquals(2, channels.size)
+        assertEquals(7, channels[0].catchupDays)
+        assertEquals("/ts.php?u={utc}&d={duration}", channels[0].catchupSource)
+        assertNull(channels[1].catchupDays)
+        assertNull(channels[1].catchupSource)
+    }
+
+    @Test
     fun `parses attributes, EXTGRP and skips malformed lines`() {
         val channels = M3uParser.parse(playlist)
 

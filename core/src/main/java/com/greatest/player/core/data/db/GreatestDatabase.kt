@@ -28,6 +28,8 @@ data class ChannelEntity(
     val groupName: String? = null,
     val tvgId: String? = null,
     val isFavorite: Boolean = false,
+    val catchupSource: String? = null,
+    val catchupDays: Int? = null,
 )
 
 @Entity(
@@ -266,7 +268,7 @@ interface EpgDao {
         RecordingEntity::class,
         PlaybackStatsEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
@@ -337,5 +339,19 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+    /** v8 (S2 v0.4): catch-up capability per channel, additive and nullable. */
+    val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `channels` ADD COLUMN `catchupSource` TEXT")
+            db.execSQL("ALTER TABLE `channels` ADD COLUMN `catchupDays` INTEGER")
+        }
+    }
+
+    val ALL = arrayOf(
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+        MIGRATION_7_8,
+    )
 }

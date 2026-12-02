@@ -15,12 +15,13 @@ object M3uParser {
 
     fun parse(text: String): List<ChannelDraft> {
         val channels = mutableListOf<ChannelDraft>()
-
         var pendingName: String? = null
         var pendingTvgId: String? = null
         var pendingTvgName: String? = null
         var pendingLogo: String? = null
         var pendingGroup: String? = null
+        var pendingCatchupSource: String? = null
+        var pendingCatchupDays: Int? = null
 
         for (rawLine in text.lineSequence()) {
             val line = rawLine.trim()
@@ -38,6 +39,10 @@ object M3uParser {
                     pendingLogo = attributes["tvg-logo"]
                     // group-title wins over a preceding #EXTGRP when both are present.
                     pendingGroup = attributes["group-title"] ?: pendingGroup
+                    // Catch-up capability (S2 v0.4): days signal it, source is optional.
+                    pendingCatchupSource = attributes["catchup-source"]
+                    pendingCatchupDays = attributes["catchup-days"]?.trim()?.toIntOrNull()
+                        ?.takeIf { it > 0 }
                 }
 
                 line.startsWith("#EXTGRP:") -> {
@@ -57,6 +62,8 @@ object M3uParser {
                             tvgName = pendingTvgName,
                             logo = pendingLogo,
                             group = pendingGroup,
+                            catchupSource = pendingCatchupSource,
+                            catchupDays = pendingCatchupDays,
                         )
                     }
                     // A non-URL line with no URL meaning (garbage) is skipped; the pending
@@ -66,6 +73,8 @@ object M3uParser {
                         pendingTvgId = null
                         pendingTvgName = null
                         pendingLogo = null
+                        pendingCatchupSource = null
+                        pendingCatchupDays = null
                     }
                     if (urlRegex.containsMatchIn(line)) {
                         // Group only applies to the channel it preceded.

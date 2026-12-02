@@ -81,6 +81,7 @@ class MigrationsTest {
             Migrations.MIGRATION_4_5.migrate(db)
             Migrations.MIGRATION_5_6.migrate(db)
             Migrations.MIGRATION_6_7.migrate(db)
+            Migrations.MIGRATION_7_8.migrate(db)
 
             db.query("SELECT isFavorite FROM channels WHERE id = 10").use { cursor ->
                 assertTrue(cursor.moveToFirst())
@@ -96,6 +97,12 @@ class MigrationsTest {
                     assertTrue(cursor.moveToFirst())
                     assertEquals("table $table", 0, cursor.getInt(0))
                 }
+            }
+            // v8 catch-up columns exist on pre-v8 rows as null (no capability yet).
+            db.query("SELECT catchupSource, catchupDays FROM channels WHERE id = 10").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertTrue(cursor.isNull(1))
             }
         }
     }

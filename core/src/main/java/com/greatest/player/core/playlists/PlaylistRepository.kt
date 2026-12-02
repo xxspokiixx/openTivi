@@ -75,18 +75,7 @@ class PlaylistRepository @Inject constructor(
             error("Playlist at $url contains no channels")
         }
         val playlistId = playlistDao.insert(PlaylistEntity(name = name, url = url))
-        channelDao.insertAll(
-            drafts.map { draft ->
-                ChannelEntity(
-                    playlistId = playlistId,
-                    name = draft.name,
-                    url = draft.url,
-                    logo = draft.logo,
-                    groupName = draft.group,
-                    tvgId = draft.tvgId,
-                )
-            }
-        )
+        channelDao.insertAll(drafts.map { it.toEntity(playlistId) })
         playlistId
     }
 
@@ -117,22 +106,10 @@ class PlaylistRepository @Inject constructor(
                         url = xtreamClient.apiBase(host, user, pass),
                     )
                 )
-                channelDao.insertAll(
-                    drafts.map { draft ->
-                        ChannelEntity(
-                            playlistId = playlistId,
-                            name = draft.name,
-                            url = draft.url,
-                            logo = draft.logo,
-                            groupName = draft.group,
-                            tvgId = draft.tvgId,
-                        )
-                    }
-                )
+                channelDao.insertAll(drafts.map { it.toEntity(playlistId) })
                 playlistId
             }
         }
-
     /** Re-fetches and replaces a playlist's channels, preserving favorites (S4 v0.2). */
     suspend fun refreshPlaylist(playlistId: Long): Result<Unit> = runCatching {
         val playlist = playlistDao.byId(playlistId)
@@ -236,3 +213,17 @@ class PlaylistRepository @Inject constructor(
             epgDao.observeForWindow(playlistId, windowStart, windowEnd),
         ) { channels, programmes -> channels to programmes.groupBy { it.tvgId } }
 }
+
+/** Shared draft→row mapping; the catch-up fields ride along (S2 v0.4). */
+private fun com.greatest.player.core.domain.ChannelDraft.toEntity(
+    playlistId: Long,
+): ChannelEntity = ChannelEntity(
+    playlistId = playlistId,
+    name = name,
+    url = url,
+    logo = logo,
+    groupName = group,
+    tvgId = tvgId,
+    catchupSource = catchupSource,
+    catchupDays = catchupDays,
+)
