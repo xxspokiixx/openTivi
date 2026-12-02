@@ -99,6 +99,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body.encode())
             return
+        if parsed.path.endswith("/timeshift.php"):
+            # Catch-up (S2 v0.4): serve the stream's fixture regardless of the window.
+            query = urllib.parse.parse_qs(parsed.query)
+            stream = query.get("stream", ["101"])[0]
+            user = query.get("username", ["u"])[0]
+            passwd = query.get("password", ["p"])[0]
+            self.path = f"/testdata/live/{user}/{passwd}/{stream}.m3u8"
+            super().do_GET()
+            return
         if parsed.path.startswith("/live/") or parsed.path.startswith("/streaming/"):
             # HLS fixtures live under testdata/live/, not at repo root; the timeshift
             # (catch-up) route replays the same fixture content for device testing.
