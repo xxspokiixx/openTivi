@@ -96,7 +96,7 @@ class TvMainActivity : ComponentActivity() {
     private fun handleDeepLink(intent: Intent?) {
         when (val link = com.greatest.player.core.domain.DeepLinks.parse(intent?.dataString)) {
             is com.greatest.player.core.domain.DeepLink.Play ->
-                PlayerActivity.start(this, link.url)
+                PlayerActivity.start(this, link.url, name = link.name ?: "")
             is com.greatest.player.core.domain.DeepLink.Add ->
                 viewModel.addPlaylist(link.url, link.name)
             null -> Unit
@@ -174,14 +174,14 @@ private fun TvHome(
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
             when (section) {
                 Section.LIVE_TV -> TvLiveTv(state, viewModel, parentalPrefs) { channel ->
-                    PlayerActivity.start(context, channel.url, channel.id)
+                    PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState, viewModel)
                 Section.FAVORITES -> TvChannelGrid(
                     state = state,
                     channels = state.channels.filter { it.isFavorite },
                     onPlay = { channel ->
-                        PlayerActivity.start(context, channel.url, channel.id)
+                        PlayerActivity.start(context, channel.url, channel.id, channel.name)
                     },
                 )
                 Section.RECORDINGS -> TvRecordings(state, viewModel)
@@ -809,7 +809,7 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                                 )
                                 .combinedClickable(
                                     onClick = {
-                                        PlayerActivity.start(context, row.channelUrl, row.channelId)
+                                        PlayerActivity.start(context, row.channelUrl, row.channelId, row.channelName)
                                     },
                                     onLongClick = {
                                         val start = block.startMs
@@ -827,7 +827,7 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                                                     durationMs = stop - start,
                                                 )
                                                 if (url != null) {
-                                                    PlayerActivity.start(context, url, row.channelId)
+                                                    PlayerActivity.start(context, url, row.channelId, row.channelName)
                                                 }
                                             } else {
                                                 viewModel.recordProgramme(

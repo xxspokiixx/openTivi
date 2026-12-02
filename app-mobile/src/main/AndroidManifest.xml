@@ -17,7 +17,12 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Greatest"
         android:supportsRtl="false"
-        android:theme="@style/Theme.Greatest"
+        android:theme="@style/Theme.Greatest">
+
+        <!-- Cast (v0.4 chromecast): default media receiver options provider. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.greatest.player.cast.CastOptionsProvider" />
         android:usesCleartextTraffic="true">
 
         <!-- WorkManager initializes on demand via Configuration.Provider (S4 v0.2). -->

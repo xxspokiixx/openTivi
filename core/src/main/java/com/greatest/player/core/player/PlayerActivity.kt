@@ -40,11 +40,16 @@ class PlayerActivity : ComponentActivity() {
     @Inject
     lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
+    @Inject
+    lateinit var castInjector: java.util.Optional<CastController>
+
     private var engine: EnginePlayer? = null
     private var pendingEngines: List<PlaybackEngineId> = emptyList()
     private var currentEngineId: PlaybackEngineId? = null
     private var url: String? = null
     private var channelId: Long = -1L
+    private var channelName: String = ""
+    private var castController: CastController? = null
     private var resumeMs = 0L
     private var started = false
     private var sessionStartedAt = 0L
@@ -61,6 +66,7 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         url = intent.getStringExtra(EXTRA_URL)
         channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
+        channelName = intent.getStringExtra(EXTRA_NAME) ?: ""
         if (url.isNullOrEmpty()) {
             finish()
             return
@@ -126,6 +132,15 @@ class PlayerActivity : ComponentActivity() {
             loadResumePosition()
             startNextEngine()
         }
+
+        // Cast UI (v0.4 chromecast): only when the app binds a usable CastController.
+        castInjector.takeIf { it.isPresent }
+            ?.get()?.takeIf { it.isAvailable() }
+            ?.let { cast ->
+                castController = cast
+                cast.addListener(castListener)
+                addCastRouteButton()
+            }
     }
 
     private suspend fun loadResumePosition() {
@@ -279,8 +294,75 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        castController?.removeListener(castListener)
+        castController = null
         releaseEngine()
         super.onDestroy()
+    }
+
+    /** Session handoff (S2 v0.4-chromecast): local stops, receiver plays; reverse on end. */
+    private val castListener = object : CastController.Listener {
+        override fun onCastStarted() {
+            runOnUiThread {
+                val uri = url ?: return@runOnUiThread
+                releaseEngine()
+                started = false
+                playerView.visibility = View.GONE
+                textureView.visibility = View.GONE
+                showCastingOverlay()
+                castController?.load(uri, channelName)
+            }
+        }
+
+        override fun onCastEnded(resumePositionMs: Long) {
+            runOnUiThread {
+                hideCastingOverlay()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                resumeMs = resumePositionMs
+                pendingEngines = EngineFallback.chain(currentEngineId)
+                startNextEngine()
+            }
+        }
+    }
+
+    private fun addCastRouteButton() {
+        val button = castController?.createRouteButton(this) ?: return
+        val margin = (16 * resources.displayMetrics.density).toInt()
+        val size = (48 * resources.displayMetrics.density).toInt()
+        root.addView(
+            button,
+            FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply {
+                setMargins(margin, margin, margin, margin)
+            },
+        )
+    }
+
+    private fun showCastingOverlay() {
+        hideErrorOverlay()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+        }
+        container.addView(
+            TextView(this).apply {
+                text = if (channelName.isBlank()) "Casting…" else "Casting $channelName…"
+                gravity = Gravity.CENTER
+                setPadding(32, 16, 32, 16)
+            },
+        )
+        root.addView(
+            container,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        errorOverlay = container
+    }
+
+    private fun hideCastingOverlay() {
+        hideErrorOverlay()
     }
 
     /** v0.4 S1: leaving the app during playback moves it into a PiP window. */
@@ -303,12 +385,14 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_CHANNEL_ID = "extra_channel_id"
+        private const val EXTRA_NAME = "extra_name"
 
-        fun start(context: Context, url: String, channelId: Long = -1L) {
+        fun start(context: Context, url: String, channelId: Long = -1L, name: String = "") {
             context.startActivity(
                 Intent(context, PlayerActivity::class.java)
                     .putExtra(EXTRA_URL, url)
                     .putExtra(EXTRA_CHANNEL_ID, channelId)
+                    .putExtra(EXTRA_NAME, name)
             )
         }
     }

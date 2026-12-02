@@ -31,6 +31,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(libs.cast.framework)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

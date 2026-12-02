@@ -102,7 +102,7 @@ private fun GuideRowView(
                             }
                         )
                         .combinedClickable(
-                            onClick = { PlayerActivity.start(context, row.channelUrl, row.channelId) },
+                            onClick = { PlayerActivity.start(context, row.channelUrl, row.channelId, row.channelName) },
                             onLongClick = {
                                 val start = block.startMs
                                 val stop = block.stopMs
@@ -120,7 +120,7 @@ private fun GuideRowView(
                                             durationMs = stop - start,
                                         )
                                         if (url != null) {
-                                            PlayerActivity.start(context, url, row.channelId)
+                                            PlayerActivity.start(context, url, row.channelId, row.channelName)
                                         }
                                     } else if (onRecordProgramme != null) {
                                         onRecordProgramme(

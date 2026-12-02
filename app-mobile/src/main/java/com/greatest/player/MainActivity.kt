@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
     private fun handleDeepLink(intent: Intent?) {
         when (val link = com.greatest.player.core.domain.DeepLinks.parse(intent?.dataString)) {
             is com.greatest.player.core.domain.DeepLink.Play ->
-                PlayerActivity.start(this, link.url)
+                PlayerActivity.start(this, link.url, name = link.name ?: "")
             is com.greatest.player.core.domain.DeepLink.Add ->
                 viewModel.addPlaylist(link.url, link.name)
             null -> Unit
@@ -417,7 +417,7 @@ private fun LiveTvPane(
                     nowPlaying = state.epgNow[channel.tvgId],
                     progress = state.progress[channel.id] ?: 0f,
                     health = state.health[channel.id],
-                    onPlay = { PlayerActivity.start(context, channel.url, channel.id) },
+                    onPlay = { PlayerActivity.start(context, channel.url, channel.id, channel.name) },
                     onLongClick = { recordTarget = channel },
                     onToggleFavorite = {
                         viewModel.setFavorite(channel.id, !channel.isFavorite)
