@@ -10,6 +10,7 @@ tvMaterial = "1.1.0"
 activityCompose = "1.13.0"
 lifecycle = "2.11.1"
 coreKtx = "1.13.1"
+appcompat = "1.7.0"
 okhttp = "4.12.0"
 gson = "2.15.0"
 xz = "1.10"
@@ -25,6 +26,7 @@ junit = "4.13.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }

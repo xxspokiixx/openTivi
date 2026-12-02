@@ -4,5 +4,7 @@
 
     <style name="Theme.Greatest.Player" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
+        <!-- Solid background: the Cast route dialog computes contrast against it. -->
+        <item name="android:colorBackground">@android:color/black</item>
     </style>
 </resources>

@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  * fallback chain (S2 v0.2): ExoPlayer first, libVLC second, per-channel override first.
  */
 @AndroidEntryPoint
-class PlayerActivity : ComponentActivity() {
+class PlayerActivity : androidx.fragment.app.FragmentActivity() {
 
     @Inject
     lateinit var engineFactory: EnginePlayerFactory
