@@ -81,6 +81,10 @@ class ExoEnginePlayer(
     override fun durationMs(): Long =
         if (player.duration == androidx.media3.common.C.TIME_UNSET) 0L else player.duration
 
+    override fun videoSize(): Pair<Int, Int>? =
+        player.videoSize.takeIf { it.width > 0 && it.height > 0 }
+            ?.let { it.width to it.height }
+
     override fun bufferingCount(): Int = bufferingCount
 
     override fun errorCount(): Int = errorCount

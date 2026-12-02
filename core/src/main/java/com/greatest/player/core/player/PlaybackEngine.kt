@@ -16,6 +16,10 @@ interface EnginePlayer {
     fun seekTo(positionMs: Long)
     fun currentPositionMs(): Long
     fun durationMs(): Long
+
+    /** Current video size in pixels, or null while unknown (drives the PiP aspect ratio). */
+    fun videoSize(): Pair<Int, Int>? = null
+
     fun release()
 
     /** Session counters for the stats dashboard (S2 v0.3). */

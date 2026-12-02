@@ -51,7 +51,8 @@
         <!-- Shared playback screen lives in :core -->
         <activity
             android:name="com.greatest.player.core.player.PlayerActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:supportsPictureInPicture="true"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Greatest.Player" />
 

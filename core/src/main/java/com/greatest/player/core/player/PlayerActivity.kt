@@ -283,6 +283,23 @@ class PlayerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** v0.4 S1: leaving the app during playback moves it into a PiP window. */
+    override fun onUserLeaveHint() {
+        if (started && engine != null && channelId > 0) enterPip()
+        super.onUserLeaveHint()
+    }
+
+    private fun enterPip() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        val (w, h) = engine?.videoSize() ?: (16 to 9)
+        // System accepts only ratios between 1:2.39 and 2.39:1; clamp to stay in range.
+        val ratio = (w.toDouble() / h).coerceIn(1.0 / 2.39, 2.39)
+        val params = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational((ratio * 1000).toInt(), 1000))
+            .build()
+        runCatching { enterPictureInPictureMode(params) }
+    }
+
     companion object {
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_CHANNEL_ID = "extra_channel_id"
