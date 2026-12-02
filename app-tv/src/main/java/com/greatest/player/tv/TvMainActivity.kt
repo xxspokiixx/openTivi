@@ -344,7 +344,9 @@ private fun TvPinDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (pin.isNotBlank()) failed = !onVerify(pin) }) {
+            TextButton(onClick = {
+                if (pin.isNotBlank() && onVerify(pin)) onDismiss() else failed = pin.isNotBlank()
+            }) {
                 Text("Unlock")
             }
         },

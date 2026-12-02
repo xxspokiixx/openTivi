@@ -185,7 +185,9 @@ private fun MainScreen(
             )
 
             tab == Tab.GUIDE -> Column(Modifier.padding(padding)) {
-                GuideScreenContent(guideState)
+                GuideScreenContent(guideState) { channelId, name, url, startAt, stopAt ->
+                    viewModel.recordProgramme(channelId, name, url, startAt, stopAt)
+                }
             }
 
             tab == Tab.STATS -> StatsPane(statsState, Modifier.padding(padding))
@@ -477,7 +479,7 @@ private fun PinDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (pin.isNotBlank()) failed = !onVerify(pin)
+                    if (pin.isNotBlank() && onVerify(pin)) onDismiss() else failed = pin.isNotBlank()
                 },
             ) { Text("Unlock") }
         },
