@@ -29,8 +29,8 @@ class GuideViewModel @Inject constructor(repository: PlaylistRepository) : ViewM
     )
 
     val state: StateFlow<UiState> =
-        repository.observePlaylists()
-            .map { it.firstOrNull()?.id }
+        // The guide mirrors the playlist the user selected, not the first stored one.
+        repository.observeActivePlaylistId()
             .distinctUntilChanged()
             .flatMapLatest { id ->
                 if (id == null) {
