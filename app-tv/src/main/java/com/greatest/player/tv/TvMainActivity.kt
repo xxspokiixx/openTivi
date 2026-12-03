@@ -71,6 +71,8 @@ import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.tv.ui.GreatestTvTheme
+import com.greatest.player.tv.vod.TvVodDetail
+import com.greatest.player.tv.vod.TvVodScreen
 import kotlinx.coroutines.launch
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
@@ -93,6 +95,15 @@ class TvMainActivity : ComponentActivity() {
     lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     @javax.inject.Inject
+    lateinit var vodRepository: com.greatest.player.core.playlists.VodRepository
+
+    @javax.inject.Inject
+    lateinit var metadataClient: com.greatest.player.core.vod.MetadataClient
+
+    @javax.inject.Inject
+    lateinit var vodPrefs: com.greatest.player.core.vod.VodPrefs
+
+    @javax.inject.Inject
     lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
 
     private val viewModel: PlaylistViewModel by viewModels()
@@ -112,6 +123,9 @@ class TvMainActivity : ComponentActivity() {
                     syncPrefs,
                     syncEngine,
                     appScope,
+                    vodRepository,
+                    metadataClient,
+                    vodPrefs,
                 )
             }
         }
@@ -182,6 +196,8 @@ private fun SidebarRow(
 private enum class Section(val label: String) {
     LIVE_TV("Live TV"),
     GUIDE("Guide"),
+    MOVIES("Movies"),
+    TV_SHOWS("TV shows"),
     FAVORITES("Favorites"),
     RECORDINGS("Recordings"),
     STATS("Stats"),
@@ -199,6 +215,9 @@ private fun TvHome(
     syncPrefs: com.greatest.player.core.sync.SyncPrefs,
     syncEngine: com.greatest.player.core.sync.SyncEngine,
     appScope: kotlinx.coroutines.CoroutineScope,
+    vodRepository: com.greatest.player.core.playlists.VodRepository,
+    metadataClient: com.greatest.player.core.vod.MetadataClient,
+    vodPrefs: com.greatest.player.core.vod.VodPrefs,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -232,6 +251,8 @@ private fun TvHome(
                 val icon = when (item) {
                     Section.LIVE_TV -> Icons.Filled.PlayArrow
                     Section.GUIDE -> Icons.Filled.DateRange
+                    Section.MOVIES -> Icons.Filled.Star
+                    Section.TV_SHOWS -> Icons.Filled.DateRange
                     Section.FAVORITES -> Icons.Filled.Star
                     Section.RECORDINGS -> Icons.Filled.Favorite
                     Section.STATS -> Icons.Filled.Info
@@ -242,12 +263,31 @@ private fun TvHome(
             }
         }
 
+        var vodDetail by remember { mutableStateOf<com.greatest.player.core.data.db.VodEntity?>(null) }
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
-            when (section) {
+            if (vodDetail != null) {
+                TvVodDetail(
+                    item = vodDetail!!,
+                    repository = vodRepository,
+                    metadata = metadataClient,
+                    prefs = vodPrefs,
+                    scope = appScope,
+                    onBack = { vodDetail = null },
+                    onPlay = { url, name -> PlayerActivity.start(context, url, name = name) },
+                )
+            } else when (section) {
                 Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState, viewModel)
+                Section.MOVIES, Section.TV_SHOWS -> TvVodScreen(
+                    kind = if (section == Section.MOVIES) "movie" else "series",
+                    repository = vodRepository,
+                    metadata = metadataClient,
+                    prefs = vodPrefs,
+                    scope = appScope,
+                    onOpenDetail = { vodDetail = it },
+                )
                 Section.FAVORITES -> TvChannelGrid(
                     state = state,
                     channels = state.channels.filter { it.isFavorite },
@@ -264,6 +304,7 @@ private fun TvHome(
                     syncPrefs,
                     syncEngine,
                     appScope,
+                    vodPrefs,
                 )
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
@@ -674,6 +715,7 @@ private fun TvSettings(
     syncPrefs: com.greatest.player.core.sync.SyncPrefs,
     syncEngine: com.greatest.player.core.sync.SyncEngine,
     appScope: kotlinx.coroutines.CoroutineScope,
+    vodPrefs: com.greatest.player.core.vod.VodPrefs,
 ) {
     val settings by themePrefs.settings.collectAsState()
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -731,6 +773,25 @@ private fun TvSettings(
         TvParentalSection(viewModel, parentalPrefs)
 
         TvSyncSection(syncPrefs, syncEngine, appScope)
+
+        val vodKey by vodPrefs.omdbKey.collectAsState()
+        var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
+        Text("IMDb details (optional OMDb key)", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = keyInput,
+                onValueChange = { keyInput = it },
+                label = { Text("OMDb API key") },
+                singleLine = true,
+                modifier = Modifier.width(420.dp),
+            )
+            TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
+            Text(
+                text = if (vodKey.isBlank()) "IMDb posters and IDs work without a key" else "Key saved",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

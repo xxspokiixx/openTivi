@@ -38,6 +38,10 @@ object CoreModule {
     fun providePlaylistDao(database: GreatestDatabase): PlaylistDao = database.playlistDao()
 
     @Provides
+    fun provideVodDao(database: GreatestDatabase): com.greatest.player.core.data.db.VodDao =
+        database.vodDao()
+
+    @Provides
     fun provideChannelDao(database: GreatestDatabase): ChannelDao = database.channelDao()
 
     @Provides

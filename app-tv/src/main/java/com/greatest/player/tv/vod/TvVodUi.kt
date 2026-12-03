@@ -1,0 +1,314 @@
+package com.greatest.player.tv.vod
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.greatest.player.core.data.db.VodEntity
+import com.greatest.player.core.playlists.VodRepository
+import com.greatest.player.core.vod.MetadataClient
+import com.greatest.player.core.vod.VodPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * VOD screens in the style of the TiviMate reference (3.webp): poster rows grouped by
+ * category, plus a detail view with backdrop and IMDb metadata. Root navigation lives in
+ * TvMainActivity; this file owns only the VOD content.
+ */
+@Composable
+fun TvVodScreen(
+    kind: String,
+    repository: VodRepository,
+    metadata: MetadataClient,
+    prefs: VodPrefs,
+    scope: CoroutineScope,
+    onOpenDetail: (VodEntity) -> Unit,
+) {
+    val items by repository.observe(kind).collectAsState(emptyList())
+    val categories by repository.observeCategories(kind).collectAsState(emptyList())
+    var query by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    val visible = remember(items, query) {
+        if (query.isBlank()) items else items.filter { it.title.contains(query, true) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search ${if (kind == "movie") "movies" else "series"}") },
+                singleLine = true,
+                modifier = Modifier.width(420.dp),
+            )
+            TextButton(onClick = {
+                status = "Loading catalog…"
+                scope.launch {
+                    val result = repository.syncCatalog()
+                    status = result.fold(
+                        onSuccess = { "Loaded $it items" },
+                        onFailure = { "Error: ${it.message}" },
+                    )
+                }
+            }) { Text(if (status == "Loading catalog…") "Loading…" else "Sync catalog") }
+            Text(
+                text = status.ifBlank { "${items.size} items · ${categories.size} categories" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (visible.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (items.isEmpty()) "No catalogue yet" else "No matches",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Configure an Xtream playlist, then tap Sync catalog.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            return
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            categories.forEach { category ->
+                val rowItems = visible.filter { it.categoryName == category }
+                if (rowItems.isNotEmpty()) {
+                    item(key = "header-$category") {
+                        Text(
+                            text = "[${if (kind == "movie") "VOD" else "SERIES"}] $category",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    item(key = "row-$category") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(rowItems, key = { "card-${it.id}" }) { item ->
+                                VodPosterCard(item) { onOpenDetail(item) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VodPosterCard(item: VodEntity, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(150.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 140.dp, height = 190.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = item.imdbPoster ?: item.icon,
+                contentDescription = item.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = listOfNotNull(item.year, item.rating?.let { "★ $it" })
+                .joinToString(" · "),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun TvVodDetail(
+    item: VodEntity,
+    repository: VodRepository,
+    metadata: MetadataClient,
+    prefs: VodPrefs,
+    scope: CoroutineScope,
+    onBack: () -> Unit,
+    onPlay: (String, String) -> Unit,
+) {
+    var current by remember(item.id) { mutableStateOf(item) }
+    var error by remember { mutableStateOf("") }
+
+    // Synopsis/cast from the panel and identity/poster from IMDb, both on open.
+    androidx.compose.runtime.LaunchedEffect(item.id) {
+        runCatching { repository.fetchDetails(item) }.getOrNull()?.let { details ->
+            current = current.copy(
+                plot = details.plot ?: current.plot,
+                cast = details.cast ?: current.cast,
+                director = details.director ?: current.director,
+                genre = details.genre ?: current.genre,
+                year = details.year ?: current.year,
+                backdrops = details.backdrops.joinToString(",").ifBlank { current.backdrops },
+            )
+        }
+        val found = metadata.lookup(
+            title = item.title,
+            year = item.year,
+            kind = item.kind,
+            omdbKey = prefs.omdbKey.value,
+        )
+        if (found != null) {
+            repository.saveMetadata(
+                item,
+                found.imdbId,
+                found.poster,
+                found.rating,
+                found.plot,
+            )
+            current = current.copy(
+                imdbId = found.imdbId ?: current.imdbId,
+                imdbPoster = found.poster ?: current.imdbPoster,
+                imdbRating = found.rating ?: current.imdbRating,
+                plot = found.plot ?: current.plot,
+            )
+        }
+    }
+
+    val backdrop = current.backdrops?.split(",")?.firstOrNull().takeUnless { it.isNullOrBlank() }
+        ?: current.imdbPoster ?: current.icon
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+    ) {
+        TextButton(onClick = onBack) { Text("← Back") }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(300.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            AsyncImage(
+                model = backdrop,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = current.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+                Text(
+                    text = listOfNotNull(
+                        current.year,
+                        current.genre,
+                        current.imdbRating?.let { "IMDb ★ $it" } ?: current.rating?.let { "★ $it" },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = current.plot ?: "No synopsis available yet.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (!current.cast.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text("Cast: ${current.cast}", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (!current.director.isNullOrBlank()) {
+            Text("Director: ${current.director}", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (!current.imdbId.isNullOrBlank()) {
+            Text("IMDb: ${current.imdbId}", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                scope.launch {
+                    val url = repository.streamUrl(current)
+                    if (url != null) onPlay(url, current.title) else error = "No playable URL"
+                }
+            }) { Text("PLAY") }
+            if (!current.imdbId.isNullOrBlank()) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                TextButton(onClick = {
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://www.imdb.com/title/${current.imdbId}/"),
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(intent) }
+                }) { Text("IMDb page") }
+            }
+        }
+        if (error.isNotBlank()) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}

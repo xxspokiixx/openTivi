@@ -68,6 +68,9 @@ class SettingsActivity : ComponentActivity() {
     @Inject
     lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
+    @Inject
+    lateinit var vodPrefs: com.greatest.player.core.vod.VodPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,6 +84,7 @@ class SettingsActivity : ComponentActivity() {
                     syncPrefs,
                     syncEngine,
                     appScope,
+                    vodPrefs,
                     onClose = { finish() },
                 )
             }
@@ -102,6 +106,7 @@ fun SettingsScreen(
     syncPrefs: com.greatest.player.core.sync.SyncPrefs,
     syncEngine: com.greatest.player.core.sync.SyncEngine,
     appScope: kotlinx.coroutines.CoroutineScope,
+    vodPrefs: com.greatest.player.core.vod.VodPrefs,
     onClose: () -> Unit,
 ) {
     val settings by themePrefs.settings.collectAsState()
@@ -162,6 +167,24 @@ fun SettingsScreen(
         ParentalSection(viewModel, parentalPrefs)
 
         SyncSection(syncPrefs, syncEngine, appScope)
+
+        val vodKey by vodPrefs.omdbKey.collectAsState()
+        var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
+        Text(
+            text = "IMDb details (optional OMDb key)",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = keyInput,
+                onValueChange = { keyInput = it },
+                label = { Text("OMDb API key") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
+        }
     }
 }
 
