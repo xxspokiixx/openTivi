@@ -7,22 +7,22 @@ import org.junit.Test
 
 class EngineFallbackTest {
 
+    private val mpv = PlaybackEngineId.MPV
     private val exo = PlaybackEngineId.EXOPLAYER
-    private val vlc = PlaybackEngineId.VLC
 
     @Test
-    fun `no override uses the default chain`() {
-        assertEquals(listOf(exo, vlc), EngineFallback.chain(null))
+    fun `no override uses mpv first with exo fallback`() {
+        assertEquals(listOf(mpv, exo), EngineFallback.chain(null))
     }
 
     @Test
-    fun `override moves that engine first and keeps the rest`() {
-        assertEquals(listOf(vlc, exo), EngineFallback.chain(vlc))
-        assertEquals(listOf(exo, vlc), EngineFallback.chain(exo))
+    fun `override moves that engine first and keeps the other`() {
+        assertEquals(listOf(exo, mpv), EngineFallback.chain(exo))
+        assertEquals(listOf(mpv, exo), EngineFallback.chain(mpv))
     }
 
     @Test
     fun `override not in the default chain still plays first`() {
-        assertEquals(listOf(exo, vlc), EngineFallback.chain(exo, default = listOf(vlc)))
+        assertEquals(listOf(exo, mpv), EngineFallback.chain(exo, default = listOf(mpv)))
     }
 }

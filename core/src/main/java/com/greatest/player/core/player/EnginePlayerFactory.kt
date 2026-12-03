@@ -13,15 +13,16 @@ class EnginePlayerFactory @Inject constructor(
     @ApplicationContext private val context: Context,
     private val upscaler: VideoUpscaler,
     private val upscalerPrefs: UpscalerPrefs,
+    private val shaderPrefs: MpvShaderPrefs,
 ) {
     fun create(
         id: PlaybackEngineId,
         playerView: PlayerView,
         textureView: TextureView,
     ): EnginePlayer = when (id) {
+        PlaybackEngineId.MPV -> MpvEnginePlayer(context, textureView, shaderPrefs)
         PlaybackEngineId.EXOPLAYER -> ExoEnginePlayer(
             context, upscaler, upscalerPrefs.enabled.value, playerView,
         )
-        PlaybackEngineId.VLC -> VlcEnginePlayer(context, textureView)
     }
 }

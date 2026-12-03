@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Fullscreen video playback shared by the mobile and TV apps. Drives the engine
- * fallback chain (S2 v0.2): ExoPlayer first, libVLC second, per-channel override first.
+ * fallback chain: mpv first, ExoPlayer second, per-channel override first.
  */
 @AndroidEntryPoint
 class PlayerActivity : androidx.fragment.app.FragmentActivity() {
@@ -92,8 +92,8 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
     private lateinit var textureView: TextureView
-    private var vlcSurface: android.view.Surface? = null
-    private var vlcPendingStart = false
+    private var mpvSurface: android.view.Surface? = null
+    private var surfacePendingStart = false
     private var errorOverlay: LinearLayout? = null
 
     @SuppressLint("SetTextI18n")
@@ -125,16 +125,16 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
-        // VLC renders straight into the TextureView surface; ExoPlayer uses PlayerView.
+        // mpv renders into the TextureView surface; ExoPlayer uses PlayerView.
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(
                 surfaceTexture: android.graphics.SurfaceTexture,
                 width: Int,
                 height: Int,
             ) {
-                vlcSurface = android.view.Surface(surfaceTexture)
-                if (vlcPendingStart) {
-                    vlcPendingStart = false
+                mpvSurface = android.view.Surface(surfaceTexture)
+                if (surfacePendingStart) {
+                    surfacePendingStart = false
                     startCurrentEngine()
                 }
             }
@@ -143,12 +143,14 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 surfaceTexture: android.graphics.SurfaceTexture,
                 width: Int,
                 height: Int,
-            ) = Unit
+            ) {
+                (engine as? MpvEnginePlayer)?.onSurfaceSizeChanged(width, height)
+            }
 
             override fun onSurfaceTextureDestroyed(
                 surfaceTexture: android.graphics.SurfaceTexture,
             ): Boolean {
-                vlcSurface = null
+                mpvSurface = null
                 return true
             }
 
@@ -227,12 +229,16 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         }
         currentEngineId = next
         hideErrorOverlay()
-        textureView.visibility = if (next == PlaybackEngineId.VLC) View.VISIBLE else View.GONE
+        textureView.visibility = if (next == PlaybackEngineId.MPV) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         playerView.visibility = if (next == PlaybackEngineId.EXOPLAYER) View.VISIBLE else View.GONE
         releaseEngine()
-        if (next == PlaybackEngineId.VLC && vlcSurface == null) {
+        if (next == PlaybackEngineId.MPV && mpvSurface == null) {
             // Surface not ready yet; the SurfaceTextureListener triggers the start.
-            vlcPendingStart = true
+            surfacePendingStart = true
             return
         }
         startCurrentEngine()
@@ -241,7 +247,11 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private fun startCurrentEngine() {
         val id = currentEngineId ?: return
         val uri = url ?: return
-        val created = engineFactory.create(id, playerView, textureView)
+        val created = runCatching { engineFactory.create(id, playerView, textureView) }
+            .getOrElse { error ->
+                onEngineFailed(error.message)
+                return
+            }
         created.onError = { message ->
             runOnUiThread { onEngineFailed(message) }
         }
@@ -287,7 +297,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         // Offer each engine: tapping persists the per-channel override (S2 v0.2) and retries.
         PlaybackEngineId.entries.forEach { id ->
             val button = Button(this).apply {
-                text = "Retry with ${if (id == PlaybackEngineId.EXOPLAYER) "ExoPlayer" else "VLC"}"
+                text = "Retry with ${when (id) {
+                    PlaybackEngineId.MPV -> "mpv"
+                    PlaybackEngineId.EXOPLAYER -> "ExoPlayer"
+                }}"
                 setOnClickListener { retryWithOverride(id) }
             }
             container.addView(button)
@@ -859,4 +872,5 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         }
     }
 }
+
 

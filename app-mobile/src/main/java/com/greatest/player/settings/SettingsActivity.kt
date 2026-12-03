@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +73,12 @@ class SettingsActivity : ComponentActivity() {
     @Inject
     lateinit var vodPrefs: com.greatest.player.core.vod.VodPrefs
 
+    @Inject
+    lateinit var shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs
+
+    @Inject
+    lateinit var upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +93,8 @@ class SettingsActivity : ComponentActivity() {
                     syncEngine,
                     appScope,
                     vodPrefs,
+                    shaderPrefs,
+                    upscalerPrefs,
                     onClose = { finish() },
                 )
             }
@@ -107,11 +117,13 @@ fun SettingsScreen(
     syncEngine: com.greatest.player.core.sync.SyncEngine,
     appScope: kotlinx.coroutines.CoroutineScope,
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
+    shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
+    upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
     onClose: () -> Unit,
 ) {
     val settings by themePrefs.settings.collectAsState()
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "Settings",
@@ -185,7 +197,56 @@ fun SettingsScreen(
             )
             TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
         }
+
+        VideoFiltersSection(shaderPrefs, upscalerPrefs)
     }
+}
+
+/** mpv GLSL filters and the Anime4K fallback toggle; all filters default off. */
+@Composable
+private fun VideoFiltersSection(
+    shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
+    upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+) {
+    val filters by shaderPrefs.state.collectAsState()
+    val anime4k by upscalerPrefs.enabled.collectAsState()
+    Text(
+        text = "Video filters (mpv)",
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 16.dp),
+    )
+    Text("FSRCNNX", style = MaterialTheme.typography.labelMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("none", "8-0-4-1", "16-0-4-1").forEach { variant ->
+            FilterChip(
+                selected = filters.fsrcnnx == variant,
+                onClick = { shaderPrefs.save(filters.copy(fsrcnnx = variant)) },
+                label = { Text(variant) },
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            com.greatest.player.core.player.MpvShaderPrefs.State.SSIM_DOWNSCALER to "SSim downscaler",
+            com.greatest.player.core.player.MpvShaderPrefs.State.SSIM_SUPERRES to "SSim superres",
+            com.greatest.player.core.player.MpvShaderPrefs.State.ADAPTIVE_SHARPEN to "Adaptive sharpen",
+            com.greatest.player.core.player.MpvShaderPrefs.State.CAS to "FidelityFX CAS",
+        ).forEach { (key, label) ->
+            FilterChip(
+                selected = key in filters.enabled,
+                onClick = {
+                    val next = if (key in filters.enabled) filters.enabled - key else filters.enabled + key
+                    shaderPrefs.save(filters.copy(enabled = next))
+                },
+                label = { Text(label) },
+            )
+        }
+    }
+    FilterChip(
+        selected = anime4k,
+        onClick = { upscalerPrefs.setEnabled(!anime4k) },
+        label = { Text("Anime4K (Exo fallback)") },
+    )
 }
 
 /** Multi-device sync configuration (S2 v0.4-sync). */

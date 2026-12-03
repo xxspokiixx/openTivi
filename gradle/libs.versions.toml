@@ -17,6 +17,7 @@ xz = "1.10"
 kxml2 = "2.3.0"
 coil = "2.7.0"
 libvlc = "3.7.8"
+mpvlib = "1.1.8.9"
 castFramework = "21.4.0"
 work = "2.10.0"
 androidxHilt = "1.2.0"
@@ -68,6 +69,7 @@ xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version.ref = "kxml2" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 libvlc = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
+mpvlib = { group = "app.gyrolet.mpvlib", name = "mpvlib", version.ref = "mpvlib" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

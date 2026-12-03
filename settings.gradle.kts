@@ -17,10 +17,19 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        ivy {
+            name = "mpvlibGitHubReleases"
+            url = uri("https://github.com/Riteshp2001/mpvlibAndroid/releases/download")
+            patternLayout {
+                artifact("v[revision]/[artifact]-[revision].[ext]")
+            }
+            metadataSources { artifact() }
+            content { includeGroup("app.gyrolet.mpvlib") }
+        }
     }
 }
 
-rootProject.name = "greatest"
+rootProject.name = "openTivi"
 
 include(":core")
 include(":app-mobile")

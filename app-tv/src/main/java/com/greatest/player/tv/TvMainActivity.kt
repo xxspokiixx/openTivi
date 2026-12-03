@@ -109,6 +109,12 @@ class TvMainActivity : ComponentActivity() {
     @javax.inject.Inject
     lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
 
+    @javax.inject.Inject
+    lateinit var shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs
+
+    @javax.inject.Inject
+    lateinit var upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
@@ -136,6 +142,8 @@ class TvMainActivity : ComponentActivity() {
                     metadataClient,
                     vodPrefs,
                     playbackRepository,
+                    shaderPrefs,
+                    upscalerPrefs,
                     navTarget,
                     onRegisterBack = { backHandler = it },
                 )
@@ -257,6 +265,8 @@ private fun TvHome(
     metadataClient: com.greatest.player.core.vod.MetadataClient,
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
     playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
+    shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
+    upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
     navTarget: androidx.compose.runtime.MutableState<Pair<Section, Boolean>>,
     onRegisterBack: ((() -> Boolean)?) -> Unit,
 ) {
@@ -379,6 +389,8 @@ private fun TvHome(
                     syncEngine,
                     appScope,
                     vodPrefs,
+                    shaderPrefs,
+                    upscalerPrefs,
                 )
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
@@ -831,9 +843,14 @@ private fun TvSettings(
     syncEngine: com.greatest.player.core.sync.SyncEngine,
     appScope: kotlinx.coroutines.CoroutineScope,
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
+    shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
+    upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
 ) {
     val settings by themePrefs.settings.collectAsState()
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Text(
             text = "Settings",
             style = MaterialTheme.typography.headlineSmall,
@@ -907,6 +924,61 @@ private fun TvSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        VideoFiltersSection(shaderPrefs, upscalerPrefs)
+    }
+}
+
+/** mpv GLSL filters and the Anime4K fallback toggle; all filters default off. */
+@Composable
+private fun VideoFiltersSection(
+    shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
+    upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+) {
+    val filters by shaderPrefs.state.collectAsState()
+    val anime4k by upscalerPrefs.enabled.collectAsState()
+    Text("Video filters (mpv)", style = MaterialTheme.typography.titleSmall)
+    Text("FSRCNNX", style = MaterialTheme.typography.labelMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("none", "8-0-4-1", "16-0-4-1").forEach { variant ->
+            TextButton(onClick = {
+                shaderPrefs.save(filters.copy(fsrcnnx = variant))
+            }) {
+                Text(
+                    if (filters.fsrcnnx == variant) "[$variant]" else variant,
+                    color = if (filters.fsrcnnx == variant) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            com.greatest.player.core.player.MpvShaderPrefs.State.SSIM_DOWNSCALER to "SSim downscaler",
+            com.greatest.player.core.player.MpvShaderPrefs.State.SSIM_SUPERRES to "SSim superres",
+            com.greatest.player.core.player.MpvShaderPrefs.State.ADAPTIVE_SHARPEN to "Adaptive sharpen",
+            com.greatest.player.core.player.MpvShaderPrefs.State.CAS to "FidelityFX CAS",
+        ).forEach { (key, label) ->
+            val on = key in filters.enabled
+            TextButton(onClick = {
+                val next = if (on) filters.enabled - key else filters.enabled + key
+                shaderPrefs.save(filters.copy(enabled = next))
+            }) {
+                Text(
+                    if (on) "[ON] $label" else "[OFF] $label",
+                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    TextButton(onClick = { upscalerPrefs.setEnabled(!anime4k) }) {
+        Text(
+            if (anime4k) "Anime4K (Exo fallback): ON" else "Anime4K (Exo fallback): OFF",
+            color = if (anime4k) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

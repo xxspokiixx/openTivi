@@ -1,9 +1,9 @@
 package com.greatest.player.core.player
 
-/** Available playback engines, in blueprint order (§1): Media3 primary, libVLC secondary. */
+/** Playback engines: mpv primary, Media3/ExoPlayer fallback. */
 enum class PlaybackEngineId {
+    MPV,
     EXOPLAYER,
-    VLC,
 }
 
 /** One started playback engine. Implementations create and own their native resources. */
@@ -35,7 +35,7 @@ interface EnginePlayer {
 
 /** Engine chain resolution (S2 v0.2): a per-channel override always plays first. */
 object EngineFallback {
-    val DEFAULT = listOf(PlaybackEngineId.EXOPLAYER, PlaybackEngineId.VLC)
+    val DEFAULT = listOf(PlaybackEngineId.MPV, PlaybackEngineId.EXOPLAYER)
 
     fun chain(
         override: PlaybackEngineId?,

@@ -23,6 +23,13 @@ android {
         compose = true
     }
 
+    packaging {
+        jniLibs {
+            // mpvlib and libVLC both ship libc++_shared.so; keep one copy.
+            pickFirsts += "**/libc++_shared.so"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

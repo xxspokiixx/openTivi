@@ -50,7 +50,8 @@ dependencies {
     api(libs.media3.ui)
     implementation(libs.media3.effect)
     implementation(libs.media3.exoplayer.hls)
-    implementation(libs.libvlc)
+    // mpv replaces libVLC: shipping both AARs collides on libc++_shared.so.
+    implementation("app.gyrolet.mpvlib:mpvlib:${libs.versions.mpvlib.get()}@aar")
     api(libs.work.runtime)
     api(libs.hilt.work)
     ksp(libs.hilt.work.compiler)
