@@ -35,9 +35,37 @@ and the blueprint §4 row "Multi-device sync (own backend, optional)":
 ## Tasks
 
 - T1 [S1] Server: `sync-server/greatest_sync_server.py` + README (run instructions).
-  Route: inline.
+  Route: inline. DONE — 8196adc.
 - T2 [S1] Core sync: payload models + pure `SyncMerge` (RED tests first), SyncPrefs,
-  SyncEngine (OkHttp), Hilt bindings. Route: inline.
+  SyncEngine (OkHttp), Hilt bindings. Route: inline. DONE — 8196adc (7 new merge tests).
 - T3 [S2] Settings UI both apps + wiring (app start, favorite toggle, position save).
-  Route: inline.
+  Route: inline. DONE — 0b88c69.
 - T4 [S3-S4] Differential + device two-device simulation + docs + mirror. Route: inline.
+  DONE — L2.
+
+## Log
+
+- L2 (2026-12-02) Device verification (SM-P610), two-device simulation on one device:
+  - Device A (dev-testa): favorite set on "Apple via Xtream"; Settings → Sync now →
+    "Synced (1 fav, 2 pos)"; server state.json holds the favorite URL and both playback
+    positions (last-write-wins payloads).
+  - Device B (dev-testb): `pm clear` (fresh id), same M3U playlist re-added via deep
+    link + fake Xtream playlist re-added (matching URLs), sync configured; the app-start
+    pull ran automatically (last_sync_at written without any tap) and Settings → Sync now
+    applied "Synced (1 fav, 2 pos)" — the favorite came back (row star shows
+    "Unfavorite" = favorited). Positions for matching URLs were upserted.
+  - A favorite whose URL is not present on a device is correctly skipped (device B
+    before the Xtream playlist existed).
+  - Unconfigured behavior unchanged (S3): all v0.3 flows ran before sync was configured.
+- L3 (2026-12-02) Fixes found during verification:
+  - Manifest regression from the cast edit: `android:usesCleartextTraffic` ended up
+    orphaned outside `<application>` — cleartext silently blocked ("CLEARTEXT
+    communication ... not permitted"), caught by the first sync attempt. Restored inside
+    the tag; this also un-blocked http IPTV playlists generally.
+  - SyncPrefs needed `@ApplicationContext` (Dagger MissingBinding on raw Context).
+  - adb `input text` mangles URLs through PowerShell quoting — the device check wrote
+    shared_prefs directly (debug build) to configure sync; the Settings UI itself is
+    plain text fields.
+- L4 Notes: favorites = set union in v1 (an un-favorite does not beat another device's
+  favorite); positions = LWW by updatedAt; the sync server is single-file Python stdlib
+  with a JSON file store, run behind TLS for internet use.
