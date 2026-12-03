@@ -93,6 +93,24 @@ class VodRepository @Inject constructor(
         }
     }
 
+    /** Seasons and episodes for a series detail screen. */
+    suspend fun seriesInfo(item: VodEntity): com.greatest.player.core.vod.SeriesInfo? {
+        if (item.kind != "series") return null
+        val playlist = playlistDao.byId(item.playlistId) ?: return null
+        val credentials = XtreamClient.credentialsFromApiBase(playlist.url) ?: return null
+        val (host, user, pass) = credentials
+        val json = xtream.fetchSeriesInfo(host, user, pass, item.remoteId)
+        return com.greatest.player.core.vod.SeriesInfoParser.parse(json)
+    }
+
+    /** Playable URL for a specific episode id resolved from get_series_info. */
+    suspend fun episodeUrl(item: VodEntity, episodeId: Long): String? {
+        val playlist = playlistDao.byId(item.playlistId) ?: return null
+        val credentials = XtreamClient.credentialsFromApiBase(playlist.url) ?: return null
+        val (host, user, pass) = credentials
+        return xtream.seriesUrl(host, user, pass, episodeId, item.container.orEmpty())
+    }
+
     /** Panel-provided synopsis/cast/director for a detail screen. */
     suspend fun fetchDetails(item: VodEntity): com.greatest.player.core.vod.VodDetails? {
         val playlist = playlistDao.byId(item.playlistId) ?: return null

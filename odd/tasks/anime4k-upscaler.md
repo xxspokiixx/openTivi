@@ -56,3 +56,12 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test 
   This overrides S2's "PlayerActivity MUST NOT be edited" for this follow-up. Device-verified:
   toggle OFF→ON→OFF changes the image and keeps playback healthy; live TV single-panel and
   fluid. SBS 3D movie titles legitimately show two side-by-side panels (not a bug).
+- L4 (2026-12-03): User reported no visible change when toggling 4K. Pixel diff on a paused
+  frame was exactly 0: Media3 only creates the effects pipeline if `setVideoEffects` is called
+  BEFORE `prepare()`, so later calls were ignored. Fix: ExoEnginePlayer calls
+  `setVideoEffects(emptyList())` at construction; runtime toggles now reconfigure the pipeline
+  and apply from the next frame. `VideoFrameProcessor.REDRAW` was tried to repaint a paused
+  frame but throws `UnsupportedOperationException: Replaying when enableReplayableCache is
+  false` and causes engine fallback — do not use it here. The 4K button now lives inside
+  PlayerView's `exo_controller`, so it appears/disappears with player controls. Effects are
+  subtle by design (denoise + line thinning); most visible on anime line art.

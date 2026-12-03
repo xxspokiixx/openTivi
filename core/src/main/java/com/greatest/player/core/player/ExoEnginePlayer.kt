@@ -28,6 +28,8 @@ class ExoEnginePlayer(
             )
         )
         .build()
+        // Media3 creates the effects pipeline only when this is called before prepare().
+        .also { it.setVideoEffects(emptyList()) }
 
     override var onError: ((message: String?) -> Unit)? = null
     override var onReady: (() -> Unit)? = null

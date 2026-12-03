@@ -194,6 +194,10 @@ fun TvVodDetail(
 ) {
     var current by remember(item.id) { mutableStateOf(item) }
     var error by remember { mutableStateOf("") }
+    var seriesInfo by remember(item.id) {
+        mutableStateOf<com.greatest.player.core.vod.SeriesInfo?>(null)
+    }
+    var selectedSeason by remember(item.id) { mutableStateOf(1) }
 
     // Synopsis/cast from the panel and identity/poster from IMDb, both on open.
     androidx.compose.runtime.LaunchedEffect(item.id) {
@@ -206,6 +210,13 @@ fun TvVodDetail(
                 year = details.year ?: current.year,
                 backdrops = details.backdrops.joinToString(",").ifBlank { current.backdrops },
             )
+        }
+        if (item.kind == "series") {
+            seriesInfo = runCatching { repository.seriesInfo(item) }.getOrNull()
+            seriesInfo?.episodes?.let { episodes ->
+                selectedSeason = episodes.firstOrNull { it.season == 1 }?.season
+                    ?: episodes.firstOrNull()?.season ?: 1
+            }
         }
         val found = metadata.lookup(
             title = item.title,
@@ -287,6 +298,52 @@ fun TvVodDetail(
         if (!current.imdbId.isNullOrBlank()) {
             Text("IMDb: ${current.imdbId}", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary)
+        }
+        if (seriesInfo != null) {
+            Spacer(Modifier.height(16.dp))
+            Text("Seasons", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                seriesInfo!!.episodes.map { it.season }.distinct().sorted().forEach { season ->
+                    TextButton(onClick = { selectedSeason = season }) {
+                        Text(if (season == selectedSeason) "[$season]" else "$season")
+                    }
+                }
+            }
+            seriesInfo!!.episodes.filter { it.season == selectedSeason }.forEach { episode ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            scope.launch {
+                                val url = repository.episodeUrl(current, episode.id)
+                                if (url != null) {
+                                    onPlay(url, "${current.title} S${episode.season}E${episode.number}")
+                                } else {
+                                    error = "No playable URL"
+                                }
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "E${episode.number} · ${episode.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                val overview = episode.overview
+                if (!overview.isNullOrBlank()) {
+                    Text(
+                        text = overview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

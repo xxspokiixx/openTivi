@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.TextureView
+import android.view.ViewGroup
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -133,20 +134,20 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             ) = Unit
         }
 
-        // Anime4K comparison toggle: off by default because the shader chain drops frames.
-        val upscalerButton = Button(this).apply {
-            text = "4K OFF"
-            textSize = 12f
-            setBackgroundColor(Color.argb(180, 8, 32, 54))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                val enabled = text == "4K OFF"
-                text = if (enabled) "4K ON" else "4K OFF"
-                engine?.setUpscalerEnabled(enabled)
-            }
-        }
-        root.addView(
-            upscalerButton,
+        // Anime4K comparison toggle: lives in PlayerView's controller so it follows controls.
+        val controller = playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_controller)
+        controller?.addView(
+            Button(this).apply {
+                text = "4K OFF"
+                textSize = 12f
+                setBackgroundColor(Color.argb(180, 8, 32, 54))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    val enabled = text == "4K OFF"
+                    text = if (enabled) "4K ON" else "4K OFF"
+                    engine?.setUpscalerEnabled(enabled)
+                }
+            },
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,

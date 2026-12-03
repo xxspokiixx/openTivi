@@ -40,6 +40,7 @@ third-party/public endpoints; no official IMDb API key is presumed.
 - T3 [S3] DONE — d938028 (IMDb suggestion + optional OMDb metadata parser, Settings key, pure tests). Route: inline.
 - T4 [S2] DONE — 10e94aa (TV Movies/TV shows sections + poster rows + detail screen). Route: inline.
 - T5 [S4] DONE — 6cd2b90 (device verification + episode-id playback fix + docs/mirror). Route: inline.
+- T6 [S2] DONE — series seasons/episodes: SeriesInfoParser (RED test), VodRepository.seriesInfo/episodeUrl, TV detail season tabs + episode list. Route: inline.
 
 ## Log
 
@@ -48,4 +49,5 @@ third-party/public endpoints; no official IMDb API key is presumed.
 - 2026-12-03: S2/S3 device-verified on SM-P610: Movies and TV shows sidebar sections, poster rows grouped by category, detail screen with panel backdrop/plot/cast/director plus IMDb IDs (Alita tt0437086, Avatar tt0417299) and PLAY action.
 - 2026-12-03: Bug found on device — series PLAY failed on all engines. Root cause: Xtream panel resolves episodes by concrete episode id from get_series_info; series_id/season/episode URL returned 404. Fix: SeriesEpisodeResolver (RED test greens) + seriesUrl(episodeId) in XtreamClient + detail reset on section change. Verified: Avatar S01E01 plays (206 video/mp4, watermark visible, progress advancing).
 - Checks: :core:testDebugUnitTest and :app-tv:compileDebugKotlin BUILD SUCCESSFUL; :app-tv:installDebug reinstalled on device; screenshots compared with 3.webp reference (TiviMate-style rows) — layout matches.
+- 2026-12-03: T6 device-verified — Avatar detail shows seasons [1]/2/3 with E1..E20 rows; tapping E3 plays that exact episode (episode id URL). Panel "season 0" has no episodes array, so UI lists only seasons with episodes and opens season 1.
 - Risk: none (VOD-only code paths; no existing playback behavior changed).

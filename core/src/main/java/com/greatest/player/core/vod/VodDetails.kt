@@ -40,6 +40,54 @@ object VodDetailsParser {
         ?.asString?.takeIf { it.isNotBlank() && it != "N/A" }
 }
 
+/** One playable episode from Xtream `get_series_info`. */
+data class SeriesEpisode(
+    val id: Long,
+    val number: Int,
+    val title: String,
+    val overview: String? = null,
+    val season: Int,
+)
+
+/** Season numbers and episodes from Xtream `get_series_info`. */
+data class SeriesInfo(
+    val seasons: List<Int> = emptyList(),
+    val episodes: List<SeriesEpisode> = emptyList(),
+)
+
+object SeriesInfoParser {
+
+    fun parse(json: String): SeriesInfo? = runCatching {
+        val root = JsonParser.parseString(json).asJsonObject
+        val groups = root.getAsJsonObject("episodes") ?: return null
+        val seasons = root.getAsJsonArray("seasons")
+            ?.mapNotNull { runCatching { it.asJsonObject.get("season_number")?.asInt }.getOrNull() }
+            ?.sorted()
+            .orEmpty()
+        val episodes = mutableListOf<SeriesEpisode>()
+        groups.entrySet().forEach { (key, value) ->
+            val season = key.toIntOrNull() ?: return@forEach
+            val list = value.takeIf { it.isJsonArray }?.asJsonArray ?: return@forEach
+            list.forEach { element ->
+                val obj = element.asJsonObject
+                val id = obj.txt("id")?.toLongOrNull() ?: return@forEach
+                val number = obj.txt("episode_num")?.toIntOrNull() ?: return@forEach
+                episodes += SeriesEpisode(
+                    id = id,
+                    number = number,
+                    title = obj.txt("title") ?: "Episode $number",
+                    overview = obj.txt("overview"),
+                    season = season,
+                )
+            }
+        }
+        SeriesInfo(seasons, episodes.sortedWith(compareBy({ it.season }, { it.number })))
+    }.getOrNull()
+
+    private fun JsonObject.txt(key: String): String? = get(key)?.takeIf { !it.isJsonNull }
+        ?.asString?.takeIf { it.isNotBlank() }
+}
+
 /** Resolves a concrete episode id from Xtream `get_series_info` for playable URLs. */
 object SeriesEpisodeResolver {
 
