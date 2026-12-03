@@ -48,3 +48,11 @@ Branch: main · Delivery strategy: single-pr · Test runner: Gradle (:core test 
   increment — they need the multi-pass half-res intermediate-texture chain (sobel → gaussian
   → kernel field) and visual iteration. Shaders live in core/src/main/assets/anime4k/ (not
   res/raw — GlProgram loads from assets). On-device GLSL lesson recorded: ES 1.00 lacks `%`.
+- L3 (2026-12-03): User reported playback slow / "cámara lenta" on TV, movies and series.
+  A/B on SM-P610 (same movie, Anime4kUpscaler vs NoopUpscaler) confirmed the two full-res
+  shader passes per frame drop frames on this GPU. New behavior: effects are NOT applied at
+  engine creation; a "4K OFF/ON" toggle in PlayerActivity applies/removes them at runtime via
+  EnginePlayer.setUpscalerEnabled. Default OFF for fluid playback; ON is the A/B comparison.
+  This overrides S2's "PlayerActivity MUST NOT be edited" for this follow-up. Device-verified:
+  toggle OFF→ON→OFF changes the image and keeps playback healthy; live TV single-panel and
+  fluid. SBS 3D movie titles legitimately show two side-by-side panels (not a bug).

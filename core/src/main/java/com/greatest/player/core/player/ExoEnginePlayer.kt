@@ -12,7 +12,7 @@ import androidx.media3.ui.PlayerView
 /** Media3/ExoPlayer engine: the primary engine (blueprint §1). */
 class ExoEnginePlayer(
     context: Context,
-    upscaler: VideoUpscaler,
+    private val upscaler: VideoUpscaler,
     private val playerView: PlayerView,
 ) : EnginePlayer {
 
@@ -28,12 +28,6 @@ class ExoEnginePlayer(
             )
         )
         .build()
-        .also { exo ->
-            val effects = upscaler.effects()
-            if (effects.isNotEmpty()) {
-                exo.setVideoEffects(effects)
-            }
-        }
 
     override var onError: ((message: String?) -> Unit)? = null
     override var onReady: (() -> Unit)? = null
@@ -70,6 +64,11 @@ class ExoEnginePlayer(
         player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
         player.playWhenReady = true
+    }
+
+    /** Anime4K is opt-in: two full-resolution shader passes per frame drop frames on weaker GPUs. */
+    override fun setUpscalerEnabled(enabled: Boolean) {
+        player.setVideoEffects(if (enabled) upscaler.effects() else emptyList())
     }
 
     override fun seekTo(positionMs: Long) {

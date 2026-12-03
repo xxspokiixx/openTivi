@@ -133,6 +133,27 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             ) = Unit
         }
 
+        // Anime4K comparison toggle: off by default because the shader chain drops frames.
+        val upscalerButton = Button(this).apply {
+            text = "4K OFF"
+            textSize = 12f
+            setBackgroundColor(Color.argb(180, 8, 32, 54))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val enabled = text == "4K OFF"
+                text = if (enabled) "4K ON" else "4K OFF"
+                engine?.setUpscalerEnabled(enabled)
+            }
+        }
+        root.addView(
+            upscalerButton,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END,
+            ).apply { topMargin = (48 * resources.displayMetrics.density).toInt() },
+        )
+
         lifecycleScope.launch {
             val override = if (channelId > 0) {
                 playbackRepository.engineOverride(channelId)

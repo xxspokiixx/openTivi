@@ -35,9 +35,17 @@ third-party/public endpoints; no official IMDb API key is presumed.
 
 ## Tasks
 
-- T1 [S1] Xtream VOD client/parser + JVM RED tests. Route: inline.
-- T2 [S1] Room v9 vod_items + VodRepository + migration/schema tests. Route: inline.
-- T3 [S3] IMDb suggestion + optional OMDb metadata parser, Settings key, pure tests.
-  Route: inline.
-- T4 [S2] TV Movies/TV shows sections + poster rows + detail screen. Route: inline.
-- T5 [S4] Fake-server fixtures, device verification, docs + mirror. Route: inline.
+- T1 [S1] DONE — 37684c2 (Xtream VOD client/parser + JVM RED tests). Route: inline.
+- T2 [S1] DONE — 41fee0c (Room v9 vod_items + VodRepository + migration/schema tests). Route: inline.
+- T3 [S3] DONE — d938028 (IMDb suggestion + optional OMDb metadata parser, Settings key, pure tests). Route: inline.
+- T4 [S2] DONE — 10e94aa (TV Movies/TV shows sections + poster rows + detail screen). Route: inline.
+- T5 [S4] DONE — 6cd2b90 (device verification + episode-id playback fix + docs/mirror). Route: inline.
+
+## Log
+
+- L1: "la cuenta xtream si tiene datos VOD tanto peliculas como series, puedes usar esas para la pantalla VOD y la informacion de las peliculas y series sacarlas de imdb".
+- 2026-12-03: S1 verified against real panel: 45 VOD categories / 22,674 movies, 13 series categories / 2,666 series. Device catalog sync loaded 25,336 movies and 2,666 series into Room v9.
+- 2026-12-03: S2/S3 device-verified on SM-P610: Movies and TV shows sidebar sections, poster rows grouped by category, detail screen with panel backdrop/plot/cast/director plus IMDb IDs (Alita tt0437086, Avatar tt0417299) and PLAY action.
+- 2026-12-03: Bug found on device — series PLAY failed on all engines. Root cause: Xtream panel resolves episodes by concrete episode id from get_series_info; series_id/season/episode URL returned 404. Fix: SeriesEpisodeResolver (RED test greens) + seriesUrl(episodeId) in XtreamClient + detail reset on section change. Verified: Avatar S01E01 plays (206 video/mp4, watermark visible, progress advancing).
+- Checks: :core:testDebugUnitTest and :app-tv:compileDebugKotlin BUILD SUCCESSFUL; :app-tv:installDebug reinstalled on device; screenshots compared with 3.webp reference (TiviMate-style rows) — layout matches.
+- Risk: none (VOD-only code paths; no existing playback behavior changed).

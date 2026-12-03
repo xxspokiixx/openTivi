@@ -22,6 +22,9 @@ interface EnginePlayer {
 
     fun release()
 
+    /** Toggle Anime4K post-processing at runtime (no-op on engines without effects). */
+    fun setUpscalerEnabled(enabled: Boolean) = Unit
+
     /** Session counters for the stats dashboard (S2 v0.3). */
     fun bufferingCount(): Int
     fun errorCount(): Int
