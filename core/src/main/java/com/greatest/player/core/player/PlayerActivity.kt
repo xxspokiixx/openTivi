@@ -13,6 +13,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -48,6 +49,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
 
     @Inject
     lateinit var playlistRepository: com.greatest.player.core.playlists.PlaylistRepository
+
+    @Inject
+    lateinit var epgDao: com.greatest.player.core.data.db.EpgDao
 
     @Inject
     lateinit var navInjector: java.util.Optional<PlayerNavigation>
@@ -392,40 +396,115 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     /** 4.jpeg-style programme strip shown while a live channel plays on TV. */
     @SuppressLint("SetTextI18n")
     private fun addLivePlaybackOverlay() {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.argb(170, 8, 32, 54))
-            setPadding(pad, pad, pad, pad)
+        val MATCH_PARENT = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        val WRAP_CONTENT = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        fun rounded(color: String, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.parseColor(color))
+            cornerRadius = dp(radius).toFloat()
         }
-        top.addView(TextView(this).apply {
+        fun time(millis: Long) =
+            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(millis))
+        fun progressBar() = android.widget.SeekBar(this).apply {
+            max = 1000
+            isEnabled = false
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2E8DEF"))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#B7DCFF"))
+        }
+
+        // Top: group + clock, big channel name and programme on the left (4.jpeg).
+        val group = TextView(this).apply { textSize = 12f; setTextColor(Color.parseColor("#B7DCFF")) }
+        val clock = TextView(this).apply {
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.END
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        header.addView(group, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(clock, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val name = TextView(this).apply {
             text = channelName
-            textSize = 24f
+            textSize = 30f
             setTextColor(Color.WHITE)
             setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        val clock = TextView(this).apply { setTextColor(Color.WHITE); textSize = 18f }
-        top.addView(clock)
-        val bar = android.widget.ProgressBar(
-            this, null, android.R.attr.progressBarStyleHorizontal,
-        ).apply { max = 1000 }
-        top.addView(bar, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = 8 })
-        root.addView(top, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP,
-        ))
+            maxLines = 1
+        }
+        val programme = TextView(this).apply {
+            textSize = 16f
+            setTextColor(Color.parseColor("#D7EAFA"))
+            maxLines = 1
+        }
+        val topBar = progressBar()
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+        top.addView(header)
+        top.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        top.addView(programme, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2) })
+        top.addView(topBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+        root.addView(top, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
 
+        // Bottom: TV icon + EPG info, progress, big quick cards and channel strip.
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.argb(190, 8, 32, 54))
-            setPadding(pad, pad, pad, pad)
+            background = rounded("#D91A1A1A", 4)
+            setPadding(dp(16), dp(12), dp(16), dp(8))
         }
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun sectionButton(label: String, section: String) = Button(this).apply {
-            text = label
-            setBackgroundColor(Color.parseColor("#1B517F"))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        info.addView(TextView(this).apply {
+            text = "TV"
+            textSize = 22f
             setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            background = rounded("#4A4A4A", 6)
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val epgTitle = TextView(this).apply {
+            text = channelName
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            maxLines = 1
+        }
+        val epgMeta = TextView(this).apply { textSize = 12f; setTextColor(Color.parseColor("#A9CCE8")) }
+        val badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("TV-US", "SD 720", "1080p").forEach { label ->
+            badges.addView(TextView(this).apply {
+                text = label
+                textSize = 9f
+                setTextColor(Color.parseColor("#D7EAFA"))
+                setPadding(dp(5), dp(2), dp(5), dp(2))
+                background = rounded("#424242", 6)
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(4) })
+        }
+        val infoText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        infoText.addView(epgTitle)
+        infoText.addView(epgMeta)
+        infoText.addView(badges)
+        info.addView(infoText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bottom.addView(info)
+        bottom.addView(progressBar(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+
+        fun sectionCard(label: String, icon: Int, section: String) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rounded("#1B1B1B", 4)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            addView(ImageView(this@PlayerActivity).apply { setImageResource(icon) },
+                LinearLayout.LayoutParams(dp(28), dp(28)))
+            addView(TextView(this@PlayerActivity).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.WHITE)
+            })
             setOnClickListener {
                 val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
                     putExtra("goto_section", section)
@@ -435,22 +514,43 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 finish()
             }
         }
-        buttons.addView(
-            sectionButton("TV guide", "GUIDE"),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-        )
-        buttons.addView(
-            sectionButton("History", "HISTORY"),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-        )
-        bottom.addView(buttons)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bottom.addView(HorizontalScrollView(this).apply { addView(row) }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = 8 })
-        root.addView(bottom, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM,
-        ).apply { bottomMargin = (56 * resources.displayMetrics.density).toInt() })
+        val cards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        cards.addView(sectionCard("TV guide", android.R.drawable.ic_dialog_dialer, "GUIDE"),
+            LinearLayout.LayoutParams(dp(150), dp(80)))
+        cards.addView(sectionCard("History", android.R.drawable.ic_menu_recent_history, "HISTORY"),
+            LinearLayout.LayoutParams(dp(150), dp(80)).apply { leftMargin = dp(6) })
+        val channelCards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        cards.addView(channelCards, LinearLayout.LayoutParams(WRAP_CONTENT, dp(80)).apply {
+            leftMargin = dp(6)
+        })
+        bottom.addView(HorizontalScrollView(this).apply { addView(cards) },
+            LinearLayout.LayoutParams(MATCH_PARENT, dp(80)).apply { topMargin = dp(10) })
+
+        val icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            android.R.drawable.ic_dialog_dialer to "GUIDE",
+            android.R.drawable.ic_menu_search to "GUIDE",
+            android.R.drawable.ic_menu_share to "HISTORY",
+            android.R.drawable.ic_lock_silent_mode_off to "HISTORY",
+        ).forEach { (icon, section) ->
+            icons.addView(ImageView(this).apply {
+                setImageResource(icon)
+                setColorFilter(Color.parseColor("#B7DCFF"))
+                setOnClickListener {
+                    val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                        putExtra("goto_section", section)
+                        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    } ?: return@setOnClickListener
+                    startActivity(intent)
+                    finish()
+                }
+            }, LinearLayout.LayoutParams(0, dp(28), 1f))
+        }
+        bottom.addView(icons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
+        root.addView(bottom, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
+            .apply { bottomMargin = dp(56) })
 
         lifecycleScope.launch {
             while (true) {
@@ -459,7 +559,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 engine?.let { current ->
                     val pos = current.currentPositionMs().coerceAtLeast(0)
                     val dur = current.durationMs()
-                    bar.progress = if (dur > 0) ((pos * 1000) / dur).toInt().coerceIn(0, 1000) else 0
+                    val fraction = if (dur > 0) ((pos * 1000) / dur).toInt().coerceIn(0, 1000) else 0
+                    topBar.progress = fraction
+                    (bottom.getChildAt(1) as? android.widget.SeekBar)?.progress = fraction
                 }
                 kotlinx.coroutines.delay(1000)
             }
@@ -467,21 +569,52 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         lifecycleScope.launch {
             val id = playlistRepository.observeActivePlaylistId().first() ?: return@launch
             val channels = playlistRepository.observeChannels(id).first()
+            val epg = epgDao.observeNowForPlaylist(id, System.currentTimeMillis()).first()
+                .associateBy { it.tvgId }
+            val current = channels.firstOrNull { it.id == channelId }
+            val nowTitle = current?.let { epg[it.tvgId]?.title }
+            group.text = current?.groupName?.takeIf { it.isNotBlank() } ?: "Group 1"
+            programme.text = nowTitle ?: "LIVE"
+            epgTitle.text = nowTitle ?: channelName
+            val currentEpg = current?.let { epg[it.tvgId] }
+            epgMeta.text = listOfNotNull(
+                currentEpg?.let { "${time(it.start)} – ${it.stop?.let(::time) ?: time(it.start + 3_600_000)}" },
+                current?.groupName?.takeIf { it.isNotBlank() },
+                "Channel $channelId",
+            ).joinToString("  ·  ")
             playbackRepository.recent()
                 .mapNotNull { position -> channels.firstOrNull { it.id == position.channelId } }
-                .forEach { channel ->
-                    row.addView(Button(this@PlayerActivity).apply {
-                        text = channel.name
-                        setBackgroundColor(Color.parseColor("#123A5A"))
-                        setTextColor(Color.WHITE)
-                        isAllCaps = false
+                .distinctBy { it.id }
+                .forEachIndexed { index, channel ->
+                    channelCards.addView(LinearLayout(this@PlayerActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded("#1B1B1B", 4)
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                        addView(TextView(this@PlayerActivity).apply {
+                            text = "TV"
+                            textSize = 14f
+                            setTextColor(Color.WHITE)
+                            setTypeface(null, android.graphics.Typeface.BOLD)
+                        })
+                        addView(TextView(this@PlayerActivity).apply {
+                            text = "${index + 1} ${channel.name}"
+                            textSize = 11f
+                            setTextColor(Color.WHITE)
+                            maxLines = 1
+                        })
+                        addView(TextView(this@PlayerActivity).apply {
+                            text = epg[channel.tvgId]?.title ?: "Sample program"
+                            textSize = 10f
+                            setTextColor(Color.parseColor("#A9CCE8"))
+                            maxLines = 1
+                        })
                         setOnClickListener {
                             PlayerActivity.start(
                                 this@PlayerActivity, channel.url, channel.id, channel.name,
                             )
                             finish()
                         }
-                    })
+                    }, LinearLayout.LayoutParams(dp(150), dp(80)))
                 }
         }
     }
@@ -627,3 +760,4 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         }
     }
 }
+

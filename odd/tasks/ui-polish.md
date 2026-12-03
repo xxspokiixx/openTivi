@@ -87,3 +87,10 @@ lo de UI considera las imagenes".
   the app: VOD detail closes, non-Live-TV sections return to Live TV, and only at the main
   menu it asks "Exit greatest?" (Cancel/Exit). DisposableEffect keys must include section
   and vodDetail or the handler captures stale state. Device-verified.
+- L7 (2026-12-03): 4.jpeg fidelity pass on the in-player overlay. Top now shows group label
+  (channel.groupName) and clock at the right, with the channel name large at the left and the
+  EPG programme title beneath; bottom is a taller panel with a TV icon box, EPG title, start-end
+  times, group/channel label and quality chips (TV-US / SD 720 / 1080p), blue progress bar,
+  large TV guide (grid icon) and History (clock icon) cards, a horizontally scrollable row of
+  recent channels with their EPG titles, and a bottom icon bar. EPG now comes from
+  EpgDao.observeNowForPlaylist. Device-verified against 4.jpeg on SM-P610.
