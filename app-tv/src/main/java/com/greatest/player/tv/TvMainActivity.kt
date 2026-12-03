@@ -113,6 +113,12 @@ class TvMainActivity : ComponentActivity() {
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
 
+    /** Registered by TvHome so Android Back navigates inside the app before asking to exit. */
+    private var backHandler: (() -> Boolean)? = null
+
+    /** Section requested by the in-player TV guide/history buttons. */
+    private var navTarget = androidx.compose.runtime.mutableStateOf(Section.LIVE_TV to false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -130,9 +136,19 @@ class TvMainActivity : ComponentActivity() {
                     metadataClient,
                     vodPrefs,
                     playbackRepository,
+                    navTarget,
+                    onRegisterBack = { backHandler = it },
                 )
             }
         }
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (backHandler?.invoke() != true) confirmExit()
+                }
+            },
+        )
         handleDeepLink(intent)
         // Multi-device pull on start (S1 v0.4-sync); debounced, no-op when unconfigured.
         appScope.launch { syncEngine.syncNow(force = false) }
@@ -143,8 +159,21 @@ class TvMainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
+    private fun confirmExit() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Exit greatest?")
+            .setMessage("Are you sure you want to close the app?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Exit") { _, _ -> finish() }
+            .show()
+    }
+
     /** `player://play` / `player://add` deep links (S4 v0.2). */
     private fun handleDeepLink(intent: Intent?) {
+        when (intent?.getStringExtra("goto_section")) {
+            "GUIDE" -> navTarget.value = Section.GUIDE to false
+            "HISTORY" -> navTarget.value = Section.LIVE_TV to true
+        }
         when (val link = com.greatest.player.core.domain.DeepLinks.parse(intent?.dataString)) {
             is com.greatest.player.core.domain.DeepLink.Play ->
                 PlayerActivity.start(this, link.url, name = link.name ?: "")
@@ -161,6 +190,7 @@ private fun SidebarRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     selected: Boolean,
+    expanded: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -171,12 +201,13 @@ private fun SidebarRow(
                 MaterialTheme.shapes.small,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = if (expanded) 12.dp else 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
+            contentDescription = label,
             modifier = Modifier.size(24.dp),
             tint = if (selected) {
                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -184,16 +215,19 @@ private fun SidebarRow(
                 MaterialTheme.colorScheme.primary
             },
         )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-        )
+        if (expanded) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -223,33 +257,56 @@ private fun TvHome(
     metadataClient: com.greatest.player.core.vod.MetadataClient,
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
     playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
+    navTarget: androidx.compose.runtime.MutableState<Pair<Section, Boolean>>,
+    onRegisterBack: ((() -> Boolean)?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
     val statsState by statsViewModel.state.collectAsState()
     val context = LocalContext.current
-    var section by remember { mutableStateOf(Section.LIVE_TV) }
+    var section by remember { mutableStateOf(navTarget.value.first) }
+    var sidebarExpanded by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(navTarget.value) {
+        section = navTarget.value.first
+    }
 
     Row(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             modifier = Modifier
-                .width(240.dp)
+                .width(if (sidebarExpanded) 240.dp else 64.dp)
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(12.dp),
+                .padding(if (sidebarExpanded) 12.dp else 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = "greatest",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 18.dp, start = 8.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (sidebarExpanded) {
+                    Text(
+                        text = "greatest",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.List,
+                    contentDescription = if (sidebarExpanded) "Collapse sidebar" else "Expand sidebar",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clickable { sidebarExpanded = !sidebarExpanded },
+                )
+            }
             SidebarRow(
                 icon = Icons.Filled.Search,
                 label = "Search",
                 selected = false,
+                expanded = sidebarExpanded,
                 onClick = { section = Section.LIVE_TV },
             )
             Section.entries.forEach { item ->
@@ -264,11 +321,21 @@ private fun TvHome(
                     Section.SETTINGS -> Icons.Filled.Settings
                     Section.PLAYLISTS -> Icons.Filled.List
                 }
-                SidebarRow(icon, item.label, section == item) { section = item }
+                SidebarRow(icon, item.label, section == item, sidebarExpanded) { section = item }
             }
         }
 
         var vodDetail by remember(section) { mutableStateOf<com.greatest.player.core.data.db.VodEntity?>(null) }
+        androidx.compose.runtime.DisposableEffect(section, vodDetail) {
+            onRegisterBack {
+                when {
+                    vodDetail != null -> { vodDetail = null; true }
+                    section != Section.LIVE_TV -> { section = Section.LIVE_TV; true }
+                    else -> false
+                }
+            }
+            onDispose { onRegisterBack(null) }
+        }
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
             if (vodDetail != null) {
                 TvVodDetail(
@@ -282,7 +349,8 @@ private fun TvHome(
                 )
             } else when (section) {
                 Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs,
-                    playbackRepository, onOpenGuide = { section = Section.GUIDE }) { channel ->
+                    playbackRepository, navTarget.value.second,
+                    onOpenGuide = { section = Section.GUIDE }) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState, viewModel)
@@ -325,6 +393,7 @@ private fun TvLiveTv(
     viewModel: PlaylistViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
+    initialHistory: Boolean,
     onOpenGuide: () -> Unit,
     onPlay: (ChannelEntity) -> Unit,
 ) {
@@ -343,7 +412,7 @@ private fun TvLiveTv(
         state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
     }
     var favoritesOnly by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(initialHistory) }
     var history by remember { mutableStateOf<List<ChannelEntity>>(emptyList()) }
     var selectedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     val visible = if (favoritesOnly) filtered.filter { it.isFavorite } else filtered
@@ -1207,22 +1276,24 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
     val hScroll = androidx.compose.foundation.rememberScrollState()
     val context = LocalContext.current
 
-    Column {
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
-            val ticks = state.ticks
-            if (ticks.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(TV_LABEL_DP.dp + ticks[0].offsetDp.dp))
-                ticks.forEachIndexed { index, tick ->
-                    val nextOffset = ticks.getOrNull(index + 1)?.offsetDp
-                        ?: (tick.offsetDp + 90)
-                    Box(modifier = Modifier.width((nextOffset - tick.offsetDp).dp)) {
-                        Text(text = tick.label, style = MaterialTheme.typography.labelSmall)
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
+                val ticks = state.ticks
+                if (ticks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(TV_LABEL_DP.dp + ticks[0].offsetDp.dp))
+                    ticks.forEachIndexed { index, tick ->
+                        val nextOffset = ticks.getOrNull(index + 1)?.offsetDp
+                            ?: (tick.offsetDp + 90)
+                        Box(modifier = Modifier.width((nextOffset - tick.offsetDp).dp)) {
+                            Text(text = tick.label, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
         }
 
-        state.rows.forEach { row ->
+        items(state.rows, key = { it.channelId }) { row ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

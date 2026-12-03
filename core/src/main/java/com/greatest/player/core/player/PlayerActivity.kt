@@ -12,6 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import androidx.media3.ui.PlayerView
 import com.greatest.player.core.playlists.PlaybackRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -43,6 +45,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
 
     @Inject
     lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
+
+    @Inject
+    lateinit var playlistRepository: com.greatest.player.core.playlists.PlaylistRepository
 
     @Inject
     lateinit var navInjector: java.util.Optional<PlayerNavigation>
@@ -152,7 +157,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END,
-            ).apply { topMargin = (48 * resources.displayMetrics.density).toInt() },
+            ).apply { topMargin = (120 * resources.displayMetrics.density).toInt() },
         )
 
         lifecycleScope.launch {
@@ -175,8 +180,13 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 addCastRouteButton()
             }
 
-        // TiviMate-style bottom control strip on the phone (S2 ui-polish).
-        navInjector.takeIf { it.isPresent }?.let { addPlayerControls() }
+        if (navInjector.isPresent) {
+            // TiviMate-style bottom control strip on the phone (S2 ui-polish).
+            addPlayerControls()
+        } else if (channelId > 0) {
+            // TV player: 4.jpeg-style programme strip while a live channel plays.
+            addLivePlaybackOverlay()
+        }
     }
 
     private suspend fun loadResumePosition() {
@@ -377,6 +387,103 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 setMargins(margin, margin, margin, margin)
             },
         )
+    }
+
+    /** 4.jpeg-style programme strip shown while a live channel plays on TV. */
+    @SuppressLint("SetTextI18n")
+    private fun addLivePlaybackOverlay() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.argb(170, 8, 32, 54))
+            setPadding(pad, pad, pad, pad)
+        }
+        top.addView(TextView(this).apply {
+            text = channelName
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        val clock = TextView(this).apply { setTextColor(Color.WHITE); textSize = 18f }
+        top.addView(clock)
+        val bar = android.widget.ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal,
+        ).apply { max = 1000 }
+        top.addView(bar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = 8 })
+        root.addView(top, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP,
+        ))
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.argb(190, 8, 32, 54))
+            setPadding(pad, pad, pad, pad)
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun sectionButton(label: String, section: String) = Button(this).apply {
+            text = label
+            setBackgroundColor(Color.parseColor("#1B517F"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                    putExtra("goto_section", section)
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                } ?: return@setOnClickListener
+                startActivity(intent)
+                finish()
+            }
+        }
+        buttons.addView(
+            sectionButton("TV guide", "GUIDE"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        buttons.addView(
+            sectionButton("History", "HISTORY"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        bottom.addView(buttons)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bottom.addView(HorizontalScrollView(this).apply { addView(row) }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = 8 })
+        root.addView(bottom, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM,
+        ).apply { bottomMargin = (56 * resources.displayMetrics.density).toInt() })
+
+        lifecycleScope.launch {
+            while (true) {
+                clock.text = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                    .format(java.util.Date())
+                engine?.let { current ->
+                    val pos = current.currentPositionMs().coerceAtLeast(0)
+                    val dur = current.durationMs()
+                    bar.progress = if (dur > 0) ((pos * 1000) / dur).toInt().coerceIn(0, 1000) else 0
+                }
+                kotlinx.coroutines.delay(1000)
+            }
+        }
+        lifecycleScope.launch {
+            val id = playlistRepository.observeActivePlaylistId().first() ?: return@launch
+            val channels = playlistRepository.observeChannels(id).first()
+            playbackRepository.recent()
+                .mapNotNull { position -> channels.firstOrNull { it.id == position.channelId } }
+                .forEach { channel ->
+                    row.addView(Button(this@PlayerActivity).apply {
+                        text = channel.name
+                        setBackgroundColor(Color.parseColor("#123A5A"))
+                        setTextColor(Color.WHITE)
+                        isAllCaps = false
+                        setOnClickListener {
+                            PlayerActivity.start(
+                                this@PlayerActivity, channel.url, channel.id, channel.name,
+                            )
+                            finish()
+                        }
+                    })
+                }
+        }
     }
 
     @SuppressLint("SetTextI18n")

@@ -74,3 +74,16 @@ lo de UI considera las imagenes".
   Episode presentation follows `5.jpg`: parser reads info.movie_image/plot/release_date and
   the TV detail shows a horizontal carousel of cards with image, Sxx Exx badge, title,
   synopsis and air date; tapping a card plays that episode id. Verified on SM-P610.
+- L6 (2026-12-03): Four follow-ups. (1) Guide crash: TvGuideScreen composed every guide
+  row (thousands) in a Column and the process died (DeadObjectException on TvMainActivity
+  EXITING); now a keyed LazyColumn with a single tick-header item — device-verified no crash
+  from both sidebar Guide and Live TV TV guide card. (2) Sidebar collapses to a 64.dp
+  icon-only rail (240.dp expanded) via the list icon, giving more room to the panels in
+  either orientation; device-verified. (3) 4.jpeg-style overlay while a live channel plays
+  on TV: channel name, clock and progress bar on top; TV guide / History buttons and a
+  horizontal strip of recently played channels at the bottom (PlayerActivity, plain views
+  because core has no Compose); buttons navigate to the TV Guide / Live TV History through
+  the `goto_section` intent extra; device-verified. (4) Android Back now navigates inside
+  the app: VOD detail closes, non-Live-TV sections return to Live TV, and only at the main
+  menu it asks "Exit greatest?" (Cancel/Exit). DisposableEffect keys must include section
+  and vodDetail or the handler captures stale state. Device-verified.
