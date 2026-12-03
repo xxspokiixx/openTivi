@@ -53,6 +53,10 @@ class VlcEnginePlayer(
         mediaPlayer.play()
     }
 
+    override fun setPlaying(playing: Boolean) {
+        if (playing) mediaPlayer.play() else mediaPlayer.pause()
+    }
+
     override fun seekTo(positionMs: Long) {
         if (mediaPlayer.isSeekable) {
             mediaPlayer.time = positionMs

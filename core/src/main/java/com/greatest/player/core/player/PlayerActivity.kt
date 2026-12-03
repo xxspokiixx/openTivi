@@ -22,8 +22,10 @@ import androidx.media3.ui.PlayerView
 import com.greatest.player.core.playlists.PlaybackRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Fullscreen video playback shared by the mobile and TV apps. Drives the engine
@@ -52,6 +54,15 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
 
     @Inject
     lateinit var epgDao: com.greatest.player.core.data.db.EpgDao
+
+    @Inject
+    lateinit var httpClient: okhttp3.OkHttpClient
+
+    private var liveTop: View? = null
+    private var liveBottom: View? = null
+    private var overlaySeeking = false
+    private var overlayPlaying = true
+    private var overlayChannels: List<com.greatest.player.core.data.db.ChannelEntity> = emptyList()
 
     @Inject
     lateinit var navInjector: java.util.Optional<PlayerNavigation>
@@ -406,11 +417,39 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         }
         fun time(millis: Long) =
             java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(millis))
-        fun progressBar() = android.widget.SeekBar(this).apply {
+        fun progressBar(interactive: Boolean = false) = android.widget.SeekBar(this).apply {
             max = 1000
-            isEnabled = false
+            isEnabled = interactive
             progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2E8DEF"))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#B7DCFF"))
+            if (interactive) {
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) = Unit
+                    override fun onStartTrackingTouch(sb: android.widget.SeekBar?) { overlaySeeking = true }
+                    override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                        overlaySeeking = false
+                        val duration = engine?.durationMs() ?: 0L
+                        if (sb != null && duration > 0) {
+                            engine?.seekTo((sb.progress.toLong() * duration) / 1000)
+                        }
+                    }
+                })
+            }
+        }
+        fun loadLogo(url: String, into: ImageView) {
+            lifecycleScope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val request = okhttp3.Request.Builder().url(url).build()
+                        httpClient.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                android.graphics.BitmapFactory.decodeStream(response.body?.byteStream())
+                            } else null
+                        }
+                    }.getOrNull()
+                }
+                if (bitmap != null) into.setImageBitmap(bitmap)
+            }
         }
 
         // Top: group + clock, big channel name and programme on the left (4.jpeg).
@@ -443,6 +482,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         top.addView(programme, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2) })
         top.addView(topBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
         root.addView(top, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+        liveTop = top
 
         // Bottom: TV icon + EPG info, progress, big quick cards and channel strip.
         val bottom = LinearLayout(this).apply {
@@ -489,8 +529,45 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         infoText.addView(badges)
         info.addView(infoText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         bottom.addView(info)
-        bottom.addView(progressBar(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        val seekBar = progressBar(interactive = true)
+        bottom.addView(seekBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(8)
+        })
+
+        fun control(label: String, action: () -> Unit) = Button(this).apply {
+            text = label
+            textSize = 12f
+            isAllCaps = false
+            setBackgroundColor(Color.parseColor("#1B517F"))
+            setTextColor(Color.WHITE)
+            setOnClickListener { action() }
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(control("−10") {
+            engine?.let { engine?.seekTo((it.currentPositionMs() - 10_000).coerceAtLeast(0)) }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val playButton = Button(this).apply {
+            text = if (overlayPlaying) "PAUSE" else "PLAY"
+            textSize = 12f
+            isAllCaps = false
+            setBackgroundColor(Color.parseColor("#1B517F"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                overlayPlaying = !overlayPlaying
+                engine?.setPlaying(overlayPlaying)
+                text = if (overlayPlaying) "PAUSE" else "PLAY"
+            }
+        }
+        controls.addView(playButton, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        controls.addView(control("+10") {
+            engine?.let { engine?.seekTo(it.currentPositionMs() + 10_000) }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        controls.addView(control("NEXT") {
+            val next = overlayChannels.firstOrNull { it.id != channelId } ?: overlayChannels.firstOrNull()
+            next?.let { PlayerActivity.start(this, it.url, it.id, it.name); finish() }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bottom.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(6)
         })
 
         fun sectionCard(label: String, icon: Int, section: String) = LinearLayout(this).apply {
@@ -551,6 +628,13 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
             .apply { bottomMargin = dp(56) })
+        liveBottom = bottom
+        playerView.setControllerVisibilityListener(
+            androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
+                liveTop?.visibility = visibility
+                liveBottom?.visibility = visibility
+            },
+        )
 
         lifecycleScope.launch {
             while (true) {
@@ -560,8 +644,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                     val pos = current.currentPositionMs().coerceAtLeast(0)
                     val dur = current.durationMs()
                     val fraction = if (dur > 0) ((pos * 1000) / dur).toInt().coerceIn(0, 1000) else 0
-                    topBar.progress = fraction
-                    (bottom.getChildAt(1) as? android.widget.SeekBar)?.progress = fraction
+                    if (!overlaySeeking) {
+                        topBar.progress = fraction
+                        (bottom.getChildAt(1) as? android.widget.SeekBar)?.progress = fraction
+                    }
                 }
                 kotlinx.coroutines.delay(1000)
             }
@@ -582,20 +668,29 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 current?.groupName?.takeIf { it.isNotBlank() },
                 "Channel $channelId",
             ).joinToString("  ·  ")
-            playbackRepository.recent()
+            overlayChannels = playbackRepository.recent()
                 .mapNotNull { position -> channels.firstOrNull { it.id == position.channelId } }
                 .distinctBy { it.id }
-                .forEachIndexed { index, channel ->
-                    channelCards.addView(LinearLayout(this@PlayerActivity).apply {
+            overlayChannels.forEachIndexed { index, channel ->
+                val logo = channel.logo
+                channelCards.addView(LinearLayout(this@PlayerActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         background = rounded("#1B1B1B", 4)
                         setPadding(dp(8), dp(6), dp(8), dp(6))
-                        addView(TextView(this@PlayerActivity).apply {
-                            text = "TV"
-                            textSize = 14f
-                            setTextColor(Color.WHITE)
-                            setTypeface(null, android.graphics.Typeface.BOLD)
-                        })
+                        if (!logo.isNullOrBlank()) {
+                            addView(ImageView(this@PlayerActivity).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                adjustViewBounds = true
+                                loadLogo(logo, this)
+                            }, LinearLayout.LayoutParams(dp(44), dp(26)))
+                        } else {
+                            addView(TextView(this@PlayerActivity).apply {
+                                text = "TV"
+                                textSize = 14f
+                                setTextColor(Color.WHITE)
+                                setTypeface(null, android.graphics.Typeface.BOLD)
+                            })
+                        }
                         addView(TextView(this@PlayerActivity).apply {
                             text = "${index + 1} ${channel.name}"
                             textSize = 11f

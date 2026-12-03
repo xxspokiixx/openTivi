@@ -73,6 +73,10 @@ class ExoEnginePlayer(
         player.setVideoEffects(if (enabled) upscaler.effects() else emptyList())
     }
 
+    override fun setPlaying(playing: Boolean) {
+        player.playWhenReady = playing
+    }
+
     override fun seekTo(positionMs: Long) {
         player.seekTo(positionMs)
     }

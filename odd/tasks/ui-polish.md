@@ -94,3 +94,10 @@ lo de UI considera las imagenes".
   large TV guide (grid icon) and History (clock icon) cards, a horizontally scrollable row of
   recent channels with their EPG titles, and a bottom icon bar. EPG now comes from
   EpgDao.observeNowForPlaylist. Device-verified against 4.jpeg on SM-P610.
+- L8 (2026-12-03): Overlay polish: channel logos are downloaded from ChannelEntity.logo with
+  the injected OkHttpClient (fallback "TV" box), the overlay top/bottom follow
+  PlayerView.setControllerVisibilityListener so they appear/disappear with player controls,
+  and the follow-up interactive controls are in the bottom bar: −10 / PAUSE-PLAY / +10 / NEXT,
+  plus draggable seek bars that call EnginePlayer.seekTo (EnginePlayer.setPlaying added,
+  implemented by Exo and VLC). Device-verified: logos on all recent-channel cards, hide/show
+  with controls, pause/resume, seek to ~75%, NEXT switches to A&E with its EPG.

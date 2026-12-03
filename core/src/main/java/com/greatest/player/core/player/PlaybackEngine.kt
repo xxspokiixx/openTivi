@@ -25,6 +25,9 @@ interface EnginePlayer {
     /** Toggle Anime4K post-processing at runtime (no-op on engines without effects). */
     fun setUpscalerEnabled(enabled: Boolean) = Unit
 
+    /** Play/pause from the shared overlay controls (no-op on engines without it). */
+    fun setPlaying(playing: Boolean) = Unit
+
     /** Session counters for the stats dashboard (S2 v0.3). */
     fun bufferingCount(): Int
     fun errorCount(): Int
