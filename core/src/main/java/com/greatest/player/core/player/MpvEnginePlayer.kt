@@ -7,7 +7,12 @@ import android.view.Surface
 import android.view.TextureView
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -29,6 +34,27 @@ class MpvEnginePlayer(
     private var errorCount = 0
     private var bufferingCount = 0
     private var attachedSurface: Surface? = null
+    private var shaderProblemListener: ((String) -> Unit)? = null
+    private var shaderProblemHandled = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val logObserver = object : MPVLib.LogObserver {
+        override fun logMessage(prefix: String, level: Int, text: String) {
+            if (shaderProblemHandled || level < MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) return
+            if (!text.contains("Unrecognized PARAM TYPE") &&
+                !text.contains("no hooked textures")
+            ) return
+            shaderProblemHandled = true
+            main.post {
+                shaderPrefs.save(
+                    shaderPrefs.state.value.copy(
+                        enabled = shaderPrefs.state.value.enabled - MpvShaderPrefs.State.CAS,
+                    ),
+                )
+                shaderProblemListener?.invoke("Incompatible shader disabled (FidelityFX CAS)")
+            }
+        }
+    }
 
     private val observer = object : MPVLib.EventObserver {
         override fun eventProperty(property: String) = Unit
@@ -70,6 +96,8 @@ class MpvEnginePlayer(
             }
         }
         MPVLib.addObserver(observer)
+        MPVLib.addLogObserver(logObserver)
+        scope.launch { shaderPrefs.state.collect { applyShaders() } }
         textureView.surfaceTexture?.let { attach(Surface(it)) }
     }
 
@@ -120,6 +148,10 @@ class MpvEnginePlayer(
         MPVLib.setPropertyBoolean("pause", !playing)
     }
 
+    override fun setShaderProblemListener(listener: (String) -> Unit) {
+        shaderProblemListener = listener
+    }
+
     override fun seekTo(positionMs: Long) {
         MPVLib.command("seek", (positionMs / 1000.0).toString(), "absolute")
     }
@@ -138,7 +170,9 @@ class MpvEnginePlayer(
     override fun errorCount(): Int = errorCount
 
     override fun release() {
+        scope.cancel()
         MPVLib.removeObserver(observer)
+        MPVLib.removeLogObserver(logObserver)
         MPVLib.command("stop")
         attachedSurface?.let {
             MPVLib.detachSurface()

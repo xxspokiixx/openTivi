@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.TextureView
 import android.view.ViewGroup
@@ -13,6 +15,8 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.Toast
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -61,10 +65,18 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     @Inject
     lateinit var upscalerPrefs: UpscalerPrefs
 
+    @Inject
+    lateinit var shaderPrefs: MpvShaderPrefs
+
     private var liveTop: View? = null
     private var liveBottom: View? = null
     private var overlaySeeking = false
     private var overlayPlaying = true
+    private val overlayHideHandler = Handler(Looper.getMainLooper())
+    private val hideOverlayRunnable = Runnable {
+        liveTop?.visibility = View.GONE
+        liveBottom?.visibility = View.GONE
+    }
     private var overlayChannels: List<com.greatest.player.core.data.db.ChannelEntity> = emptyList()
 
     @Inject
@@ -255,6 +267,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         created.onError = { message ->
             runOnUiThread { onEngineFailed(message) }
         }
+        created.setShaderProblemListener { message ->
+            runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+        }
         created.onReady = {
             runOnUiThread {
                 if (resumeMs > 0) created.seekTo(resumeMs)
@@ -376,6 +391,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     override fun onDestroy() {
         controlsJob?.cancel()
         controlsJob = null
+        overlayHideHandler.removeCallbacks(hideOverlayRunnable)
         castController?.removeListener(castListener)
         castController = null
         releaseEngine()
@@ -474,8 +490,14 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         val clock = TextView(this).apply {
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.END
         }
+        val fx = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#5CB4F2"))
+            gravity = Gravity.CENTER
+        }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         header.addView(group, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(fx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         header.addView(clock, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val name = TextView(this).apply {
             text = channelName
@@ -492,7 +514,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         val topBar = progressBar()
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(8))
+            setPadding(dp(20), dp(36), dp(20), dp(8))
         }
         top.addView(header)
         top.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
@@ -551,38 +573,35 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             topMargin = dp(8)
         })
 
-        fun control(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            textSize = 12f
-            isAllCaps = false
-            setBackgroundColor(Color.parseColor("#1B517F"))
-            setTextColor(Color.WHITE)
+        fun iconButton(icon: Int, action: () -> Unit) = ImageButton(this).apply {
+            setImageResource(icon)
+            setColorFilter(Color.WHITE)
+            background = rounded("#1B517F", 20)
+            scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener { action() }
         }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        controls.addView(control("−10") {
+        controls.addView(iconButton(android.R.drawable.ic_media_rew) {
             engine?.let { engine?.seekTo((it.currentPositionMs() - 10_000).coerceAtLeast(0)) }
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        val playButton = Button(this).apply {
-            text = if (overlayPlaying) "PAUSE" else "PLAY"
-            textSize = 12f
-            isAllCaps = false
-            setBackgroundColor(Color.parseColor("#1B517F"))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                overlayPlaying = !overlayPlaying
-                engine?.setPlaying(overlayPlaying)
-                text = if (overlayPlaying) "PAUSE" else "PLAY"
-            }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        lateinit var playButton: ImageButton
+        playButton = iconButton(
+            if (overlayPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+        ) {
+            overlayPlaying = !overlayPlaying
+            engine?.setPlaying(overlayPlaying)
+            playButton.setImageResource(
+                if (overlayPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            )
         }
-        controls.addView(playButton, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        controls.addView(control("+10") {
+        controls.addView(playButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(android.R.drawable.ic_media_ff) {
             engine?.let { engine?.seekTo(it.currentPositionMs() + 10_000) }
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        controls.addView(control("NEXT") {
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(android.R.drawable.ic_media_next) {
             val next = overlayChannels.firstOrNull { it.id != channelId } ?: overlayChannels.firstOrNull()
             next?.let { PlayerActivity.start(this, it.url, it.id, it.name); finish() }
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
         bottom.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
@@ -652,11 +671,24 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 liveBottom?.visibility = visibility
             },
         )
+        // Deterministic auto-hide: any touch reveals the overlay, then it hides after 4 s.
+        root.setOnTouchListener { _, _ ->
+            liveTop?.visibility = View.VISIBLE
+            liveBottom?.visibility = View.VISIBLE
+            overlayHideHandler.removeCallbacks(hideOverlayRunnable)
+            overlayHideHandler.postDelayed(hideOverlayRunnable, 4_000)
+            false
+        }
+        overlayHideHandler.postDelayed(hideOverlayRunnable, 4_000)
 
         lifecycleScope.launch {
             while (true) {
                 clock.text = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
                     .format(java.util.Date())
+                val activeFx = MpvShaders.resolve(shaderPrefs.state.value).map {
+                    it.substringBefore('.')
+                }
+                fx.text = if (activeFx.isEmpty()) "" else "FX: ${activeFx.joinToString("+")}"
                 engine?.let { current ->
                     val pos = current.currentPositionMs().coerceAtLeast(0)
                     val dur = current.durationMs()

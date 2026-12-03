@@ -28,6 +28,9 @@ interface EnginePlayer {
     /** Play/pause from the shared overlay controls (no-op on engines without it). */
     fun setPlaying(playing: Boolean) = Unit
 
+    /** Shader compatibility problems are reported to the UI (no-op on other engines). */
+    fun setShaderProblemListener(listener: (String) -> Unit) = Unit
+
     /** Session counters for the stats dashboard (S2 v0.3). */
     fun bufferingCount(): Int
     fun errorCount(): Int

@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -941,18 +944,20 @@ private fun VideoFiltersSection(
     Text("FSRCNNX", style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("none", "8-0-4-1", "16-0-4-1").forEach { variant ->
-            TextButton(onClick = {
-                shaderPrefs.save(filters.copy(fsrcnnx = variant))
-            }) {
-                Text(
-                    if (filters.fsrcnnx == variant) "[$variant]" else variant,
-                    color = if (filters.fsrcnnx == variant) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
+            val selected = filters.fsrcnnx == variant
+            FilterChip(
+                selected = selected,
+                onClick = { shaderPrefs.save(filters.copy(fsrcnnx = variant)) },
+                label = { Text(variant) },
+                leadingIcon = if (selected) {
+                    { Icon(Icons.Filled.Check, null) }
+                } else null,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            )
         }
     }
     Text(
@@ -968,24 +973,38 @@ private fun VideoFiltersSection(
             com.greatest.player.core.player.MpvShaderPrefs.State.ADAPTIVE_SHARPEN to "Adaptive sharpen",
             com.greatest.player.core.player.MpvShaderPrefs.State.CAS to "FidelityFX CAS",
         ).forEach { (key, label) ->
-            val on = key in filters.enabled
-            TextButton(onClick = {
-                val next = if (on) filters.enabled - key else filters.enabled + key
-                shaderPrefs.save(filters.copy(enabled = next))
-            }) {
-                Text(
-                    if (on) "[ON] $label" else "[OFF] $label",
-                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            val selected = key in filters.enabled
+            FilterChip(
+                selected = selected,
+                onClick = {
+                    val next = if (selected) filters.enabled - key else filters.enabled + key
+                    shaderPrefs.save(filters.copy(enabled = next))
+                },
+                label = { Text(label) },
+                leadingIcon = if (selected) {
+                    { Icon(Icons.Filled.Check, null) }
+                } else null,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            )
         }
     }
-    TextButton(onClick = { upscalerPrefs.setEnabled(!anime4k) }) {
-        Text(
-            if (anime4k) "Anime4K (Exo fallback): ON" else "Anime4K (Exo fallback): OFF",
-            color = if (anime4k) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    FilterChip(
+        selected = anime4k,
+        onClick = { upscalerPrefs.setEnabled(!anime4k) },
+        label = { Text("Anime4K (Exo fallback)") },
+        leadingIcon = if (anime4k) {
+            { Icon(Icons.Filled.Check, null) }
+        } else null,
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    )
 }
 
 /** Multi-device sync configuration (S2 v0.4-sync). */

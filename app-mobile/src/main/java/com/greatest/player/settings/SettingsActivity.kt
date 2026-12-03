@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -218,10 +222,19 @@ private fun VideoFiltersSection(
     Text("FSRCNNX", style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("none", "8-0-4-1", "16-0-4-1").forEach { variant ->
+            val selected = filters.fsrcnnx == variant
             FilterChip(
-                selected = filters.fsrcnnx == variant,
+                selected = selected,
                 onClick = { shaderPrefs.save(filters.copy(fsrcnnx = variant)) },
                 label = { Text(variant) },
+                leadingIcon = if (selected) {
+                    { Icon(Icons.Filled.Check, null) }
+                } else null,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                ),
             )
         }
     }
@@ -239,13 +252,22 @@ private fun VideoFiltersSection(
             com.greatest.player.core.player.MpvShaderPrefs.State.ADAPTIVE_SHARPEN to "Adaptive sharpen",
             com.greatest.player.core.player.MpvShaderPrefs.State.CAS to "FidelityFX CAS",
         ).forEach { (key, label) ->
+            val selected = key in filters.enabled
             FilterChip(
-                selected = key in filters.enabled,
+                selected = selected,
                 onClick = {
-                    val next = if (key in filters.enabled) filters.enabled - key else filters.enabled + key
+                    val next = if (selected) filters.enabled - key else filters.enabled + key
                     shaderPrefs.save(filters.copy(enabled = next))
                 },
                 label = { Text(label) },
+                leadingIcon = if (selected) {
+                    { Icon(Icons.Filled.Check, null) }
+                } else null,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                ),
             )
         }
     }
@@ -253,6 +275,14 @@ private fun VideoFiltersSection(
         selected = anime4k,
         onClick = { upscalerPrefs.setEnabled(!anime4k) },
         label = { Text("Anime4K (Exo fallback)") },
+        leadingIcon = if (anime4k) {
+            { Icon(Icons.Filled.Check, null) }
+        } else null,
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+        ),
     )
 }
 
