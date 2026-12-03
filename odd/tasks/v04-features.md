@@ -4,9 +4,10 @@ Objective: deliver the dependency-free v0.4 items on top of the delivered v0.3.
 Branch: main (repo convention) · Delivery: auto-chain work-unit commits · Test runner:
 Gradle (`:core:testDebugUnitTest`, both `assembleDebug`, device SM-P610 via adb).
 
-Deferred from the v0.4 column (need user decisions, not code): "Multi-device sync (own
-backend, optional)" — requires choosing/building a backend; "Chromecast/second-screen" —
-requires adding the Google Cast SDK dependency. Both stay pending until the user asks.
+Deferred initially, then authorized by the user and delivered — see
+`odd/tasks/v04-chromecast.md` (Chromecast/second-screen, commits b81d425..f9da36e)
+and `odd/tasks/v04-sync.md` (multi-device sync with own backend, commits 8196adc..e912d54).
+The whole blueprint §4 v0.4+ column is now complete.
 
 ## Specs
 
