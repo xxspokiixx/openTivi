@@ -13,3 +13,6 @@ captures/
 *.apkm
 apkm-extracted/
 .tmp-screenshot.png
+
+sync-server/state.json
+sync-server/*.tmp
