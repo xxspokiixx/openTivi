@@ -44,6 +44,14 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
 
     @Inject
+    lateinit var navInjector: java.util.Optional<PlayerNavigation>
+
+    private var controls: LinearLayout? = null
+    private var progressBar: android.widget.ProgressBar? = null
+    private var progressText: TextView? = null
+    private var controlsJob: kotlinx.coroutines.Job? = null
+
+    @Inject
     lateinit var castInjector: java.util.Optional<CastController>
 
     private var engine: EnginePlayer? = null
@@ -144,6 +152,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 cast.addListener(castListener)
                 addCastRouteButton()
             }
+
+        // TiviMate-style bottom control strip on the phone (S2 ui-polish).
+        navInjector.takeIf { it.isPresent }?.let { addPlayerControls() }
     }
 
     private suspend fun loadResumePosition() {
@@ -299,6 +310,8 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     override fun onDestroy() {
+        controlsJob?.cancel()
+        controlsJob = null
         castController?.removeListener(castListener)
         castController = null
         releaseEngine()
@@ -314,6 +327,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 started = false
                 playerView.visibility = View.GONE
                 textureView.visibility = View.GONE
+                controls?.visibility = View.GONE
                 showCastingOverlay()
                 castController?.load(uri, channelName)
             }
@@ -322,6 +336,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         override fun onCastEnded(resumePositionMs: Long) {
             runOnUiThread {
                 hideCastingOverlay()
+                controls?.visibility = View.VISIBLE
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 resumeMs = resumePositionMs
                 pendingEngines = EngineFallback.chain(currentEngineId)
@@ -340,6 +355,87 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 setMargins(margin, margin, margin, margin)
             },
         )
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun addPlayerControls() {
+        val nav = navInjector.get()
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.argb(215, 8, 32, 54))
+            setPadding(24, 16, 24, 20)
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        header.addView(TextView(this).apply {
+            text = channelName.ifBlank { "Live TV" }
+            textSize = 20f
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "LIVE"
+            setTextColor(Color.parseColor("#5CB4F2"))
+            textSize = 14f
+        })
+        strip.addView(header)
+
+        val bar = android.widget.ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal,
+        ).apply { max = 1000 }
+        progressBar = bar
+        strip.addView(
+            bar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = 10 },
+        )
+
+        val time = TextView(this).apply {
+            text = "0s / 0s"
+            setTextColor(Color.parseColor("#A9CCE8"))
+            textSize = 12f
+        }
+        progressText = time
+        strip.addView(time)
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 12, 0, 0)
+        }
+        listOf("TV guide" to nav::openGuide, "History" to nav::openHistory).forEach { (label, action) ->
+            buttons.addView(Button(this).apply {
+                text = label
+                setBackgroundColor(Color.parseColor("#1B517F"))
+                setTextColor(Color.WHITE)
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        strip.addView(buttons)
+        controls = strip
+        root.addView(
+            strip,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
+            ).apply {
+                // Keep the control strip above the system navigation bar.
+                bottomMargin = (56 * resources.displayMetrics.density).toInt()
+            },
+        )
+
+        controlsJob = lifecycleScope.launch {
+            while (true) {
+                val current = engine
+                if (current != null) {
+                    val pos = current.currentPositionMs().coerceAtLeast(0)
+                    val dur = current.durationMs()
+                    bar.progress = if (dur > 0) ((pos * 1000) / dur).toInt().coerceIn(0, 1000) else 0
+                    time.text = "${pos / 1000}s / ${if (dur > 0) dur / 1000 else 0}s"
+                }
+                kotlinx.coroutines.delay(1000)
+            }
+        }
     }
 
     private fun showCastingOverlay() {

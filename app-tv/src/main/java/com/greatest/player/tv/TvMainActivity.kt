@@ -27,13 +27,25 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,6 +137,48 @@ class TvMainActivity : ComponentActivity() {
     }
 }
 
+/** Sidebar row with icon, TiviMate-style selected highlight. */
+@Composable
+private fun SidebarRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                MaterialTheme.shapes.small,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+    }
+}
+
 private enum class Section(val label: String) {
     LIVE_TV("Live TV"),
     GUIDE("Guide"),
@@ -155,49 +209,42 @@ private fun TvHome(
     Row(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             modifier = Modifier
-                .width(220.dp)
+                .width(240.dp)
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = "Greatest",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "greatest",
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 18.dp, start = 8.dp),
+            )
+            SidebarRow(
+                icon = Icons.Filled.Search,
+                label = "Search",
+                selected = false,
+                onClick = { section = Section.LIVE_TV },
             )
             Section.entries.forEach { item ->
-                val selected = section == item
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                Color.Transparent
-                            }
-                        )
-                        .clickable { section = item }
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    )
+                val icon = when (item) {
+                    Section.LIVE_TV -> Icons.Filled.PlayArrow
+                    Section.GUIDE -> Icons.Filled.DateRange
+                    Section.FAVORITES -> Icons.Filled.Star
+                    Section.RECORDINGS -> Icons.Filled.Favorite
+                    Section.STATS -> Icons.Filled.Info
+                    Section.SETTINGS -> Icons.Filled.Settings
+                    Section.PLAYLISTS -> Icons.Filled.List
                 }
+                SidebarRow(icon, item.label, section == item) { section = item }
             }
         }
 
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
             when (section) {
-                Section.LIVE_TV -> TvLiveTv(state, viewModel, parentalPrefs) { channel ->
+                Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState, viewModel)
@@ -227,6 +274,7 @@ private fun TvHome(
 @Composable
 private fun TvLiveTv(
     state: PlaylistViewModel.UiState,
+    guideState: GuideViewModel.UiState,
     viewModel: PlaylistViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     onPlay: (ChannelEntity) -> Unit,
@@ -244,6 +292,12 @@ private fun TvLiveTv(
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
     val qualityBuckets = ChannelFilter.QUALITY_BUCKETS.filter { bucket ->
         state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
+    }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var selectedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
+    val visible = if (favoritesOnly) filtered.filter { it.isFavorite } else filtered
+    LaunchedEffect(visible) {
+        if (selectedChannel == null || selectedChannel !in visible) selectedChannel = visible.firstOrNull()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -281,49 +335,83 @@ private fun TvLiveTv(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            groups.take(20).forEach { candidate ->
-                TextButton(onClick = {
-                    group = if (group == candidate) null else candidate
-                }) {
-                    Text(
-                        candidate,
-                        color = if (group == candidate) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                    )
+        // TiviMate-style three-column live view (S1 ui-polish): groups, channels, EPG.
+        Row(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .width(210.dp)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .verticalScroll(rememberScrollState())
+                    .padding(8.dp),
+            ) {
+                TvGroupRow("All playlists", group == null && !favoritesOnly) {
+                    group = null; favoritesOnly = false
+                }
+                TvGroupRow("Favorites", favoritesOnly) {
+                    favoritesOnly = true; group = null
+                }
+                TvGroupRow("All channels", false) {
+                    group = null; favoritesOnly = false
+                }
+                Text(
+                    text = "GROUPS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 4.dp),
+                )
+                groups.forEach { candidate ->
+                    TvGroupRow(candidate, group == candidate && !favoritesOnly) {
+                        group = candidate; favoritesOnly = false
+                    }
                 }
             }
-            qualityBuckets.forEach { bucket ->
-                TextButton(onClick = {
-                    quality = if (quality == bucket) null else bucket
-                }) {
-                    Text(
-                        bucket,
-                        color = if (quality == bucket) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+
+            Column(modifier = Modifier.width(360.dp).fillMaxSize().padding(horizontal = 8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    qualityBuckets.forEach { bucket ->
+                        TextButton(onClick = {
+                            quality = if (quality == bucket) null else bucket
+                        }) {
+                            Text(
+                                bucket,
+                                color = if (quality == bucket) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                 }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(visible, key = { it.id }) { channel ->
+                        TvLiveChannelRow(
+                            channel = channel,
+                            nowPlaying = state.epgNow[channel.tvgId],
+                            status = state.health[channel.id]?.status,
+                            selected = selectedChannel?.id == channel.id,
+                            onSelect = { selectedChannel = channel },
+                            onPlay = { onPlay(channel) },
+                            onLongClick = { recordTarget = channel },
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(12.dp),
+            ) {
+                TvEpgPanel(selectedChannel, guideState)
             }
         }
-
-        TvChannelGrid(
-            state = state,
-            channels = filtered,
-            onPlay = onPlay,
-            onRecord = { channel -> recordTarget = channel },
-        )
     }
 
     recordTarget?.let { channel ->
@@ -343,6 +431,173 @@ private fun TvLiveTv(
             onDismiss = { showPinDialog = false },
             onVerify = { pin -> parentalPrefs.verify(pin) },
         )
+    }
+}
+
+/** Sidebar-style group row from the TiviMate reference. */
+@Composable
+private fun TvGroupRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                MaterialTheme.shapes.small,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+/** Channel row with logo and "what's on" text, mirroring the TV reference. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TvLiveChannelRow(
+    channel: ChannelEntity,
+    nowPlaying: String?,
+    status: String?,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onPlay: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                MaterialTheme.shapes.small,
+            )
+            .combinedClickable(
+                onClick = { onSelect(); onPlay() },
+                onLongClick = onLongClick,
+            )
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = channel.logo,
+            contentDescription = null,
+            modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small),
+            contentScale = ContentScale.Fit,
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = channel.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = nowPlaying?.let { "Now: $it" } ?: channel.groupName.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (status != null) {
+            Text(
+                text = if (status == "ok") "OK" else "!",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (status == "ok") {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+        }
+    }
+}
+
+/** Right-hand EPG panel: preview header plus the selected channel's programme blocks. */
+@Composable
+private fun TvEpgPanel(channel: ChannelEntity?, guide: GuideViewModel.UiState) {
+    if (channel == null) {
+        Text(
+            text = "Select a channel to see its guide",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val blocks = guide.rows.firstOrNull { it.channelId == channel.id }?.blocks.orEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = channel.logo,
+            contentDescription = null,
+            modifier = Modifier.size(130.dp).padding(12.dp).clip(MaterialTheme.shapes.small),
+            contentScale = ContentScale.Fit,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = channel.name,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+            )
+            Text(
+                text = "LIVE",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    Text(
+        text = "PROGRAMME GUIDE",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+    )
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(blocks, key = { "${it.startLabel}-${it.title}" }) { block ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (block.isNow) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        MaterialTheme.shapes.small,
+                    )
+                    .padding(8.dp),
+            ) {
+                Text(
+                    text = block.startLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.width(64.dp),
+                )
+                Text(
+                    text = block.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

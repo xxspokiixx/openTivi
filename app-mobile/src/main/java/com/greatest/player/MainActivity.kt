@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialTab = if (intent.getStringExtra(EXTRA_TAB) == "stats") Tab.STATS else Tab.LIVE_TV
         setContent {
             GreatestTheme(themePrefs) {
                 MainScreen(
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     statsViewModel,
                     parentalPrefs,
                     onFavoritesChanged = { syncEngine.requestSync(appScope) },
+                    initialTab = initialTab,
                 )
             }
         }
@@ -146,6 +148,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab { LIVE_TV, GUIDE, STATS }
 
+const val EXTRA_TAB = "extra_tab"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainScreen(
@@ -154,12 +158,13 @@ private fun MainScreen(
     statsViewModel: StatsViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     onFavoritesChanged: () -> Unit = {},
+    initialTab: Tab = Tab.LIVE_TV,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
     val statsState by statsViewModel.state.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var tab by remember { mutableStateOf(Tab.LIVE_TV) }
+    var tab by remember { mutableStateOf(initialTab) }
     var showAdd by remember { mutableStateOf(false) }
 
     val hasPlaylists = state.playlists.isNotEmpty()

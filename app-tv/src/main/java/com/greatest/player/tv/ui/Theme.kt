@@ -19,11 +19,12 @@ import com.greatest.player.core.theme.ThemePrefs
  * TiviMate-inspired. Duplicated per app module on purpose: core has no Compose.
  * S3 v0.3 adds light/dark mode, accent override and density (font scale).
  */
+/** TiviMate-inspired deep blues: navy canvas, blue columns, pale-blue selection. */
 private val GreatestDarkColors = darkColorScheme(
-    primary = Color(0xFF4FA3E3),
+    primary = Color(0xFF5CB4F2),
     onPrimary = Color(0xFF062033),
-    primaryContainer = Color(0xFF123B57),
-    onPrimaryContainer = Color(0xFFCCE5FF),
+    primaryContainer = Color(0xFFB7DCFF),
+    onPrimaryContainer = Color(0xFF0A2C47),
     secondary = Color(0xFF7FD6C2),
     onSecondary = Color(0xFF06251E),
     secondaryContainer = Color(0xFF1E3A34),
@@ -33,12 +34,12 @@ private val GreatestDarkColors = darkColorScheme(
     tertiaryContainer = Color(0xFF4A3A14),
     onTertiaryContainer = Color(0xFFFFE0A3),
     error = Color(0xFFEF6C6C),
-    background = Color(0xFF0E1116),
-    onBackground = Color(0xFFE1E6EC),
-    surface = Color(0xFF151A21),
-    onSurface = Color(0xFFE1E6EC),
-    surfaceVariant = Color(0xFF1E2530),
-    onSurfaceVariant = Color(0xFFA8B3C1),
+    background = Color(0xFF0B2A44),
+    onBackground = Color(0xFFEAF4FF),
+    surface = Color(0xFF123A5A),
+    onSurface = Color(0xFFEAF4FF),
+    surfaceVariant = Color(0xFF1B517F),
+    onSurfaceVariant = Color(0xFFA9CCE8),
 )
 
 private val GreatestLightColors = lightColorScheme(

@@ -1,6 +1,7 @@
 package com.greatest.player.core.di
 
 import com.greatest.player.core.player.CastController
+import com.greatest.player.core.player.PlayerNavigation
 import dagger.BindsOptionalOf
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -16,4 +17,7 @@ abstract class CastOptionalModule {
 
     @BindsOptionalOf
     abstract fun castController(): CastController
+
+    @BindsOptionalOf
+    abstract fun playerNavigation(): PlayerNavigation
 }
