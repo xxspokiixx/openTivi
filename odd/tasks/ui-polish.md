@@ -65,3 +65,12 @@ lo de UI considera las imagenes".
 - L4 Scope notes: reference `3.webp` is a VOD detail/posters screen; the app has no VOD
   data source, so no placeholder VOD screen was added. Reference `1.png` is an older
   blue EPG variant; the new palette/layout follows the current `2.jpg`.
+- L5 (2026-12-03): New references `4.jpeg` (live TV) and `5.jpg` (series episodes).
+  Live TV gained "TV guide" and "History" quick cards above the channel list: Guide
+  switches the TV section, History lists recently played channels from playback_positions
+  (new PlaybackRepository.recent()). Device-verified: History shows the three most recent
+  channels with logos and EPG; Guide card logs section=LIVE_TV→GUIDE and renders the guide
+  (device launcher occasionally steals focus, which makes immediate screenshots misleading).
+  Episode presentation follows `5.jpg`: parser reads info.movie_image/plot/release_date and
+  the TV detail shows a horizontal carousel of cards with image, Sxx Exx badge, title,
+  synopsis and air date; tapping a card plays that episode id. Verified on SM-P610.

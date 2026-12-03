@@ -47,6 +47,8 @@ data class SeriesEpisode(
     val title: String,
     val overview: String? = null,
     val season: Int,
+    val image: String? = null,
+    val aired: String? = null,
 )
 
 /** Season numbers and episodes from Xtream `get_series_info`. */
@@ -70,14 +72,17 @@ object SeriesInfoParser {
             val list = value.takeIf { it.isJsonArray }?.asJsonArray ?: return@forEach
             list.forEach { element ->
                 val obj = element.asJsonObject
+                val info = obj.getAsJsonObject("info")
                 val id = obj.txt("id")?.toLongOrNull() ?: return@forEach
                 val number = obj.txt("episode_num")?.toIntOrNull() ?: return@forEach
                 episodes += SeriesEpisode(
                     id = id,
                     number = number,
                     title = obj.txt("title") ?: "Episode $number",
-                    overview = obj.txt("overview"),
+                    overview = obj.txt("overview") ?: info?.txt("plot"),
                     season = season,
+                    image = info?.txt("movie_image") ?: obj.txt("movie_image"),
+                    aired = obj.txt("aired") ?: info?.txt("release_date"),
                 )
             }
         }

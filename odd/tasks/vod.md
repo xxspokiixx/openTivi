@@ -41,6 +41,7 @@ third-party/public endpoints; no official IMDb API key is presumed.
 - T4 [S2] DONE — 10e94aa (TV Movies/TV shows sections + poster rows + detail screen). Route: inline.
 - T5 [S4] DONE — 6cd2b90 (device verification + episode-id playback fix + docs/mirror). Route: inline.
 - T6 [S2] DONE — series seasons/episodes: SeriesInfoParser (RED test), VodRepository.seriesInfo/episodeUrl, TV detail season tabs + episode list. Route: inline.
+- T7 [S2] DONE — episode carousel per reference 5.jpg (image + synopsis + badge + date) and live TV Guide/History cards per 4.jpeg (logged in odd/tasks/ui-polish.md L5). Route: inline.
 
 ## Log
 

@@ -16,6 +16,9 @@ class PlaybackRepository @Inject constructor(
 
     suspend fun byChannel(channelId: Long): PlaybackPositionEntity? = dao.byChannel(channelId)
 
+    /** Recently played channels, newest first (TV history). */
+    suspend fun recent(): List<PlaybackPositionEntity> = dao.all().sortedByDescending { it.updatedAt }
+
     /** Forced engine for a channel (S2 v0.2), or null when the default chain applies. */
     suspend fun engineOverride(channelId: Long): com.greatest.player.core.player.PlaybackEngineId? =
         engineOverrideDao.byChannel(channelId)?.engine?.let { name ->

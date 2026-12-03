@@ -104,6 +104,9 @@ class TvMainActivity : ComponentActivity() {
     lateinit var vodPrefs: com.greatest.player.core.vod.VodPrefs
 
     @javax.inject.Inject
+    lateinit var playbackRepository: com.greatest.player.core.playlists.PlaybackRepository
+
+    @javax.inject.Inject
     lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
 
     private val viewModel: PlaylistViewModel by viewModels()
@@ -126,6 +129,7 @@ class TvMainActivity : ComponentActivity() {
                     vodRepository,
                     metadataClient,
                     vodPrefs,
+                    playbackRepository,
                 )
             }
         }
@@ -218,6 +222,7 @@ private fun TvHome(
     vodRepository: com.greatest.player.core.playlists.VodRepository,
     metadataClient: com.greatest.player.core.vod.MetadataClient,
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
+    playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
@@ -276,7 +281,8 @@ private fun TvHome(
                     onPlay = { url, name -> PlayerActivity.start(context, url, name = name) },
                 )
             } else when (section) {
-                Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs) { channel ->
+                Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs,
+                    playbackRepository, onOpenGuide = { section = Section.GUIDE }) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
                 Section.GUIDE -> TvGuideScreen(guideState, viewModel)
@@ -318,6 +324,8 @@ private fun TvLiveTv(
     guideState: GuideViewModel.UiState,
     viewModel: PlaylistViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
+    onOpenGuide: () -> Unit,
     onPlay: (ChannelEntity) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -335,10 +343,18 @@ private fun TvLiveTv(
         state.channels.any { ChannelFilter.qualityOf(it.name, it.groupName) == bucket }
     }
     var favoritesOnly by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf<List<ChannelEntity>>(emptyList()) }
     var selectedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     val visible = if (favoritesOnly) filtered.filter { it.isFavorite } else filtered
-    LaunchedEffect(visible) {
-        if (selectedChannel == null || selectedChannel !in visible) selectedChannel = visible.firstOrNull()
+    val shown = if (showHistory) history else visible
+    LaunchedEffect(state.channels) {
+        history = playbackRepository.recent().mapNotNull { position ->
+            state.channels.firstOrNull { it.id == position.channelId }
+        }
+    }
+    LaunchedEffect(shown) {
+        if (selectedChannel == null || selectedChannel !in shown) selectedChannel = shown.firstOrNull()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -410,6 +426,15 @@ private fun TvLiveTv(
 
             Column(modifier = Modifier.width(360.dp).fillMaxSize().padding(horizontal = 8.dp)) {
                 Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TvQuickCard(Icons.Filled.DateRange, "TV guide") { onOpenGuide() }
+                    TvQuickCard(Icons.Filled.PlayArrow, if (showHistory) "All channels" else "History") {
+                        showHistory = !showHistory
+                    }
+                }
+                Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -429,7 +454,7 @@ private fun TvLiveTv(
                     }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(visible, key = { it.id }) { channel ->
+                    items(shown, key = { it.id }) { channel ->
                         TvLiveChannelRow(
                             channel = channel,
                             nowPlaying = state.epgNow[channel.tvgId],
@@ -472,6 +497,27 @@ private fun TvLiveTv(
             onDismiss = { showPinDialog = false },
             onVerify = { pin -> parentalPrefs.verify(pin) },
         )
+    }
+}
+
+/** Quick-access card for the live TV guide and history (TiviMate reference 4.jpeg). */
+@Composable
+private fun TvQuickCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .width(160.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 1)
     }
 }
 

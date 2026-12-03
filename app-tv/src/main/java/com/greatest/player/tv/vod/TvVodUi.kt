@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -311,37 +312,67 @@ fun TvVodDetail(
                     }
                 }
             }
-            seriesInfo!!.episodes.filter { it.season == selectedSeason }.forEach { episode ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            scope.launch {
-                                val url = repository.episodeUrl(current, episode.id)
-                                if (url != null) {
-                                    onPlay(url, "${current.title} S${episode.season}E${episode.number}")
-                                } else {
-                                    error = "No playable URL"
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                seriesInfo!!.episodes.filter { it.season == selectedSeason }.forEach { episode ->
+                    Column(
+                        modifier = Modifier
+                            .width(320.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                scope.launch {
+                                    val url = repository.episodeUrl(current, episode.id)
+                                    if (url != null) {
+                                        onPlay(url, "${current.title} S${episode.season}E${episode.number}")
+                                    } else {
+                                        error = "No playable URL"
+                                    }
                                 }
+                            },
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().height(180.dp)) {
+                            AsyncImage(
+                                model = episode.image ?: current.icon,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                            Text(
+                                text = "S%02d E%02d".format(episode.season, episode.number),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                text = episode.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val overview = episode.overview
+                            if (!overview.isNullOrBlank()) {
+                                Text(
+                                    text = overview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (!episode.aired.isNullOrBlank()) {
+                                Text(
+                                    text = episode.aired!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
-                        .padding(vertical = 8.dp),
-                ) {
-                    Text(
-                        text = "E${episode.number} · ${episode.title}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                val overview = episode.overview
-                if (!overview.isNullOrBlank()) {
-                    Text(
-                        text = overview,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    }
                 }
             }
         }
