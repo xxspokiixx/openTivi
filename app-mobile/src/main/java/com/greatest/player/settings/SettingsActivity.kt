@@ -225,6 +225,13 @@ private fun VideoFiltersSection(
             )
         }
     }
+    Text(
+        text = "8-0-4-1: lighter, recommended for TV/tablet. " +
+            "16-0-4-1: sharper but heavier; may drop frames on weaker GPUs.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             com.greatest.player.core.player.MpvShaderPrefs.State.SSIM_DOWNSCALER to "SSim downscaler",
