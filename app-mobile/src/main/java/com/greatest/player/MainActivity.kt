@@ -320,7 +320,7 @@ private fun LiveTvPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Greatest",
+                text = "openTivi",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),

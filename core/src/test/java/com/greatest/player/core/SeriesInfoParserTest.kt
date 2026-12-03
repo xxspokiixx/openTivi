@@ -16,7 +16,7 @@ class SeriesInfoParserTest {
               {"id": "200233", "episode_num": 1, "title": "El muchacho en el iceberg",
                "info": {"movie_image": "http://panel/img/ep1.jpg", "plot": "Aang despierta",
                         "release_date": "2005-02-21"}},
-              {"id": 200234, "episode_num": "2", "title": "El regreso del avatar"}
+              {"id": 200234, "episode_num": "2", "title": "Avatar: La leyenda de Aang - S01E02 - El regreso del avatar"}
             ],
             "2": [{"id": "300001", "episode_num": 1, "title": "El Norte"}]
           }
@@ -33,6 +33,7 @@ class SeriesInfoParserTest {
         assertEquals("Aang despierta", info.episodes[0].overview)
         assertEquals("http://panel/img/ep1.jpg", info.episodes[0].image)
         assertEquals("2005-02-21", info.episodes[0].aired)
+        assertEquals("El regreso del avatar", info.episodes[1].title)
         assertEquals(300001L, info.episodes[2].id)
         assertEquals(2, info.episodes[2].season)
     }

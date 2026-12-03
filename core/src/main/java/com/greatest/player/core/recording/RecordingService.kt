@@ -186,7 +186,7 @@ class RecordingService : Service() {
         } else {
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-                "Greatest",
+                "openTivi",
             )
             dir.mkdirs()
             FileOutputStream(File(dir, "$safeName-${System.currentTimeMillis()}.ts"))

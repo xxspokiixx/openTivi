@@ -78,7 +78,7 @@ object SeriesInfoParser {
                 episodes += SeriesEpisode(
                     id = id,
                     number = number,
-                    title = obj.txt("title") ?: "Episode $number",
+                    title = cleanEpisodeTitle(obj.txt("title"), number),
                     overview = obj.txt("overview") ?: info?.txt("plot"),
                     season = season,
                     image = info?.txt("movie_image") ?: obj.txt("movie_image"),
@@ -91,6 +91,13 @@ object SeriesInfoParser {
 
     private fun JsonObject.txt(key: String): String? = get(key)?.takeIf { !it.isJsonNull }
         ?.asString?.takeIf { it.isNotBlank() }
+
+    /** Panel titles often repeat "S01E02 - " inside the title; show only the episode name. */
+    private fun cleanEpisodeTitle(title: String?, number: Int): String {
+        val raw = title ?: return "Episode $number"
+        val marker = Regex("S\\d{1,2}E\\d{1,3}\\s*-\\s*").find(raw)
+        return if (marker != null) raw.substring(marker.range.last + 1).trim() else raw
+    }
 }
 
 /** Resolves a concrete episode id from Xtream `get_series_info` for playable URLs. */

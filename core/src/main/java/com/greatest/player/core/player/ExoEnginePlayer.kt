@@ -13,6 +13,7 @@ import androidx.media3.ui.PlayerView
 class ExoEnginePlayer(
     context: Context,
     private val upscaler: VideoUpscaler,
+    initialUpscalerEnabled: Boolean,
     private val playerView: PlayerView,
 ) : EnginePlayer {
 
@@ -29,7 +30,9 @@ class ExoEnginePlayer(
         )
         .build()
         // Media3 creates the effects pipeline only when this is called before prepare().
-        .also { it.setVideoEffects(emptyList()) }
+        .also {
+            it.setVideoEffects(if (initialUpscalerEnabled) upscaler.effects() else emptyList())
+        }
 
     override var onError: ((message: String?) -> Unit)? = null
     override var onReady: (() -> Unit)? = null

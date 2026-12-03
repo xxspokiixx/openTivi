@@ -15,7 +15,7 @@
     <application
         android:name=".GreatestApp"
         android:icon="@mipmap/ic_launcher"
-        android:label="Greatest"
+        android:label="openTivi"
         android:supportsRtl="false"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Greatest">

@@ -161,7 +161,7 @@ class TvMainActivity : ComponentActivity() {
 
     private fun confirmExit() {
         android.app.AlertDialog.Builder(this)
-            .setTitle("Exit greatest?")
+            .setTitle("Exit openTivi?")
             .setMessage("Are you sure you want to close the app?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Exit") { _, _ -> finish() }
@@ -286,7 +286,7 @@ private fun TvHome(
             ) {
                 if (sidebarExpanded) {
                     Text(
-                        text = "greatest",
+                        text = "openTivi",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,

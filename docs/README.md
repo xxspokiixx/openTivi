@@ -1,4 +1,4 @@
-# greatest — Project Documentation
+# openTivi — Project Documentation
 
 Reference workspace for building **our own IPTV player app for Android & Android TV**
 ("with more options"), based on reverse-engineering TiviMate 5.3.3.

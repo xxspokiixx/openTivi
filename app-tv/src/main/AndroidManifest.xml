@@ -22,7 +22,7 @@
     <application
         android:name=".GreatestTvApp"
         android:icon="@mipmap/ic_launcher"
-        android:label="Greatest TV"
+        android:label="openTivi TV"
         android:theme="@style/Theme.Greatest"
         android:usesCleartextTraffic="true">
 

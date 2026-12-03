@@ -58,6 +58,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     @Inject
     lateinit var httpClient: okhttp3.OkHttpClient
 
+    @Inject
+    lateinit var upscalerPrefs: UpscalerPrefs
+
     private var liveTop: View? = null
     private var liveBottom: View? = null
     private var overlaySeeking = false
@@ -158,13 +161,14 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         val controller = playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_controller)
         controller?.addView(
             Button(this).apply {
-                text = "4K OFF"
+                text = if (upscalerPrefs.enabled.value) "4K ON" else "4K OFF"
                 textSize = 12f
                 setBackgroundColor(Color.argb(180, 8, 32, 54))
                 setTextColor(Color.WHITE)
                 setOnClickListener {
                     val enabled = text == "4K OFF"
                     text = if (enabled) "4K ON" else "4K OFF"
+                    upscalerPrefs.setEnabled(enabled)
                     engine?.setUpscalerEnabled(enabled)
                 }
             },
@@ -172,7 +176,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END,
-            ).apply { topMargin = (120 * resources.displayMetrics.density).toInt() },
+            ).apply { topMargin = (200 * resources.displayMetrics.density).toInt() },
         )
 
         lifecycleScope.launch {

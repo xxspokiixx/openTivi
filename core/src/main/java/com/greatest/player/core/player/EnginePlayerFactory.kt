@@ -12,13 +12,16 @@ import javax.inject.Singleton
 class EnginePlayerFactory @Inject constructor(
     @ApplicationContext private val context: Context,
     private val upscaler: VideoUpscaler,
+    private val upscalerPrefs: UpscalerPrefs,
 ) {
     fun create(
         id: PlaybackEngineId,
         playerView: PlayerView,
         textureView: TextureView,
     ): EnginePlayer = when (id) {
-        PlaybackEngineId.EXOPLAYER -> ExoEnginePlayer(context, upscaler, playerView)
+        PlaybackEngineId.EXOPLAYER -> ExoEnginePlayer(
+            context, upscaler, upscalerPrefs.enabled.value, playerView,
+        )
         PlaybackEngineId.VLC -> VlcEnginePlayer(context, textureView)
     }
 }
