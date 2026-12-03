@@ -276,8 +276,9 @@ interface EpgDao {
         EngineOverrideEntity::class,
         RecordingEntity::class,
         PlaybackStatsEntity::class,
+        VodEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class GreatestDatabase : RoomDatabase() {
@@ -289,6 +290,7 @@ abstract class GreatestDatabase : RoomDatabase() {
     abstract fun engineOverrideDao(): EngineOverrideDao
     abstract fun recordingDao(): RecordingDao
     abstract fun playbackStatsDao(): PlaybackStatsDao
+    abstract fun vodDao(): VodDao
 }
 
 /** Additive migration chain: keeps user data (favorites, positions) across versions. */
@@ -356,11 +358,108 @@ object Migrations {
         }
     }
 
+    /** v9 (S1 v0.4-vod): cached Xtream movie/series catalog. */
+    val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `vod_items` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`playlistId` INTEGER NOT NULL, " +
+                    "`remoteId` INTEGER NOT NULL, " +
+                    "`kind` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, " +
+                    "`year` TEXT, " +
+                    "`icon` TEXT, " +
+                    "`rating` REAL, " +
+                    "`categoryId` TEXT, " +
+                    "`categoryName` TEXT, " +
+                    "`container` TEXT, " +
+                    "`plot` TEXT, " +
+                    "`cast` TEXT, " +
+                    "`director` TEXT, " +
+                    "`genre` TEXT, " +
+                    "`backdrops` TEXT, " +
+                    "`imdbId` TEXT, " +
+                    "`imdbPoster` TEXT, " +
+                    "`imdbRating` REAL, " +
+                    "`metadataAt` INTEGER)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_vod_items_playlistId_kind` ON `vod_items` (`playlistId`, `kind`)")
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_3_4,
         MIGRATION_4_5,
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
+        MIGRATION_8_9,
     )
+}
+
+/** Cached VOD item from an Xtream panel (S1 v0.4-vod). */
+@Entity(
+    tableName = "vod_items",
+    indices = [androidx.room.Index("playlistId"), androidx.room.Index(value = ["playlistId", "kind"])],
+)
+data class VodEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val playlistId: Long,
+    val remoteId: Long,
+    val kind: String,
+    val title: String,
+    val year: String? = null,
+    val icon: String? = null,
+    val rating: Float? = null,
+    val categoryId: String? = null,
+    val categoryName: String? = null,
+    val container: String? = null,
+    val plot: String? = null,
+    val cast: String? = null,
+    val director: String? = null,
+    val genre: String? = null,
+    val backdrops: String? = null,
+    val imdbId: String? = null,
+    val imdbPoster: String? = null,
+    val imdbRating: Float? = null,
+    val metadataAt: Long? = null,
+)
+
+@Dao
+interface VodDao {
+    @Query("SELECT * FROM vod_items WHERE playlistId = :playlistId AND kind = :kind ORDER BY title COLLATE NOCASE")
+    fun observeForPlaylist(playlistId: Long, kind: String): Flow<List<VodEntity>>
+
+    @Query("SELECT DISTINCT categoryName FROM vod_items WHERE playlistId = :playlistId AND kind = :kind AND categoryName IS NOT NULL ORDER BY categoryName")
+    fun observeCategories(playlistId: Long, kind: String): Flow<List<String>>
+
+    @Query("SELECT COUNT(*) FROM vod_items WHERE playlistId = :playlistId AND kind = :kind")
+    suspend fun count(playlistId: Long, kind: String): Int
+
+    @Query("SELECT * FROM vod_items WHERE playlistId = :playlistId AND kind = :kind AND remoteId = :remoteId LIMIT 1")
+    suspend fun byRemoteId(playlistId: Long, kind: String, remoteId: Long): VodEntity?
+
+    @Query("SELECT * FROM vod_items WHERE id = :id")
+    suspend fun byId(id: Long): VodEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<VodEntity>)
+
+    @Query(
+        "UPDATE vod_items SET imdbId = :imdbId, imdbPoster = :imdbPoster, " +
+            "imdbRating = :imdbRating, plot = COALESCE(plot, :plot), " +
+            "metadataAt = :at WHERE id = :id"
+    )
+    suspend fun updateMetadata(
+        id: Long,
+        imdbId: String?,
+        imdbPoster: String?,
+        imdbRating: Float?,
+        plot: String?,
+        at: Long,
+    )
+
+    @Query("DELETE FROM vod_items WHERE playlistId = :playlistId AND kind = :kind")
+    suspend fun deleteForPlaylist(playlistId: Long, kind: String)
 }

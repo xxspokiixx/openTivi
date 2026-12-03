@@ -82,6 +82,7 @@ class MigrationsTest {
             Migrations.MIGRATION_5_6.migrate(db)
             Migrations.MIGRATION_6_7.migrate(db)
             Migrations.MIGRATION_7_8.migrate(db)
+            Migrations.MIGRATION_8_9.migrate(db)
 
             db.query("SELECT isFavorite FROM channels WHERE id = 10").use { cursor ->
                 assertTrue(cursor.moveToFirst())
@@ -103,6 +104,11 @@ class MigrationsTest {
                 assertTrue(cursor.moveToFirst())
                 assertTrue(cursor.isNull(0))
                 assertTrue(cursor.isNull(1))
+            }
+            // v9 VOD cache table exists and is empty.
+            db.query("SELECT COUNT(*) FROM `vod_items`").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
             }
         }
     }
