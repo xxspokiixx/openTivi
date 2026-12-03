@@ -263,7 +263,7 @@ private fun TvHome(
             }
         }
 
-        var vodDetail by remember { mutableStateOf<com.greatest.player.core.data.db.VodEntity?>(null) }
+        var vodDetail by remember(section) { mutableStateOf<com.greatest.player.core.data.db.VodEntity?>(null) }
         Box(modifier = Modifier.weight(1f).padding(16.dp)) {
             if (vodDetail != null) {
                 TvVodDetail(

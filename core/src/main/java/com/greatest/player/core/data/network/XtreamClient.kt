@@ -49,15 +49,9 @@ class XtreamClient @Inject constructor(private val fetcher: PlaylistFetcher) {
     fun movieUrl(host: String, user: String, pass: String, id: Long, container: String): String =
         "${normalizeHost(host)}/movie/$user/$pass/$id.${container.ifBlank { "mkv" }}"
 
-    fun seriesUrl(
-        host: String,
-        user: String,
-        pass: String,
-        id: Long,
-        season: Int,
-        episode: Int,
-        container: String,
-    ): String = "${normalizeHost(host)}/series/$user/$pass/$id/$season/$episode.${container.ifBlank { "mkv" }}"
+    /** Series episodes are addressed by their episode id, resolved from get_series_info. */
+    fun seriesUrl(host: String, user: String, pass: String, episodeId: Long, container: String): String =
+        "${normalizeHost(host)}/series/$user/$pass/$episodeId.${container.ifBlank { "mp4" }}"
 
     private fun normalizeHost(host: String): String {
         val trimmed = host.trim().removeSuffix("/")

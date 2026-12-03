@@ -86,7 +86,10 @@ class VodRepository @Inject constructor(
         return if (item.kind == "movie") {
             xtream.movieUrl(host, user, pass, item.remoteId, item.container.orEmpty())
         } else {
-            xtream.seriesUrl(host, user, pass, item.remoteId, season, episode, item.container.orEmpty())
+            val info = xtream.fetchSeriesInfo(host, user, pass, item.remoteId)
+            val episodeId = com.greatest.player.core.vod.SeriesEpisodeResolver
+                .episodeId(info, season, episode) ?: return null
+            xtream.seriesUrl(host, user, pass, episodeId, item.container.orEmpty())
         }
     }
 
