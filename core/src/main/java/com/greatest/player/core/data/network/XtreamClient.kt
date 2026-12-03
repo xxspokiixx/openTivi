@@ -27,6 +27,38 @@ class XtreamClient @Inject constructor(private val fetcher: PlaylistFetcher) {
     suspend fun fetchLiveCategories(host: String, user: String, pass: String): String =
         fetcher.fetchText("${apiBase(host, user, pass)}&action=get_live_categories")
 
+    // VOD catalog (S1 v0.4-vod): the panel uses get_series (not get_series_streams).
+    suspend fun fetchVodCategories(host: String, user: String, pass: String): String =
+        fetcher.fetchText("${apiBase(host, user, pass)}&action=get_vod_categories")
+
+    suspend fun fetchVodStreams(host: String, user: String, pass: String): String =
+        fetcher.fetchText("${apiBase(host, user, pass)}&action=get_vod_streams")
+
+    suspend fun fetchSeriesCategories(host: String, user: String, pass: String): String =
+        fetcher.fetchText("${apiBase(host, user, pass)}&action=get_series_categories")
+
+    suspend fun fetchSeries(host: String, user: String, pass: String): String =
+        fetcher.fetchText("${apiBase(host, user, pass)}&action=get_series")
+
+    suspend fun fetchVodInfo(host: String, user: String, pass: String, id: Long): String =
+        fetcher.fetchText("${apiBase(host, user, pass)}&action=get_vod_info&vod_id=$id")
+
+    suspend fun fetchSeriesInfo(host: String, user: String, pass: String, id: Long): String =
+        fetcher.fetchText("${apiBase(host, user, pass)}&action=get_series_info&series_id=$id")
+
+    fun movieUrl(host: String, user: String, pass: String, id: Long, container: String): String =
+        "${normalizeHost(host)}/movie/$user/$pass/$id.${container.ifBlank { "mkv" }}"
+
+    fun seriesUrl(
+        host: String,
+        user: String,
+        pass: String,
+        id: Long,
+        season: Int,
+        episode: Int,
+        container: String,
+    ): String = "${normalizeHost(host)}/series/$user/$pass/$id/$season/$episode.${container.ifBlank { "mkv" }}"
+
     private fun normalizeHost(host: String): String {
         val trimmed = host.trim().removeSuffix("/")
         return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
