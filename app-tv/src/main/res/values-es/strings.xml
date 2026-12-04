@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_theme_mode">Modo de tema</string>
+    <string name="settings_accent">Acento</string>
+    <string name="settings_background">Fondo</string>
+    <string name="settings_transparency">Transparencia de UI</string>
+    <string name="settings_density">Densidad</string>
+</resources>

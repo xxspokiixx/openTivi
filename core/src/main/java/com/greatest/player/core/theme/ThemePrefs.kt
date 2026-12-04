@@ -17,22 +17,19 @@ enum class ThemeDensity(val fontScale: Float, val label: String) {
 
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
-    /** Accent hex like "#FFC107", or null for the built-in blue. */
-    val accent: String? = null,
+    /** Palette label, never a hex value. */
+    val accent: String = AccentPalette.DEFAULT_LABEL,
+    /** Palette label, never a hex value. */
+    val background: String = BackgroundPalette.DEFAULT_LABEL,
+    val uiAlpha: Float = 1f,
     val density: ThemeDensity = ThemeDensity.REGULAR,
-)
+) {
+    companion object {
+        const val MIN_UI_ALPHA = 0.4f
+        const val MAX_UI_ALPHA = 1f
 
-/** Preset accent palette for the Settings screen. */
-object AccentPalette {
-    data class Swatch(val label: String, val hex: String?)
-
-    val ALL = listOf(
-        Swatch("Blue", null),
-        Swatch("Purple", "#FF673AB7"),
-        Swatch("Red", "#FFF44336"),
-        Swatch("Green", "#FF4CAF50"),
-        Swatch("Amber", "#FFFFC107"),
-    )
+        fun clampUiAlpha(value: Float): Float = value.coerceIn(MIN_UI_ALPHA, MAX_UI_ALPHA)
+    }
 }
 
 /** User theme preferences (S3 v0.3); both apps read the same SharedPreferences. */
@@ -47,19 +44,24 @@ class ThemePrefs @Inject constructor(
     val settings: StateFlow<ThemeSettings> = _settings
 
     fun update(settings: ThemeSettings) {
+        val stored = settings.copy(uiAlpha = ThemeSettings.clampUiAlpha(settings.uiAlpha))
         prefs.edit()
-            .putString(KEY_MODE, settings.mode.name)
-            .putString(KEY_ACCENT, settings.accent)
-            .putString(KEY_DENSITY, settings.density.name)
+            .putString(KEY_MODE, stored.mode.name)
+            .putString(KEY_ACCENT, stored.accent)
+            .putString(KEY_BACKGROUND, stored.background)
+            .putFloat(KEY_UI_ALPHA, stored.uiAlpha)
+            .putString(KEY_DENSITY, stored.density.name)
             .apply()
-        _settings.value = settings
+        _settings.value = stored
     }
 
     private fun read(): ThemeSettings = ThemeSettings(
         mode = prefs.getString(KEY_MODE, null)?.let { name ->
             runCatching { ThemeMode.valueOf(name) }.getOrNull()
         } ?: ThemeMode.SYSTEM,
-        accent = prefs.getString(KEY_ACCENT, null),
+        accent = AccentPalette.forName(prefs.getString(KEY_ACCENT, null).orEmpty()).label,
+        background = BackgroundPalette.forName(prefs.getString(KEY_BACKGROUND, null).orEmpty()).label,
+        uiAlpha = ThemeSettings.clampUiAlpha(prefs.getFloat(KEY_UI_ALPHA, 1f)),
         density = prefs.getString(KEY_DENSITY, null)?.let { name ->
             runCatching { ThemeDensity.valueOf(name) }.getOrNull()
         } ?: ThemeDensity.REGULAR,
@@ -68,6 +70,8 @@ class ThemePrefs @Inject constructor(
     private companion object {
         const val KEY_MODE = "theme_mode"
         const val KEY_ACCENT = "theme_accent"
+        const val KEY_BACKGROUND = "theme_background"
+        const val KEY_UI_ALPHA = "theme_ui_alpha"
         const val KEY_DENSITY = "theme_density"
     }
 }
