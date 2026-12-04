@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.greatest.player.core.guide.GuidePrefs
 import com.greatest.player.core.playlists.PlaylistRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -34,9 +35,11 @@ class PlaylistRefreshWorker @AssistedInject constructor(
     companion object {
         private const val UNIQUE_NAME = "playlist_refresh_periodic"
 
-        fun schedule(context: Context, repeatIntervalHours: Long = 12) {
+        fun schedule(context: Context, repeatIntervalHours: Long? = null) {
+            val hours = repeatIntervalHours
+                ?: GuidePrefs(context).settings.value.updateIntervalHours.toLong()
             val request = PeriodicWorkRequestBuilder<PlaylistRefreshWorker>(
-                repeatIntervalHours,
+                hours,
                 TimeUnit.HOURS,
             )
                 .setConstraints(
@@ -47,7 +50,7 @@ class PlaylistRefreshWorker @AssistedInject constructor(
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
         }
