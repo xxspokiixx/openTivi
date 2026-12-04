@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,7 +74,12 @@ private fun PlaylistsScreen(viewModel: PlaylistViewModel, onSelected: () -> Unit
     val state by viewModel.uiState.collectAsState()
     var pendingDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(16.dp),
+    ) {
         Text(
             text = "Playlists",
             style = MaterialTheme.typography.headlineSmall,

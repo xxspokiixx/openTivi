@@ -132,7 +132,13 @@ fun SettingsScreen(
 ) {
     val settings by themePrefs.settings.collectAsState()
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.settings_title),
