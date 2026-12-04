@@ -36,18 +36,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /** Multi-playlist management: pick the active playlist, delete others (S17). */
 @AndroidEntryPoint
 class PlaylistsActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
 
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            GreatestTheme(themePrefs) {
                 PlaylistsScreen(
                     viewModel = viewModel,
                     onSelected = { finish() },

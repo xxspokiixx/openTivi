@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,10 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.greatest.player.R
 import com.greatest.player.core.parental.ParentalPrefs
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.core.theme.AccentPalette
+import com.greatest.player.core.theme.BackgroundPalette
 import com.greatest.player.core.theme.ThemeDensity
 import com.greatest.player.core.theme.ThemeMode
 import com.greatest.player.core.theme.ThemePrefs
@@ -130,14 +135,17 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Settings",
+                text = stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onClose) { Text("Close") }
         }
 
-        Text("Theme mode", style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = stringResource(R.string.settings_theme_mode),
+            style = MaterialTheme.typography.titleSmall,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(
@@ -151,22 +159,60 @@ fun SettingsScreen(
         }
 
         Text(
-            text = "Accent",
+            text = stringResource(R.string.settings_accent),
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(top = 16.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
             AccentPalette.ALL.forEach { swatch ->
-                AccentSwatch(
-                    swatch = swatch,
-                    selected = settings.accent == swatch.hex,
-                    onSelect = { themePrefs.update(settings.copy(accent = swatch.hex)) },
+                PaletteSwatch(
+                    label = swatch.label,
+                    color = Color(swatch.primary),
+                    selected = settings.accent == swatch.label,
+                    onSelect = { themePrefs.update(settings.copy(accent = swatch.label)) },
                 )
             }
         }
 
         Text(
-            text = "Density",
+            text = stringResource(R.string.settings_background),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            BackgroundPalette.ALL.forEach { swatch ->
+                PaletteSwatch(
+                    label = swatch.label,
+                    color = Color(swatch.primary),
+                    selected = settings.background == swatch.label,
+                    onSelect = { themePrefs.update(settings.copy(background = swatch.label)) },
+                )
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.settings_transparency),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        Slider(
+            value = settings.uiAlpha,
+            valueRange = 0.4f..1f,
+            onValueChange = { themePrefs.update(settings.copy(uiAlpha = it)) },
+        )
+        Text(
+            text = "${(settings.uiAlpha * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+        )
+
+        Text(
+            text = stringResource(R.string.settings_density),
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(top = 16.dp),
         )
@@ -464,14 +510,12 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
 }
 
 @Composable
-private fun AccentSwatch(
-    swatch: AccentPalette.Swatch,
+private fun PaletteSwatch(
+    label: String,
+    color: Color,
     selected: Boolean,
     onSelect: () -> Unit,
 ) {
-    val color = swatch.hex?.let { hex ->
-        runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
-    } ?: MaterialTheme.colorScheme.primary
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
@@ -485,6 +529,6 @@ private fun AccentSwatch(
                 )
                 .clickable(onClick = onSelect),
         )
-        Text(text = swatch.label, style = MaterialTheme.typography.labelSmall)
+        Text(text = label, style = MaterialTheme.typography.labelSmall)
     }
 }

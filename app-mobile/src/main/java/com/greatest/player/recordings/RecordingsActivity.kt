@@ -35,20 +35,25 @@ import androidx.compose.ui.unit.dp
 import com.greatest.player.core.data.db.RecordingEntity
 import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.ui.GreatestTheme
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
 import java.util.Date
+import javax.inject.Inject
 
 /** Recording list: status, schedule time and cancel/delete actions (S1 v0.3). */
 @AndroidEntryPoint
 class RecordingsActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var themePrefs: com.greatest.player.core.theme.ThemePrefs
 
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            GreatestTheme(themePrefs) {
                 RecordingsScreen(
                     viewModel = viewModel,
                     onClose = { finish() },

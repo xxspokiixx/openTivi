@@ -45,6 +45,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,9 +75,11 @@ import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.tv.R
 import com.greatest.player.tv.ui.GreatestTvTheme
 import com.greatest.player.tv.vod.TvVodDetail
 import com.greatest.player.tv.vod.TvVodScreen
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
@@ -855,11 +859,14 @@ private fun TvSettings(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "Settings",
+            text = stringResource(R.string.settings_title),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
-        Text("Theme mode", style = MaterialTheme.typography.titleSmall)
+        Text(
+            stringResource(R.string.settings_theme_mode),
+            style = MaterialTheme.typography.titleSmall,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.greatest.player.core.theme.ThemeMode.entries.forEach { mode ->
                 TextButton(onClick = { themePrefs.update(settings.copy(mode = mode)) }) {
@@ -874,13 +881,16 @@ private fun TvSettings(
                 }
             }
         }
-        Text("Accent", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleSmall)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
             com.greatest.player.core.theme.AccentPalette.ALL.forEach { swatch ->
-                TextButton(onClick = { themePrefs.update(settings.copy(accent = swatch.hex)) }) {
+                TextButton(onClick = { themePrefs.update(settings.copy(accent = swatch.label)) }) {
                     Text(
                         swatch.label,
-                        color = if (settings.accent == swatch.hex) {
+                        color = if (settings.accent == swatch.label) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -889,7 +899,41 @@ private fun TvSettings(
                 }
             }
         }
-        Text("Density", style = MaterialTheme.typography.titleSmall)
+        Text(
+            stringResource(R.string.settings_background),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            com.greatest.player.core.theme.BackgroundPalette.ALL.forEach { swatch ->
+                TextButton(onClick = { themePrefs.update(settings.copy(background = swatch.label)) }) {
+                    Text(
+                        swatch.label,
+                        color = if (settings.background == swatch.label) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.settings_transparency),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Slider(
+            value = settings.uiAlpha,
+            valueRange = 0.4f..1f,
+            onValueChange = { themePrefs.update(settings.copy(uiAlpha = it)) },
+        )
+        Text(
+            text = "${(settings.uiAlpha * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+        )
+        Text(stringResource(R.string.settings_density), style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.greatest.player.core.theme.ThemeDensity.entries.forEach { density ->
                 TextButton(onClick = { themePrefs.update(settings.copy(density = density)) }) {
