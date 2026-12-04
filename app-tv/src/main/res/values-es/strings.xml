@@ -17,4 +17,61 @@
     <string name="settings_nav_sync">Sincronización</string>
     <string name="settings_nav_about">Acerca de</string>
     <string name="press_back_again_to_exit">Vuelve a pulsar para salir</string>
+
+    <string name="action_remove">Eliminar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_search">Buscar</string>
+    <string name="action_clear">Borrar</string>
+
+    <string name="epg_no_guide">Sin datos de guía</string>
+    <string name="epg_guide_rows">%1$d filas de guía cargadas</string>
+    <string name="epg_guide_summary">Canales: %1$d · Programas: %2$d</string>
+    <string name="epg_sources_title">Fuentes de EPG</string>
+    <string name="epg_source_name">Nombre</string>
+    <string name="epg_source_url">URL de XMLTV</string>
+    <string name="epg_source_priority">Prioridad</string>
+    <string name="epg_assign_active">Asignar a la lista activa</string>
+    <string name="epg_source_add">Añadir fuente</string>
+    <string name="epg_source_added">Fuente añadida</string>
+    <string name="epg_source_error">No se añadió la fuente: %1$s</string>
+    <string name="epg_source_enable">Activar</string>
+    <string name="epg_source_disable">Desactivar</string>
+    <string name="epg_import_now">Importar ahora</string>
+    <string name="epg_import_success">Se importaron %1$d programas</string>
+    <string name="epg_import_failed">Error al importar: %1$s</string>
+    <string name="epg_guide_settings">Ajustes de la guía</string>
+    <string name="epg_update_interval">Intervalo de actualización (h)</string>
+    <string name="epg_offset">Desplazamiento (min)</string>
+    <string name="epg_past_days">Días anteriores</string>
+    <string name="epg_partial_scan">Escaneo parcial</string>
+    <string name="epg_save_guide">Guardar ajustes de la guía</string>
+    <string name="epg_clear">Borrar EPG</string>
+    <string name="epg_cleared">EPG borrado para la lista activa</string>
+    <string name="epg_no_active_playlist">Selecciona primero una lista activa</string>
+    <string name="epg_exact_alarms">Permitir alarmas exactas</string>
+
+    <string name="tv_recent_searches">Búsquedas recientes</string>
+
+    <string name="guide_preview_title">Programa seleccionado</string>
+    <string name="guide_preview_empty">Enfoca un programa para ver sus detalles</string>
+    <string name="guide_now">En emisión ahora</string>
+
+    <string name="reminder_add">Recordar</string>
+    <string name="reminder_added">Recordatorio guardado</string>
+    <string name="reminder_unavailable">Enfoca primero un programa con hora de inicio conocida</string>
+    <string name="reminders_title">Recordatorios</string>
+    <string name="reminders_empty">Aún no hay recordatorios</string>
+    <string name="reminder_summary">%1$s · %2$s · %3$d min antes</string>
+
+    <string name="pin_enter">Introduce el PIN parental</string>
+    <string name="pin_enter_settings">Introduce el PIN para abrir los ajustes</string>
+    <string name="pin_enter_recordings">Introduce el PIN para crear un recordatorio</string>
+    <string name="pin_attempts_left">Quedan %1$d de 5 intentos</string>
+    <string name="pin_locked">Demasiados intentos. Inténtalo de nuevo en %1$d s</string>
+    <string name="pin_wrong">PIN incorrecto</string>
+    <string name="pin_unlock">Desbloquear</string>
+    <string name="parental_pin_scope">Pedir PIN para</string>
+    <string name="parental_pin_channels">Canales</string>
+    <string name="parental_pin_recordings">Grabaciones</string>
+    <string name="parental_pin_settings">Ajustes</string>
 </resources>

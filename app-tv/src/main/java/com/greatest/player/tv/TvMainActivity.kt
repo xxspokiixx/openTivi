@@ -1,14 +1,20 @@
 package com.greatest.player.tv
 
+import android.Manifest
+import android.app.AlarmManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +38,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
@@ -57,27 +65,42 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.greatest.player.core.domain.CatchupUrl
-import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.data.db.ChannelEntity
+import com.greatest.player.core.data.db.EpgDao
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.data.db.RecordingStatus
+import com.greatest.player.core.domain.CatchupUrl
+import com.greatest.player.core.domain.ChannelFilter
+import com.greatest.player.core.epg.EpgImporter
+import com.greatest.player.core.epg.EpgSourcePrefs
+import com.greatest.player.core.guide.GuideLayout
+import com.greatest.player.core.guide.GuidePrefs
 import com.greatest.player.core.guide.GuideViewModel
+import com.greatest.player.core.parental.ParentalPrefs
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.reminders.Reminder
+import com.greatest.player.core.reminders.ReminderScheduler
+import com.greatest.player.core.reminders.ReminderStore
+import com.greatest.player.core.search.SearchHistoryPrefs
+import com.greatest.player.core.theme.GreatestPalette
 import com.greatest.player.tv.R
 import com.greatest.player.tv.ui.GreatestTvTheme
 import com.greatest.player.tv.ui.tvFocusGroup
@@ -85,10 +108,12 @@ import com.greatest.player.tv.ui.tvFocusable
 import com.greatest.player.tv.vod.TvVodDetail
 import com.greatest.player.tv.vod.TvVodScreen
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
 import java.util.Date
+import java.util.UUID
 
 /** TV home: TiviMate-style left sidebar with Live TV / Guide / Favorites / Playlists. */
 @AndroidEntryPoint
@@ -119,7 +144,28 @@ class TvMainActivity : ComponentActivity() {
     lateinit var playbackRepository: com.greatest.player.core.playlists.PlaybackRepository
 
     @javax.inject.Inject
-    lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
+    lateinit var parentalPrefs: ParentalPrefs
+
+    @javax.inject.Inject
+    lateinit var epgSourcePrefs: EpgSourcePrefs
+
+    @javax.inject.Inject
+    lateinit var epgImporter: EpgImporter
+
+    @javax.inject.Inject
+    lateinit var guidePrefs: GuidePrefs
+
+    @javax.inject.Inject
+    lateinit var searchHistoryPrefs: SearchHistoryPrefs
+
+    @javax.inject.Inject
+    lateinit var reminderStore: ReminderStore
+
+    @javax.inject.Inject
+    lateinit var reminderScheduler: ReminderScheduler
+
+    @javax.inject.Inject
+    lateinit var epgDao: EpgDao
 
     @javax.inject.Inject
     lateinit var shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs
@@ -160,6 +206,15 @@ class TvMainActivity : ComponentActivity() {
                     shaderPrefs,
                     upscalerPrefs,
                     navTarget,
+                    Phase3Deps(
+                        epgSources = epgSourcePrefs,
+                        epgImporter = epgImporter,
+                        guidePrefs = guidePrefs,
+                        searchHistory = searchHistoryPrefs,
+                        reminders = reminderStore,
+                        reminderScheduler = reminderScheduler,
+                        epgDao = epgDao,
+                    ),
                     onRegisterBack = { backHandler = it },
                 )
             }
@@ -256,6 +311,21 @@ private fun SidebarRow(
     }
 }
 
+/** Phase 3 core stores and services, injected once and shared by the TV screens. */
+private data class Phase3Deps(
+    val epgSources: EpgSourcePrefs,
+    val epgImporter: EpgImporter,
+    val guidePrefs: GuidePrefs,
+    val searchHistory: SearchHistoryPrefs,
+    val reminders: ReminderStore,
+    val reminderScheduler: ReminderScheduler,
+    val epgDao: EpgDao,
+)
+
+private const val PIN_CHANNELS = "channels"
+private const val PIN_RECORDINGS = "recordings"
+private const val PIN_SETTINGS = "settings"
+
 private enum class Section(val label: String) {
     LIVE_TV("Live TV"),
     GUIDE("Guide"),
@@ -285,14 +355,18 @@ private fun TvHome(
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
     navTarget: androidx.compose.runtime.MutableState<Pair<Section, Boolean>>,
+    phase3: Phase3Deps,
     onRegisterBack: ((() -> Boolean)?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
     val statsState by statsViewModel.state.collectAsState()
     val context = LocalContext.current
+    val sessionUnlocked by parentalPrefs.sessionUnlocked.collectAsState()
+    val parentalState by parentalPrefs.state.collectAsState()
     var section by remember { mutableStateOf(navTarget.value.first) }
     var sidebarExpanded by remember { mutableStateOf(true) }
+    var pendingSettingsPin by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(navTarget.value) {
         section = navTarget.value.first
     }
@@ -349,7 +423,15 @@ private fun TvHome(
                     Section.SETTINGS -> Icons.Filled.Settings
                     Section.PLAYLISTS -> Icons.Filled.List
                 }
-                SidebarRow(icon, item.label, section == item, sidebarExpanded) { section = item }
+                SidebarRow(icon, item.label, section == item, sidebarExpanded) {
+                    if (item == Section.SETTINGS && parentalState.hasPin &&
+                        parentalPrefs.requiresPin(PIN_SETTINGS) && !sessionUnlocked
+                    ) {
+                        pendingSettingsPin = true
+                    } else {
+                        section = item
+                    }
+                }
             }
         }
 
@@ -377,11 +459,11 @@ private fun TvHome(
                 )
             } else when (section) {
                 Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs,
-                    playbackRepository, navTarget.value.second,
+                    playbackRepository, navTarget.value.second, phase3.searchHistory,
                     onOpenGuide = { section = Section.GUIDE }) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
-                Section.GUIDE -> TvGuideScreen(guideState, viewModel)
+                Section.GUIDE -> TvGuideScreen(guideState, viewModel, phase3, parentalPrefs)
                 Section.MOVIES, Section.TV_SHOWS -> TvVodScreen(
                     kind = if (section == Section.MOVIES) "movie" else "series",
                     repository = vodRepository,
@@ -405,6 +487,7 @@ private fun TvHome(
                     themePrefs,
                     viewModel,
                     parentalPrefs,
+                    phase3,
                     syncPrefs,
                     syncEngine,
                     appScope,
@@ -414,6 +497,16 @@ private fun TvHome(
                 )
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
+        }
+        if (pendingSettingsPin) {
+            TvPinDialog(
+                title = stringResource(R.string.pin_enter_settings),
+                parentalPrefs = parentalPrefs,
+                onDismiss = { pendingSettingsPin = false },
+                onVerify = { pin ->
+                    parentalPrefs.verify(pin).also { ok -> if (ok) section = Section.SETTINGS }
+                },
+            )
         }
     }
 }
@@ -426,10 +519,13 @@ private fun TvLiveTv(
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
     initialHistory: Boolean,
+    searchHistory: SearchHistoryPrefs,
     onOpenGuide: () -> Unit,
     onPlay: (ChannelEntity) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    val recentQueries by searchHistory.queries.collectAsState()
+    val focusManager = LocalFocusManager.current
     var group by remember { mutableStateOf<String?>(null) }
     var quality by remember { mutableStateOf<String?>(null) }
     var recordTarget by remember { mutableStateOf<ChannelEntity?>(null) }
@@ -467,10 +563,18 @@ private fun TvLiveTv(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search") },
+                placeholder = { Text(stringResource(R.string.action_search)) },
                 modifier = Modifier.width(420.dp),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    searchHistory.add(query)
+                    focusManager.clearFocus()
+                }),
             )
+            TextButton(onClick = { searchHistory.add(query) }) {
+                Text(stringResource(R.string.action_search))
+            }
             TextButton(
                 onClick = viewModel::checkChannelHealth,
                 enabled = !state.healthBusy && state.channels.isNotEmpty(),
@@ -489,6 +593,30 @@ private fun TvLiveTv(
             if (parentalState.lockedGroups.isNotEmpty() && !sessionUnlocked) {
                 TextButton(onClick = { showPinDialog = true }) {
                     Text("Locked (${parentalState.lockedGroups.size})")
+                }
+            }
+        }
+
+        if (recentQueries.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.tv_recent_searches),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                recentQueries.forEach { recent ->
+                    FilterChip(
+                        selected = query == recent,
+                        onClick = { query = recent },
+                        label = { Text(recent) },
+                    )
+                }
+                TextButton(onClick = { searchHistory.clear() }) {
+                    Text(stringResource(R.string.action_clear))
                 }
             }
         }
@@ -595,7 +723,8 @@ private fun TvLiveTv(
 
     if (showPinDialog) {
         TvPinDialog(
-            title = "Enter parental PIN",
+            title = stringResource(R.string.pin_enter),
+            parentalPrefs = parentalPrefs,
             onDismiss = { showPinDialog = false },
             onVerify = { pin -> parentalPrefs.verify(pin) },
         )
@@ -793,15 +922,26 @@ private fun TvEpgPanel(channel: ChannelEntity?, guide: GuideViewModel.UiState) {
     }
 }
 
-/** PIN entry dialog; stays open showing an error when onVerify returns false. */
+/** PIN entry dialog; verify() records failures and resets them on success. */
 @Composable
 private fun TvPinDialog(
     title: String,
+    parentalPrefs: ParentalPrefs,
     onDismiss: () -> Unit,
     onVerify: (pin: String) -> Boolean,
 ) {
     var pin by remember { mutableStateOf("") }
-    var failed by remember { mutableStateOf(false) }
+    var wrongPin by remember { mutableStateOf(false) }
+    val failedAttempts by parentalPrefs.failedAttempts.collectAsState()
+    val lockedUntil by parentalPrefs.lockedUntil.collectAsState()
+    val locked = parentalPrefs.isLockedOut()
+    LaunchedEffect(lockedUntil) {
+        val remaining = lockedUntil - System.currentTimeMillis()
+        if (remaining > 0) {
+            delay(remaining)
+            wrongPin = false // recompute isLockedOut() when the timeout expires
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -813,9 +953,25 @@ private fun TvPinDialog(
                     label = { Text("PIN") },
                     singleLine = true,
                 )
-                if (failed) {
+                if (locked) {
                     Text(
-                        text = "Wrong PIN",
+                        text = stringResource(
+                            R.string.pin_locked,
+                            ((lockedUntil - System.currentTimeMillis()) / 1_000).coerceAtLeast(0) + 1,
+                        ),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (failedAttempts > 0) {
+                    Text(
+                        text = stringResource(R.string.pin_attempts_left, (5 - failedAttempts).coerceAtLeast(0)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (wrongPin && !locked) {
+                    Text(
+                        text = stringResource(R.string.pin_wrong),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -823,14 +979,17 @@ private fun TvPinDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                if (pin.isNotBlank() && onVerify(pin)) onDismiss() else failed = pin.isNotBlank()
-            }) {
-                Text("Unlock")
+            TextButton(
+                onClick = {
+                    if (pin.isNotBlank() && onVerify(pin)) onDismiss() else wrongPin = pin.isNotBlank()
+                },
+                enabled = !locked && pin.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.pin_unlock))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -877,7 +1036,8 @@ private fun TvSettings(
     guide: GuideViewModel.UiState,
     themePrefs: com.greatest.player.core.theme.ThemePrefs,
     viewModel: PlaylistViewModel,
-    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    parentalPrefs: ParentalPrefs,
+    phase3: Phase3Deps,
     syncPrefs: com.greatest.player.core.sync.SyncPrefs,
     syncEngine: com.greatest.player.core.sync.SyncEngine,
     appScope: kotlinx.coroutines.CoroutineScope,
@@ -994,7 +1154,9 @@ private fun TvSettings(
                 SettingsDestination.PLAYLISTS -> TvSettingsPane {
                     TvAddPlaylistForm(viewModel, state.busy)
                 }
-                SettingsDestination.EPG -> TvSettingsPane { TvSettingsEpgPanel(guide) }
+                SettingsDestination.EPG -> TvSettingsPane {
+                    TvSettingsEpgPanel(state, guide, phase3)
+                }
                 SettingsDestination.APPEARANCE -> TvSettingsPane {
                     Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleSmall)
                     Row(
@@ -1054,7 +1216,7 @@ private fun TvSettings(
                 }
                 SettingsDestination.REMOTE -> TvSettingsPane { TvSettingsRemotePanel() }
                 SettingsDestination.PARENTAL -> TvSettingsPane {
-                    TvParentalSection(viewModel, parentalPrefs)
+                    TvParentalSection(viewModel, parentalPrefs, phase3.guidePrefs)
                 }
                 SettingsDestination.RECORDINGS -> TvRecordings(state, viewModel)
                 SettingsDestination.SYNC -> TvSettingsPane {
@@ -1076,19 +1238,261 @@ private fun TvSettingsPane(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun TvSettingsEpgPanel(guide: GuideViewModel.UiState) {
-    val rows = guide.rows.size
+private fun TvSettingsEpgPanel(
+    state: PlaylistViewModel.UiState,
+    guide: GuideViewModel.UiState,
+    phase3: Phase3Deps,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sources by phase3.epgSources.sources.collectAsState()
+    val guideSettings by phase3.guidePrefs.settings.collectAsState()
+    val reminders by phase3.reminders.reminders.collectAsState()
+    val playlistId = state.activePlaylistId
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("0") }
+    var assignToActive by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf("") }
+    var interval by remember(guideSettings.updateIntervalHours) {
+        mutableStateOf(guideSettings.updateIntervalHours.toString())
+    }
+    var offset by remember(guideSettings.offsetMinutes) {
+        mutableStateOf(guideSettings.offsetMinutes.toString())
+    }
+    var pastDays by remember(guideSettings.pastDays) {
+        mutableStateOf(guideSettings.pastDays.toString())
+    }
+
     Text(
-        text = if (rows == 0) "No guide data" else "$rows guide rows loaded",
+        text = if (guide.rows.isEmpty()) {
+            stringResource(R.string.epg_no_guide)
+        } else {
+            stringResource(R.string.epg_guide_rows, guide.rows.size)
+        },
         style = MaterialTheme.typography.bodyLarge,
     )
-    if (rows > 0) {
+    if (guide.rows.isNotEmpty()) {
         Text(
-            text = "Channels: ${guide.rows.distinctBy { it.channelId }.size} · " +
-                "Programmes: ${guide.rows.sumOf { it.blocks.size }}",
+            text = stringResource(
+                R.string.epg_guide_summary,
+                guide.rows.distinctBy { it.channelId }.size,
+                guide.rows.sumOf { it.blocks.size },
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+
+    Text(stringResource(R.string.epg_sources_title), style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.epg_source_name)) },
+            modifier = Modifier.width(220.dp),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text(stringResource(R.string.epg_source_url)) },
+            modifier = Modifier.width(420.dp),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = priority,
+            onValueChange = { priority = it.filter { c -> c.isDigit() || c == '-' } },
+            label = { Text(stringResource(R.string.epg_source_priority)) },
+            modifier = Modifier.width(120.dp),
+            singleLine = true,
+        )
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = assignToActive,
+            onClick = { assignToActive = !assignToActive },
+            label = { Text(stringResource(R.string.epg_assign_active)) },
+        )
+        TextButton(onClick = {
+            try {
+                phase3.epgSources.add(
+                    name,
+                    url,
+                    if (assignToActive) playlistId else null,
+                    priority.toIntOrNull() ?: 0,
+                )
+                name = ""
+                url = ""
+                priority = "0"
+                message = context.getString(R.string.epg_source_added)
+            } catch (error: IllegalArgumentException) {
+                message = context.getString(R.string.epg_source_error, error.message.orEmpty())
+            }
+        }) {
+            Text(stringResource(R.string.epg_source_add))
+        }
+    }
+    sources.forEach { source ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${source.name} · p${source.priority} · ${source.url}",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = {
+                phase3.epgSources.setEnabled(source.id, !source.enabled)
+            }) {
+                Text(
+                    stringResource(
+                        if (source.enabled) R.string.epg_source_disable else R.string.epg_source_enable,
+                    ),
+                )
+            }
+            TextButton(onClick = {
+                scope.launch {
+                    val result = phase3.epgImporter.import(source, guideSettings, playlistId)
+                    message = result.fold(
+                        onSuccess = { count -> context.getString(R.string.epg_import_success, count) },
+                        onFailure = { error ->
+                            val detail = error.message?.takeIf { it.isNotBlank() }
+                                ?: error::class.simpleName.orEmpty()
+                            context.getString(R.string.epg_import_failed, detail)
+                        },
+                    )
+                }
+            }) {
+                Text(stringResource(R.string.epg_import_now))
+            }
+            TextButton(onClick = { phase3.epgSources.remove(source.id) }) {
+                Text(stringResource(R.string.action_remove), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    Text(stringResource(R.string.epg_guide_settings), style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = interval,
+            onValueChange = { interval = it.filter { c -> c.isDigit() } },
+            label = { Text(stringResource(R.string.epg_update_interval)) },
+            modifier = Modifier.width(180.dp),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = offset,
+            onValueChange = { offset = it.filter { c -> c.isDigit() || c == '-' } },
+            label = { Text(stringResource(R.string.epg_offset)) },
+            modifier = Modifier.width(180.dp),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = pastDays,
+            onValueChange = { pastDays = it.filter { c -> c.isDigit() } },
+            label = { Text(stringResource(R.string.epg_past_days)) },
+            modifier = Modifier.width(180.dp),
+            singleLine = true,
+        )
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = guideSettings.partialScan,
+            onClick = {
+                phase3.guidePrefs.update(
+                    guideSettings.copy(partialScan = !guideSettings.partialScan),
+                )
+                com.greatest.player.core.refresh.PlaylistRefreshWorker.schedule(context)
+            },
+            label = { Text(stringResource(R.string.epg_partial_scan)) },
+        )
+        TextButton(onClick = {
+            phase3.guidePrefs.update(
+                guideSettings.copy(
+                    updateIntervalHours = interval.toIntOrNull() ?: 12,
+                    offsetMinutes = offset.toIntOrNull() ?: 0,
+                    pastDays = pastDays.toIntOrNull() ?: 7,
+                ),
+            )
+            com.greatest.player.core.refresh.PlaylistRefreshWorker.schedule(context)
+        }) {
+            Text(stringResource(R.string.epg_save_guide))
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            if (playlistId == null) {
+                message = context.getString(R.string.epg_no_active_playlist)
+            } else {
+                scope.launch {
+                    phase3.epgDao.deleteForPlaylist(playlistId)
+                    phase3.epgSources.clearForPlaylist(playlistId)
+                    message = context.getString(R.string.epg_cleared)
+                }
+            }
+        }) {
+            Text(stringResource(R.string.epg_clear))
+        }
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        if (Build.VERSION.SDK_INT >= 31 &&
+            alarmManager != null && !alarmManager.canScheduleExactAlarms()
+        ) {
+            TextButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+            }) {
+                Text(stringResource(R.string.epg_exact_alarms))
+            }
+        }
+    }
+    if (message.isNotBlank()) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    Text(stringResource(R.string.reminders_title), style = MaterialTheme.typography.titleSmall)
+    if (reminders.isEmpty()) {
+        Text(
+            text = stringResource(R.string.reminders_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    reminders.forEach { reminder ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.reminder_summary,
+                    reminder.title,
+                    reminder.channelName,
+                    reminder.minutesBefore,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                phase3.reminders.remove(reminder.id)
+                phase3.reminderScheduler.cancel(reminder.id)
+            }) {
+                Text(stringResource(R.string.action_remove), color = MaterialTheme.colorScheme.error)
+            }
+        }
     }
 }
 
@@ -1257,10 +1661,12 @@ private fun TvSyncSection(
 @Composable
 private fun TvParentalSection(
     viewModel: PlaylistViewModel,
-    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    parentalPrefs: ParentalPrefs,
+    guidePrefs: GuidePrefs,
 ) {
     val state by viewModel.uiState.collectAsState()
     val parental by parentalPrefs.state.collectAsState()
+    val guideSettings by guidePrefs.settings.collectAsState()
     var pinDialog by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -1317,6 +1723,29 @@ private fun TvParentalSection(
                     }
                 }
             }
+        }
+    }
+
+    Text(stringResource(R.string.parental_pin_scope), style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            PIN_CHANNELS to R.string.parental_pin_channels,
+            PIN_RECORDINGS to R.string.parental_pin_recordings,
+            PIN_SETTINGS to R.string.parental_pin_settings,
+        ).forEach { (action, label) ->
+            val selected = action in guideSettings.pinRequiredFor
+            FilterChip(
+                selected = selected,
+                onClick = {
+                    val next = if (selected) {
+                        guideSettings.pinRequiredFor - action
+                    } else {
+                        guideSettings.pinRequiredFor + action
+                    }
+                    guidePrefs.update(guideSettings.copy(pinRequiredFor = next))
+                },
+                label = { Text(stringResource(label)) },
+            )
         }
     }
 
@@ -1570,12 +1999,64 @@ private fun TvChannelGrid(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistViewModel) {
+private fun TvGuideScreen(
+    state: GuideViewModel.UiState,
+    viewModel: PlaylistViewModel,
+    phase3: Phase3Deps,
+    parentalPrefs: ParentalPrefs,
+) {
     val hScroll = androidx.compose.foundation.rememberScrollState()
     val context = LocalContext.current
     val playlistState by viewModel.uiState.collectAsState()
+    val sessionUnlocked by parentalPrefs.sessionUnlocked.collectAsState()
+    val parentalState by parentalPrefs.state.collectAsState()
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
     var category by remember { mutableStateOf<String?>(null) }
     var favoritesOnly by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Pair<GuideLayout.Row, GuideLayout.Block>?>(null) }
+    var minutesBefore by remember { mutableStateOf(10) }
+    var message by remember { mutableStateOf("") }
+    var pendingReminder by remember { mutableStateOf<Pair<GuideLayout.Row, GuideLayout.Block>?>(null) }
+    var showPin by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+
+    fun addReminder(selection: Pair<GuideLayout.Row, GuideLayout.Block>) {
+        val (row, block) = selection
+        val start = block.startMs
+        val playlistId = playlistState.activePlaylistId
+        val tvgId = playlistState.channels.firstOrNull { it.id == row.channelId }?.tvgId
+        if (start == null || playlistId == null || tvgId == null) {
+            message = context.getString(R.string.reminder_unavailable)
+            return
+        }
+        val reminder = Reminder(
+            id = UUID.randomUUID().toString(),
+            playlistId = playlistId,
+            tvgId = tvgId,
+            title = block.title,
+            startAt = start,
+            minutesBefore = minutesBefore,
+            channelName = row.channelName,
+        )
+        phase3.reminders.add(reminder)
+        phase3.reminderScheduler.schedule(reminder.id, reminder.fireAt)
+        message = context.getString(R.string.reminder_added)
+        if (Build.VERSION.SDK_INT >= 33) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun requestReminder(selection: Pair<GuideLayout.Row, GuideLayout.Block>) {
+        if (parentalState.hasPin && parentalPrefs.requiresPin(PIN_RECORDINGS) && !sessionUnlocked) {
+            pendingReminder = selection
+            showPin = true
+        } else {
+            addReminder(selection)
+        }
+    }
+
     val groups = state.rows.mapNotNull { it.groupName }.distinct().sorted()
     val rows = state.rows.filter { row ->
         when {
@@ -1648,22 +2129,35 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                 )
                 Row(modifier = Modifier.weight(1f).horizontalScroll(hScroll)) {
                     row.blocks.forEach { block ->
+                        val blockStart = block.startMs
+                        val blockStop = block.stopMs
+                        val isActive = blockStart != null && blockStop != null &&
+                            now in blockStart until blockStop
                         Box(
                             modifier = Modifier
                                 .width(block.widthDp.dp)
                                 .height(64.dp)
                                 .padding(horizontal = 1.dp)
                                 .background(
-                                    if (block.isNow) {
-                                        MaterialTheme.colorScheme.tertiaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
+                                    when {
+                                        isActive -> Color(GreatestPalette.PROGRAM_ACTIVE)
+                                        block.isNow -> MaterialTheme.colorScheme.tertiaryContainer
+                                        else -> MaterialTheme.colorScheme.secondaryContainer
                                     },
                                     MaterialTheme.shapes.small,
                                 )
+                                .border(
+                                    if (isActive) 2.dp else 0.dp,
+                                    Color(GreatestPalette.EPG_DATE_ACTIVE),
+                                    MaterialTheme.shapes.small,
+                                )
                                 .tvFocusable()
+                                .onFocusChanged { focus ->
+                                    if (focus.isFocused) selected = row to block
+                                }
                                 .combinedClickable(
                                     onClick = {
+                                        selected = row to block
                                         PlayerActivity.start(context, row.channelUrl, row.channelId, row.channelName)
                                     },
                                     onLongClick = {
@@ -1711,6 +2205,17 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                TextButton(
+                                    onClick = { requestReminder(row to block) },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                        horizontal = 2.dp, vertical = 0.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.reminder_add),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1718,6 +2223,101 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
             }
         }
         }
+        Column(
+            modifier = Modifier
+                .width(280.dp)
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.guide_preview_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            val selection = selected
+            if (selection == null) {
+                Text(
+                    text = stringResource(R.string.guide_preview_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                val (row, block) = selection
+                val selectionStart = block.startMs
+                val selectionStop = block.stopMs
+                Text(block.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = row.channelName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "${block.startLabel} – " +
+                        (selectionStop?.let {
+                            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))
+                        }.orEmpty()),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (selectionStart != null && selectionStop != null &&
+                    now in selectionStart until selectionStop
+                ) {
+                    Text(
+                        text = stringResource(R.string.guide_now),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(GreatestPalette.EPG_DATE_ACTIVE),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(5, 10, 15, 30).forEach { minutes ->
+                        TextButton(
+                            onClick = { minutesBefore = minutes },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 6.dp, vertical = 0.dp,
+                            ),
+                        ) {
+                            Text(
+                                text = "${minutes}m",
+                                color = if (minutesBefore == minutes) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+                TextButton(onClick = { requestReminder(selection) }) {
+                    Text(stringResource(R.string.reminder_add))
+                }
+            }
+            if (message.isNotBlank()) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    if (showPin) {
+        TvPinDialog(
+            title = stringResource(R.string.pin_enter_recordings),
+            parentalPrefs = parentalPrefs,
+            onDismiss = {
+                showPin = false
+                pendingReminder = null
+            },
+            onVerify = { pin ->
+                parentalPrefs.verify(pin).also { ok ->
+                    if (ok) {
+                        pendingReminder?.let { addReminder(it) }
+                        pendingReminder = null
+                    }
+                }
+            },
+        )
     }
 }
 

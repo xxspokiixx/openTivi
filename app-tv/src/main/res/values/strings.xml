@@ -17,4 +17,61 @@
     <string name="settings_nav_sync">Sync</string>
     <string name="settings_nav_about">About</string>
     <string name="press_back_again_to_exit">Press back again to exit</string>
+
+    <string name="action_remove">Remove</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_search">Search</string>
+    <string name="action_clear">Clear</string>
+
+    <string name="epg_no_guide">No guide data</string>
+    <string name="epg_guide_rows">%1$d guide rows loaded</string>
+    <string name="epg_guide_summary">Channels: %1$d · Programmes: %2$d</string>
+    <string name="epg_sources_title">EPG sources</string>
+    <string name="epg_source_name">Name</string>
+    <string name="epg_source_url">XMLTV URL</string>
+    <string name="epg_source_priority">Priority</string>
+    <string name="epg_assign_active">Assign to active playlist</string>
+    <string name="epg_source_add">Add source</string>
+    <string name="epg_source_added">Source added</string>
+    <string name="epg_source_error">Source not added: %1$s</string>
+    <string name="epg_source_enable">Enable</string>
+    <string name="epg_source_disable">Disable</string>
+    <string name="epg_import_now">Import now</string>
+    <string name="epg_import_success">Imported %1$d programmes</string>
+    <string name="epg_import_failed">Import failed: %1$s</string>
+    <string name="epg_guide_settings">Guide settings</string>
+    <string name="epg_update_interval">Update interval (h)</string>
+    <string name="epg_offset">Offset (min)</string>
+    <string name="epg_past_days">Past days</string>
+    <string name="epg_partial_scan">Partial scan</string>
+    <string name="epg_save_guide">Save guide settings</string>
+    <string name="epg_clear">Clear EPG</string>
+    <string name="epg_cleared">EPG cleared for the active playlist</string>
+    <string name="epg_no_active_playlist">Select an active playlist first</string>
+    <string name="epg_exact_alarms">Allow exact alarms</string>
+
+    <string name="tv_recent_searches">Recent searches</string>
+
+    <string name="guide_preview_title">Selected programme</string>
+    <string name="guide_preview_empty">Focus a programme to see its details</string>
+    <string name="guide_now">On air now</string>
+
+    <string name="reminder_add">Remind me</string>
+    <string name="reminder_added">Reminder saved</string>
+    <string name="reminder_unavailable">Focus a programme with a known start time first</string>
+    <string name="reminders_title">Reminders</string>
+    <string name="reminders_empty">No reminders yet</string>
+    <string name="reminder_summary">%1$s · %2$s · %3$d min before</string>
+
+    <string name="pin_enter">Enter parental PIN</string>
+    <string name="pin_enter_settings">Enter PIN to open settings</string>
+    <string name="pin_enter_recordings">Enter PIN to create a reminder</string>
+    <string name="pin_attempts_left">%1$d of 5 attempts remaining</string>
+    <string name="pin_locked">Too many attempts. Try again in %1$d s</string>
+    <string name="pin_wrong">Wrong PIN</string>
+    <string name="pin_unlock">Unlock</string>
+    <string name="parental_pin_scope">Require PIN for</string>
+    <string name="parental_pin_channels">Channels</string>
+    <string name="parental_pin_recordings">Recordings</string>
+    <string name="parental_pin_settings">Settings</string>
 </resources>
