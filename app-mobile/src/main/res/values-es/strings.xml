@@ -6,4 +6,10 @@
     <string name="settings_background">Fondo</string>
     <string name="settings_transparency">Transparencia de UI</string>
     <string name="settings_density">Densidad</string>
+    <string name="vod_tab">VOD</string>
+    <string name="vod_movies">Películas</string>
+    <string name="vod_shows">Series</string>
+    <string name="vod_empty">Sin catálogo</string>
+    <string name="vod_no_episodes">Sin episodios</string>
+    <string name="vod_back">Atrás</string>
 </resources>

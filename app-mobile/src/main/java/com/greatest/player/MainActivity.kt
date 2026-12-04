@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +85,8 @@ import com.greatest.player.guide.GuideScreenContent
 import com.greatest.player.playlists.PlaylistsActivity
 import com.greatest.player.recordings.RecordingsActivity
 import com.greatest.player.ui.GreatestTheme
+import com.greatest.player.vod.MobileVodScreen
+import com.greatest.player.vod.VodViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.DateFormat
 import java.util.Date
@@ -108,6 +111,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: StatsViewModel by viewModels()
+    private val vodViewModel: VodViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     viewModel,
                     guideViewModel,
                     statsViewModel,
+                    vodViewModel,
                     parentalPrefs,
                     onFavoritesChanged = { syncEngine.requestSync(appScope) },
                     initialTab = initialTab,
@@ -146,7 +151,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { LIVE_TV, GUIDE, STATS }
+private enum class Tab { LIVE_TV, GUIDE, STATS, VOD }
 
 const val EXTRA_TAB = "extra_tab"
 
@@ -156,6 +161,7 @@ private fun MainScreen(
     viewModel: PlaylistViewModel,
     guideViewModel: GuideViewModel,
     statsViewModel: StatsViewModel,
+    vodViewModel: VodViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     onFavoritesChanged: () -> Unit = {},
     initialTab: Tab = Tab.LIVE_TV,
@@ -192,6 +198,12 @@ private fun MainScreen(
                         icon = { Icon(Icons.Filled.Info, contentDescription = null) },
                         label = { Text("Stats") },
                     )
+                    NavigationBarItem(
+                        selected = tab == Tab.VOD,
+                        onClick = { tab = Tab.VOD },
+                        icon = { Icon(Icons.Filled.Star, contentDescription = null) },
+                        label = { Text(stringResource(R.string.vod_tab)) },
+                    )
                 }
             }
         },
@@ -212,6 +224,11 @@ private fun MainScreen(
             }
 
             tab == Tab.STATS -> StatsPane(statsState, Modifier.padding(padding))
+
+            tab == Tab.VOD -> MobileVodScreen(
+                viewModel = vodViewModel,
+                modifier = Modifier.padding(padding),
+            )
 
             else -> LiveTvPane(
                 state = state,
