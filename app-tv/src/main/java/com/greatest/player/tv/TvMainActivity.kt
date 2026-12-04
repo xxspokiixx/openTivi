@@ -1,7 +1,9 @@
 package com.greatest.player.tv
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -13,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,6 +80,8 @@ import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.tv.R
 import com.greatest.player.tv.ui.GreatestTvTheme
+import com.greatest.player.tv.ui.tvFocusGroup
+import com.greatest.player.tv.ui.tvFocusable
 import com.greatest.player.tv.vod.TvVodDetail
 import com.greatest.player.tv.vod.TvVodScreen
 import kotlin.math.roundToInt
@@ -129,6 +134,9 @@ class TvMainActivity : ComponentActivity() {
     /** Registered by TvHome so Android Back navigates inside the app before asking to exit. */
     private var backHandler: (() -> Boolean)? = null
 
+    /** First BACK arms the exit; a second one within 2 seconds finishes the activity. */
+    private var lastBackAt = 0L
+
     /** Section requested by the in-player TV guide/history buttons. */
     private var navTarget = androidx.compose.runtime.mutableStateOf(Section.LIVE_TV to false)
 
@@ -175,12 +183,13 @@ class TvMainActivity : ComponentActivity() {
     }
 
     private fun confirmExit() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Exit openTivi?")
-            .setMessage("Are you sure you want to close the app?")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Exit") { _, _ -> finish() }
-            .show()
+        val now = System.currentTimeMillis()
+        if (now - lastBackAt < 2_000L) {
+            finish()
+            return
+        }
+        lastBackAt = now
+        Toast.makeText(this, R.string.press_back_again_to_exit, Toast.LENGTH_SHORT).show()
     }
 
     /** `player://play` / `player://add` deep links (S4 v0.2). */
@@ -215,6 +224,7 @@ private fun SidebarRow(
                 if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                 MaterialTheme.shapes.small,
             )
+            .tvFocusable()
             .clickable(onClick = onClick)
             .padding(horizontal = if (expanded) 12.dp else 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -293,7 +303,8 @@ private fun TvHome(
                 .width(if (sidebarExpanded) 240.dp else 64.dp)
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(if (sidebarExpanded) 12.dp else 6.dp),
+                .padding(if (sidebarExpanded) 12.dp else 6.dp)
+                .tvFocusGroup(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -389,6 +400,8 @@ private fun TvHome(
                 Section.RECORDINGS -> TvRecordings(state, viewModel)
                 Section.STATS -> TvStats(statsState)
                 Section.SETTINGS -> TvSettings(
+                    state,
+                    guideState,
                     themePrefs,
                     viewModel,
                     parentalPrefs,
@@ -488,7 +501,8 @@ private fun TvLiveTv(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .verticalScroll(rememberScrollState())
-                    .padding(8.dp),
+                    .padding(8.dp)
+                    .tvFocusGroup(),
             ) {
                 TvGroupRow("All playlists", group == null && !favoritesOnly) {
                     group = null; favoritesOnly = false
@@ -599,6 +613,7 @@ private fun TvQuickCard(
         modifier = Modifier
             .width(160.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+            .tvFocusable()
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -619,6 +634,7 @@ private fun TvGroupRow(label: String, selected: Boolean, onClick: () -> Unit) {
                 if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                 MaterialTheme.shapes.small,
             )
+            .tvFocusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
@@ -654,6 +670,7 @@ private fun TvLiveChannelRow(
                 if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 MaterialTheme.shapes.small,
             )
+            .tvFocusable()
             .combinedClickable(
                 onClick = { onSelect(); onPlay() },
                 onLongClick = onLongClick,
@@ -841,8 +858,23 @@ private fun TvRecordDurationDialog(
     )
 }
 
+private enum class SettingsDestination(val labelRes: Int) {
+    GENERAL(R.string.settings_nav_general),
+    PLAYLISTS(R.string.settings_nav_playlists),
+    EPG(R.string.settings_nav_epg),
+    APPEARANCE(R.string.settings_nav_appearance),
+    PLAYBACK(R.string.settings_nav_playback),
+    REMOTE(R.string.settings_nav_remote),
+    PARENTAL(R.string.settings_nav_parental),
+    RECORDINGS(R.string.settings_nav_recordings),
+    SYNC(R.string.settings_nav_sync),
+    ABOUT(R.string.settings_nav_about),
+}
+
 @Composable
 private fun TvSettings(
+    state: PlaylistViewModel.UiState,
+    guide: GuideViewModel.UiState,
     themePrefs: com.greatest.player.core.theme.ThemePrefs,
     viewModel: PlaylistViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
@@ -854,126 +886,250 @@ private fun TvSettings(
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
 ) {
     val settings by themePrefs.settings.collectAsState()
+    var destination by remember { mutableStateOf(SettingsDestination.GENERAL) }
+    Row(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .width(220.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(end = 12.dp)
+                .tvFocusGroup(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            SettingsDestination.entries.forEach { item ->
+                TextButton(
+                    onClick = { destination = item },
+                    modifier = Modifier.fillMaxWidth().tvFocusable(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text(
+                        stringResource(item.labelRes),
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                        color = if (destination == item) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f).fillMaxSize().padding(start = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(destination.labelRes),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            when (destination) {
+                SettingsDestination.GENERAL -> TvSettingsPane {
+                    Text(
+                        stringResource(R.string.settings_theme_mode),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.greatest.player.core.theme.ThemeMode.entries.forEach { mode ->
+                            TextButton(onClick = { themePrefs.update(settings.copy(mode = mode)) }) {
+                                Text(
+                                    mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                                    color = if (settings.mode == mode) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.settings_density),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.greatest.player.core.theme.ThemeDensity.entries.forEach { density ->
+                            TextButton(onClick = { themePrefs.update(settings.copy(density = density)) }) {
+                                Text(
+                                    density.label,
+                                    color = if (settings.density == density) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    val vodKey by vodPrefs.omdbKey.collectAsState()
+                    var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
+                    Text("IMDb details (optional OMDb key)", style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = keyInput,
+                            onValueChange = { keyInput = it },
+                            label = { Text("OMDb API key") },
+                            singleLine = true,
+                            modifier = Modifier.width(420.dp),
+                        )
+                        TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
+                        Text(
+                            text = if (vodKey.isBlank()) {
+                                "IMDb posters and IDs work without a key"
+                            } else {
+                                "Key saved"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                SettingsDestination.PLAYLISTS -> TvSettingsPane {
+                    TvAddPlaylistForm(viewModel, state.busy)
+                }
+                SettingsDestination.EPG -> TvSettingsPane { TvSettingsEpgPanel(guide) }
+                SettingsDestination.APPEARANCE -> TvSettingsPane {
+                    Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        com.greatest.player.core.theme.AccentPalette.ALL.forEach { swatch ->
+                            TextButton(onClick = { themePrefs.update(settings.copy(accent = swatch.label)) }) {
+                                Text(
+                                    swatch.label,
+                                    color = if (settings.accent == swatch.label) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.settings_background),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        com.greatest.player.core.theme.BackgroundPalette.ALL.forEach { swatch ->
+                            TextButton(onClick = { themePrefs.update(settings.copy(background = swatch.label)) }) {
+                                Text(
+                                    swatch.label,
+                                    color = if (settings.background == swatch.label) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.settings_transparency),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Slider(
+                        value = settings.uiAlpha,
+                        valueRange = 0.4f..1f,
+                        onValueChange = { themePrefs.update(settings.copy(uiAlpha = it)) },
+                    )
+                    Text(
+                        text = "${(settings.uiAlpha * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                SettingsDestination.PLAYBACK -> TvSettingsPane {
+                    VideoFiltersSection(shaderPrefs, upscalerPrefs)
+                }
+                SettingsDestination.REMOTE -> TvSettingsPane { TvSettingsRemotePanel() }
+                SettingsDestination.PARENTAL -> TvSettingsPane {
+                    TvParentalSection(viewModel, parentalPrefs)
+                }
+                SettingsDestination.RECORDINGS -> TvRecordings(state, viewModel)
+                SettingsDestination.SYNC -> TvSettingsPane {
+                    TvSyncSection(syncPrefs, syncEngine, appScope)
+                }
+                SettingsDestination.ABOUT -> TvSettingsPane { TvSettingsAboutPanel() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSettingsPane(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            stringResource(R.string.settings_theme_mode),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.greatest.player.core.theme.ThemeMode.entries.forEach { mode ->
-                TextButton(onClick = { themePrefs.update(settings.copy(mode = mode)) }) {
-                    Text(
-                        mode.name.lowercase().replaceFirstChar { it.uppercase() },
-                        color = if (settings.mode == mode) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-        Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleSmall)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            com.greatest.player.core.theme.AccentPalette.ALL.forEach { swatch ->
-                TextButton(onClick = { themePrefs.update(settings.copy(accent = swatch.label)) }) {
-                    Text(
-                        swatch.label,
-                        color = if (settings.accent == swatch.label) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-        Text(
-            stringResource(R.string.settings_background),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            com.greatest.player.core.theme.BackgroundPalette.ALL.forEach { swatch ->
-                TextButton(onClick = { themePrefs.update(settings.copy(background = swatch.label)) }) {
-                    Text(
-                        swatch.label,
-                        color = if (settings.background == swatch.label) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-        Text(
-            stringResource(R.string.settings_transparency),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Slider(
-            value = settings.uiAlpha,
-            valueRange = 0.4f..1f,
-            onValueChange = { themePrefs.update(settings.copy(uiAlpha = it)) },
-        )
-        Text(
-            text = "${(settings.uiAlpha * 100).roundToInt()}%",
-            style = MaterialTheme.typography.labelSmall,
-        )
-        Text(stringResource(R.string.settings_density), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.greatest.player.core.theme.ThemeDensity.entries.forEach { density ->
-                TextButton(onClick = { themePrefs.update(settings.copy(density = density)) }) {
-                    Text(
-                        density.label,
-                        color = if (settings.density == density) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
+        content = content,
+    )
+}
 
-        TvParentalSection(viewModel, parentalPrefs)
-
-        TvSyncSection(syncPrefs, syncEngine, appScope)
-
-        val vodKey by vodPrefs.omdbKey.collectAsState()
-        var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
-        Text("IMDb details (optional OMDb key)", style = MaterialTheme.typography.titleSmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = keyInput,
-                onValueChange = { keyInput = it },
-                label = { Text("OMDb API key") },
-                singleLine = true,
-                modifier = Modifier.width(420.dp),
-            )
-            TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
-            Text(
-                text = if (vodKey.isBlank()) "IMDb posters and IDs work without a key" else "Key saved",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        VideoFiltersSection(shaderPrefs, upscalerPrefs)
+@Composable
+private fun TvSettingsEpgPanel(guide: GuideViewModel.UiState) {
+    val rows = guide.rows.size
+    Text(
+        text = if (rows == 0) "No guide data" else "$rows guide rows loaded",
+        style = MaterialTheme.typography.bodyLarge,
+    )
+    if (rows > 0) {
+        Text(
+            text = "Channels: ${guide.rows.distinctBy { it.channelId }.size} · " +
+                "Programmes: ${guide.rows.sumOf { it.blocks.size }}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
+}
+
+@Composable
+private fun TvSettingsRemotePanel() {
+    Text(
+        text = "Supported remote keys (fixed, not configurable):",
+        style = MaterialTheme.typography.bodyLarge,
+    )
+    listOf(
+        "DPAD up / down / left / right — move focus",
+        "DPAD center / OK — select the focused item",
+        "BACK — return to live TV, then exit with a second press",
+    ).forEach { action ->
+        Text(
+            text = action,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun TvSettingsAboutPanel() {
+    val context = LocalContext.current
+    val versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    Text("openTivi for Android TV", style = MaterialTheme.typography.bodyLarge)
+    Text("Version: $versionName", style = MaterialTheme.typography.bodySmall)
+    Text(
+        "Device: ${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        "Package: ${context.packageName}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** mpv GLSL filters and the Anime4K fallback toggle; all filters default off. */
@@ -1340,6 +1496,7 @@ private fun TvChannelGrid(
                         MaterialTheme.colorScheme.surface,
                         MaterialTheme.shapes.medium,
                     )
+                    .tvFocusable()
                     .clickable { onPlay(channel) }
                     .padding(12.dp),
             ) {
@@ -1435,7 +1592,8 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .verticalScroll(rememberScrollState())
-                .padding(8.dp),
+                .padding(8.dp)
+                .tvFocusGroup(),
         ) {
             TvGroupRow("All channels", category == null && !favoritesOnly) {
                 category = null; favoritesOnly = false
@@ -1503,6 +1661,7 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                                     },
                                     MaterialTheme.shapes.small,
                                 )
+                                .tvFocusable()
                                 .combinedClickable(
                                     onClick = {
                                         PlayerActivity.start(context, row.channelUrl, row.channelId, row.channelName)
@@ -1611,6 +1770,7 @@ private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistVie
                             },
                             MaterialTheme.shapes.medium,
                         )
+                        .tvFocusable()
                         .clickable {
                             viewModel.setActivePlaylist(playlist.id)
                         }

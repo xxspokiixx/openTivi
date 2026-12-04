@@ -6,4 +6,15 @@
     <string name="settings_background">Fondo</string>
     <string name="settings_transparency">Transparencia de UI</string>
     <string name="settings_density">Densidad</string>
+    <string name="settings_nav_general">General</string>
+    <string name="settings_nav_playlists">Listas</string>
+    <string name="settings_nav_epg">EPG</string>
+    <string name="settings_nav_appearance">Apariencia</string>
+    <string name="settings_nav_playback">Reproducción</string>
+    <string name="settings_nav_remote">Control remoto</string>
+    <string name="settings_nav_parental">Control parental</string>
+    <string name="settings_nav_recordings">Grabaciones</string>
+    <string name="settings_nav_sync">Sincronización</string>
+    <string name="settings_nav_about">Acerca de</string>
+    <string name="press_back_again_to_exit">Vuelve a pulsar para salir</string>
 </resources>

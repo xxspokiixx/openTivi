@@ -6,4 +6,15 @@
     <string name="settings_background">Background</string>
     <string name="settings_transparency">UI transparency</string>
     <string name="settings_density">Density</string>
+    <string name="settings_nav_general">General</string>
+    <string name="settings_nav_playlists">Playlists</string>
+    <string name="settings_nav_epg">EPG</string>
+    <string name="settings_nav_appearance">Appearance</string>
+    <string name="settings_nav_playback">Playback</string>
+    <string name="settings_nav_remote">Remote control</string>
+    <string name="settings_nav_parental">Parental controls</string>
+    <string name="settings_nav_recordings">Recordings</string>
+    <string name="settings_nav_sync">Sync</string>
+    <string name="settings_nav_about">About</string>
+    <string name="press_back_again_to_exit">Press back again to exit</string>
 </resources>
