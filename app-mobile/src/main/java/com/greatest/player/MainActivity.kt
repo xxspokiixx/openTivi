@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,8 +70,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,7 +106,13 @@ class MainActivity : ComponentActivity() {
     lateinit var parentalPrefs: com.greatest.player.core.parental.ParentalPrefs
 
     @Inject
+    lateinit var guidePrefs: com.greatest.player.core.guide.GuidePrefs
+
+    @Inject
     lateinit var syncEngine: com.greatest.player.core.sync.SyncEngine
+
+    @Inject
+    lateinit var searchHistoryPrefs: com.greatest.player.core.search.SearchHistoryPrefs
 
     @Inject
     lateinit var appScope: kotlinx.coroutines.CoroutineScope
@@ -124,6 +134,8 @@ class MainActivity : ComponentActivity() {
                     statsViewModel,
                     vodViewModel,
                     parentalPrefs,
+                    searchHistoryPrefs,
+                    guidePrefs,
                     onFavoritesChanged = { syncEngine.requestSync(appScope) },
                     initialTab = initialTab,
                 )
@@ -155,6 +167,8 @@ private enum class Tab { LIVE_TV, GUIDE, STATS, VOD }
 
 const val EXTRA_TAB = "extra_tab"
 
+private const val MAX_PIN_ATTEMPTS = 5
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainScreen(
@@ -163,6 +177,8 @@ private fun MainScreen(
     statsViewModel: StatsViewModel,
     vodViewModel: VodViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    searchHistoryPrefs: com.greatest.player.core.search.SearchHistoryPrefs,
+    guidePrefs: com.greatest.player.core.guide.GuidePrefs,
     onFavoritesChanged: () -> Unit = {},
     initialTab: Tab = Tab.LIVE_TV,
 ) {
@@ -172,6 +188,17 @@ private fun MainScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var tab by remember { mutableStateOf(initialTab) }
     var showAdd by remember { mutableStateOf(false) }
+    var pendingGate by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    val failedAttempts by parentalPrefs.failedAttempts.collectAsState()
+    val lockedUntil by parentalPrefs.lockedUntil.collectAsState()
+
+    fun requirePin(action: String, block: () -> Unit) {
+        if (!guidePrefs.requiresPin(action) || parentalPrefs.sessionUnlocked.value) {
+            block()
+        } else {
+            pendingGate = action to block
+        }
+    }
 
     val hasPlaylists = state.playlists.isNotEmpty()
 
@@ -200,7 +227,7 @@ private fun MainScreen(
                     )
                     NavigationBarItem(
                         selected = tab == Tab.VOD,
-                        onClick = { tab = Tab.VOD },
+                        onClick = { requirePin("vod") { tab = Tab.VOD } },
                         icon = { Icon(Icons.Filled.Star, contentDescription = null) },
                         label = { Text(stringResource(R.string.vod_tab)) },
                     )
@@ -218,9 +245,20 @@ private fun MainScreen(
             )
 
             tab == Tab.GUIDE -> Column(Modifier.padding(padding)) {
-                GuideScreenContent(guideState) { channelId, name, url, startAt, stopAt ->
-                    viewModel.recordProgramme(channelId, name, url, startAt, stopAt)
-                }
+                GuideScreenContent(
+                    state = guideState,
+                    onRecordProgramme = { channelId, name, url, startAt, stopAt ->
+                        requirePin("record") {
+                            viewModel.recordProgramme(channelId, name, url, startAt, stopAt)
+                        }
+                    },
+                    tvgIdByChannelId = state.channels.mapNotNull { channel ->
+                        channel.tvgId?.let { channel.id to it }
+                    }.toMap(),
+                    activePlaylistId = state.activePlaylistId ?: -1L,
+                    guidePrefs = guidePrefs,
+                    parentalPrefs = parentalPrefs,
+                )
             }
 
             tab == Tab.STATS -> StatsPane(statsState, Modifier.padding(padding))
@@ -234,12 +272,30 @@ private fun MainScreen(
                 state = state,
                 viewModel = viewModel,
                 parentalPrefs = parentalPrefs,
+                searchHistoryPrefs = searchHistoryPrefs,
                 onOpenPlaylists = { PlaylistsActivity.start(context) },
                 onShowAdd = { showAdd = true },
                 modifier = Modifier.padding(padding),
                 onFavoritesChanged = onFavoritesChanged,
             )
         }
+    }
+
+    pendingGate?.let { (action, block) ->
+        PinDialog(
+            title = "PIN required for $action",
+            failedAttempts = failedAttempts,
+            lockedUntil = lockedUntil,
+            onDismiss = { pendingGate = null },
+            onVerify = { pin ->
+                val ok = parentalPrefs.verify(pin)
+                if (ok) {
+                    block()
+                    pendingGate = null
+                }
+                ok
+            },
+        )
     }
 }
 
@@ -305,6 +361,7 @@ private fun LiveTvPane(
     state: PlaylistViewModel.UiState,
     viewModel: PlaylistViewModel,
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
+    searchHistoryPrefs: com.greatest.player.core.search.SearchHistoryPrefs,
     onOpenPlaylists: () -> Unit,
     onShowAdd: () -> Unit,
     modifier: Modifier = Modifier,
@@ -319,6 +376,10 @@ private fun LiveTvPane(
     val context = androidx.compose.ui.platform.LocalContext.current
     val parentalState by parentalPrefs.state.collectAsState()
     val sessionUnlocked by parentalPrefs.sessionUnlocked.collectAsState()
+    val failedAttempts by parentalPrefs.failedAttempts.collectAsState()
+    val lockedUntil by parentalPrefs.lockedUntil.collectAsState()
+    val recentQueries by searchHistoryPrefs.queries.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
     val activePlaylist = state.playlists.firstOrNull { it.id == state.activePlaylistId }
     val visibleChannels = ChannelFilter
         .apply(state.channels, state.epgNow, ChannelFilter.Criteria(query, group, quality))
@@ -425,7 +486,38 @@ private fun LiveTvPane(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                if (query.isNotBlank()) searchHistoryPrefs.add(query)
+                keyboardController?.hide()
+            }),
         )
+
+        if (recentQueries.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.search_recent),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                recentQueries.forEach { recent ->
+                    FilterChip(
+                        selected = query == recent,
+                        onClick = { query = recent },
+                        label = { Text(recent, maxLines = 1) },
+                    )
+                }
+                TextButton(onClick = { searchHistoryPrefs.clear() }) {
+                    Text(stringResource(R.string.search_clear))
+                }
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -482,21 +574,26 @@ private fun LiveTvPane(
     if (showPinDialog) {
         PinDialog(
             title = "Enter parental PIN",
+            failedAttempts = failedAttempts,
+            lockedUntil = lockedUntil,
             onDismiss = { showPinDialog = false },
             onVerify = { pin -> parentalPrefs.verify(pin) },
         )
     }
 }
 
-/** PIN entry dialog; stays open showing an error when onVerify returns false. */
+/** PIN entry dialog; verify() records failures and resets them on success. */
 @Composable
 private fun PinDialog(
     title: String,
+    failedAttempts: Int,
+    lockedUntil: Long,
     onDismiss: () -> Unit,
     onVerify: (pin: String) -> Boolean,
 ) {
     var pin by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
+    val lockedOut = lockedUntil > System.currentTimeMillis()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -508,9 +605,21 @@ private fun PinDialog(
                     label = { Text("PIN") },
                     singleLine = true,
                 )
-                if (failed) {
+                if (lockedOut) {
                     Text(
-                        text = "Wrong PIN",
+                        text = stringResource(
+                            R.string.pin_locked,
+                            ((lockedUntil - System.currentTimeMillis()) / 1000).coerceAtLeast(1),
+                        ),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (failed) {
+                    Text(
+                        text = stringResource(
+                            R.string.pin_wrong,
+                            (MAX_PIN_ATTEMPTS - failedAttempts).coerceAtLeast(0),
+                        ),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -519,6 +628,7 @@ private fun PinDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !lockedOut,
                 onClick = {
                     if (pin.isNotBlank() && onVerify(pin)) onDismiss() else failed = pin.isNotBlank()
                 },

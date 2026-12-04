@@ -1,7 +1,9 @@
 package com.greatest.player.settings
 
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,10 +47,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.greatest.player.R
+import com.greatest.player.core.data.db.GreatestDatabase
+import com.greatest.player.core.epg.EpgImporter
+import com.greatest.player.core.epg.EpgSourcePrefs
+import com.greatest.player.core.guide.GuidePrefs
 import com.greatest.player.core.parental.ParentalPrefs
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.reminders.ReminderScheduler
+import com.greatest.player.core.reminders.ReminderStore
 import com.greatest.player.core.theme.AccentPalette
 import com.greatest.player.core.theme.BackgroundPalette
 import com.greatest.player.core.theme.ThemeDensity
@@ -57,10 +67,14 @@ import com.greatest.player.core.theme.ThemeSettings
 import com.greatest.player.ui.GreatestTheme
 import androidx.activity.viewModels
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-/** Theme settings (S3 v0.3), parental control (S4 v0.3) and sync (S2 v0.4-sync). */
+private const val MAX_PIN_ATTEMPTS = 5
+
+/** Theme settings (S3 v0.3), parental control (S4 v0.3), sync and Fase 3 sources. */
 @AndroidEntryPoint
 class SettingsActivity : ComponentActivity() {
 
@@ -88,6 +102,24 @@ class SettingsActivity : ComponentActivity() {
     @Inject
     lateinit var upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs
 
+    @Inject
+    lateinit var epgSourcePrefs: EpgSourcePrefs
+
+    @Inject
+    lateinit var epgImporter: EpgImporter
+
+    @Inject
+    lateinit var guidePrefs: GuidePrefs
+
+    @Inject
+    lateinit var reminderStore: ReminderStore
+
+    @Inject
+    lateinit var reminderScheduler: ReminderScheduler
+
+    @Inject
+    lateinit var database: GreatestDatabase
+
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +136,12 @@ class SettingsActivity : ComponentActivity() {
                     vodPrefs,
                     shaderPrefs,
                     upscalerPrefs,
+                    epgSourcePrefs,
+                    epgImporter,
+                    guidePrefs,
+                    reminderStore,
+                    reminderScheduler,
+                    database,
                     onClose = { finish() },
                 )
             }
@@ -128,9 +166,16 @@ fun SettingsScreen(
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    epgSourcePrefs: EpgSourcePrefs,
+    epgImporter: EpgImporter,
+    guidePrefs: GuidePrefs,
+    reminderStore: ReminderStore,
+    reminderScheduler: ReminderScheduler,
+    database: GreatestDatabase,
     onClose: () -> Unit,
 ) {
     val settings by themePrefs.settings.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Column(
         modifier = Modifier
@@ -232,9 +277,13 @@ fun SettingsScreen(
             }
         }
 
-        ParentalSection(viewModel, parentalPrefs)
+        ParentalSection(viewModel, parentalPrefs, guidePrefs)
 
         SyncSection(syncPrefs, syncEngine, appScope)
+
+        EpgSection(epgSourcePrefs, epgImporter, guidePrefs, viewModel, database, appScope)
+
+        RemindersSection(reminderStore, reminderScheduler)
 
         val vodKey by vodPrefs.omdbKey.collectAsState()
         var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
@@ -395,15 +444,278 @@ private fun SyncSection(
     }
 }
 
+/** External XMLTV sources, guide controls and exact-alarm access (Fase 3). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: ParentalPrefs) {
+private fun EpgSection(
+    epgSourcePrefs: EpgSourcePrefs,
+    epgImporter: EpgImporter,
+    guidePrefs: GuidePrefs,
+    viewModel: PlaylistViewModel,
+    database: GreatestDatabase,
+    appScope: kotlinx.coroutines.CoroutineScope,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sources by epgSourcePrefs.sources.collectAsState()
+    val guide by guidePrefs.settings.collectAsState()
+    val playlistState by viewModel.uiState.collectAsState()
+    val activeId = playlistState.activePlaylistId
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("0") }
+    var assign by remember { mutableStateOf(true) }
+    var interval by remember(guide.updateIntervalHours) { mutableStateOf(guide.updateIntervalHours.toString()) }
+    var offset by remember(guide.offsetMinutes) { mutableStateOf(guide.offsetMinutes.toString()) }
+    var pastDays by remember(guide.pastDays) { mutableStateOf(guide.pastDays.toString()) }
+    var error by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    var importing by remember { mutableStateOf(false) }
+
+    Text(
+        text = stringResource(R.string.settings_epg_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    if (sources.isEmpty()) {
+        Text(
+            text = stringResource(R.string.settings_epg_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text(stringResource(R.string.settings_epg_name)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text(stringResource(R.string.settings_epg_url)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = priority,
+            onValueChange = { priority = it.filter { c -> c.isDigit() || c == '-' } },
+            label = { Text(stringResource(R.string.settings_epg_priority)) },
+            modifier = Modifier.width(120.dp),
+            singleLine = true,
+        )
+        FilterChip(
+            selected = assign,
+            onClick = { assign = !assign },
+            label = { Text(stringResource(R.string.settings_epg_assign)) },
+        )
+    }
+    TextButton(
+        enabled = name.isNotBlank() && url.isNotBlank() && !importing,
+        onClick = {
+            if (assign && activeId == null) {
+                error = context.getString(R.string.settings_epg_no_playlist)
+            } else {
+                try {
+                    epgSourcePrefs.add(
+                        name = name,
+                        url = url,
+                        playlistId = if (assign) activeId else null,
+                        priority = priority.toIntOrNull() ?: 0,
+                    )
+                    name = ""
+                    url = ""
+                    priority = "0"
+                    error = ""
+                } catch (e: IllegalArgumentException) {
+                    error = e.message ?: context.getString(R.string.settings_epg_error, "")
+                }
+            }
+        },
+    ) { Text(stringResource(R.string.settings_epg_add)) }
+
+    sources.forEach { source ->
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(
+                text = "${source.name} — ${source.url}",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "P${source.priority} · ${source.assignedPlaylistId ?: "-"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = source.enabled,
+                    onClick = { epgSourcePrefs.setEnabled(source.id, !source.enabled) },
+                    label = { Text(stringResource(R.string.settings_epg_enabled)) },
+                )
+                TextButton(
+                    enabled = !importing,
+                    onClick = {
+                        appScope.launch {
+                            importing = true
+                            val result = withContext(Dispatchers.IO) {
+                                epgImporter.import(source, guide, activeId)
+                            }
+                            withContext(Dispatchers.Main.immediate) {
+                                importing = false
+                                result.onSuccess {
+                                    status = context.getString(R.string.settings_epg_imported, it)
+                                }.onFailure { failure ->
+                                    error = context.getString(
+                                        R.string.settings_epg_error,
+                                        failure.message ?: failure::class.simpleName.orEmpty(),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.settings_epg_import)) }
+                TextButton(onClick = { epgSourcePrefs.remove(source.id) }) {
+                    Text(stringResource(R.string.settings_epg_remove))
+                }
+            }
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = interval,
+            onValueChange = { interval = it.filter { c -> c.isDigit() } },
+            label = { Text(stringResource(R.string.settings_epg_interval)) },
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = offset,
+            onValueChange = { offset = it.filter { c -> c.isDigit() || c == '-' } },
+            label = { Text(stringResource(R.string.settings_epg_offset)) },
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = pastDays,
+            onValueChange = { pastDays = it.filter { c -> c.isDigit() } },
+            label = { Text(stringResource(R.string.settings_epg_past_days)) },
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = guide.partialScan,
+            onClick = {
+                guidePrefs.update(guide.copy(partialScan = !guide.partialScan))
+                com.greatest.player.core.refresh.PlaylistRefreshWorker.schedule(context)
+            },
+            label = { Text(stringResource(R.string.settings_epg_partial_scan)) },
+        )
+        TextButton(onClick = {
+            guidePrefs.update(
+                guide.copy(
+                    updateIntervalHours = interval.toIntOrNull() ?: guide.updateIntervalHours,
+                    offsetMinutes = offset.toIntOrNull() ?: guide.offsetMinutes,
+                    pastDays = pastDays.toIntOrNull() ?: guide.pastDays,
+                ),
+            )
+            com.greatest.player.core.refresh.PlaylistRefreshWorker.schedule(context)
+        }) { Text(stringResource(R.string.settings_epg_save_guide)) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            if (activeId == null) {
+                error = context.getString(R.string.settings_epg_no_playlist)
+                return@TextButton
+            }
+            epgSourcePrefs.clearForPlaylist(activeId)
+            appScope.launch { withContext(Dispatchers.IO) { database.epgDao().deleteForPlaylist(activeId) } }
+            status = ""
+        }) { Text(stringResource(R.string.settings_epg_clear)) }
+        if (Build.VERSION.SDK_INT >= 31) {
+            val alarmManager = context.getSystemService(AlarmManager::class.java)
+            if (alarmManager != null && !alarmManager.canScheduleExactAlarms()) {
+                TextButton(onClick = {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                            .setData(android.net.Uri.parse("package:${context.packageName}")),
+                    )
+                }) { Text(stringResource(R.string.settings_epg_exact_alarm)) }
+            }
+        }
+    }
+    if (error.isNotBlank()) {
+        Text(text = error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+    if (status.isNotBlank()) {
+        Text(text = status, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Scheduled reminders, newest alarm first; removal also cancels the pending alarm. */
+@Composable
+private fun RemindersSection(
+    store: ReminderStore,
+    scheduler: ReminderScheduler,
+) {
+    val reminders by store.reminders.collectAsState()
+    Text(
+        text = stringResource(R.string.settings_reminders_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    if (reminders.isEmpty()) {
+        Text(
+            text = stringResource(R.string.settings_reminders_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    reminders.forEach { reminder ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(reminder.title, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(
+                    text = "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(reminder.fireAt))} · ${reminder.minutesBefore}m",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = {
+                scheduler.cancel(reminder.id)
+                store.remove(reminder.id)
+            }) { Text(stringResource(R.string.settings_reminders_remove)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ParentalSection(
+    viewModel: PlaylistViewModel,
+    parentalPrefs: ParentalPrefs,
+    guidePrefs: GuidePrefs,
+) {
     val state by viewModel.uiState.collectAsState()
     val parental by parentalPrefs.state.collectAsState()
+    val guide by guidePrefs.settings.collectAsState()
+    val failedAttempts by parentalPrefs.failedAttempts.collectAsState()
+    val lockedUntil by parentalPrefs.lockedUntil.collectAsState()
+    val lockedOut = lockedUntil > System.currentTimeMillis()
     var pinDialog by remember { mutableStateOf<String?>(null) } // "set" | "confirm"
     var firstPin by remember { mutableStateOf("") }
+    var currentPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
     var removeDialog by remember { mutableStateOf(false) }
+    var removeError by remember { mutableStateOf(false) }
 
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
 
@@ -414,14 +726,18 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!parental.hasPin) {
-            TextButton(onClick = { pinDialog = "set"; firstPin = ""; pinError = false }) {
+            TextButton(onClick = {
+                pinDialog = "set"; firstPin = ""; currentPin = ""; pinError = false
+            }) {
                 Text("Set PIN")
             }
         } else {
-            TextButton(onClick = { pinDialog = "confirm"; firstPin = ""; pinError = false }) {
+            TextButton(onClick = {
+                pinDialog = "confirm"; firstPin = ""; currentPin = ""; pinError = false
+            }) {
                 Text("Change PIN")
             }
-            TextButton(onClick = { removeDialog = true }) {
+            TextButton(onClick = { currentPin = ""; removeError = false; removeDialog = true }) {
                 Text("Remove PIN", color = MaterialTheme.colorScheme.error)
             }
         }
@@ -452,6 +768,34 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
         }
     }
 
+    if (parental.hasPin) {
+        Text(
+            text = "Require PIN for",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "record" to R.string.pin_action_record,
+                "remind" to R.string.pin_action_remind,
+                "vod" to R.string.pin_action_vod,
+            ).forEach { (action, labelRes) ->
+                FilterChip(
+                    selected = guidePrefs.requiresPin(action),
+                    onClick = {
+                        val next = if (guidePrefs.requiresPin(action)) {
+                            guide.pinRequiredFor - action
+                        } else {
+                            guide.pinRequiredFor + action
+                        }
+                        guidePrefs.update(guide.copy(pinRequiredFor = next))
+                    },
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
+        }
+    }
+
     if (pinDialog != null) {
         var pin by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf("") }
@@ -460,6 +804,14 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
             title = { Text("Set parental PIN") },
             text = {
                 Column {
+                    if (parental.hasPin) {
+                        OutlinedTextField(
+                            value = currentPin,
+                            onValueChange = { currentPin = it.filter { c -> c.isDigit() }.take(8) },
+                            label = { Text(stringResource(R.string.settings_pin_current)) },
+                            singleLine = true,
+                        )
+                    }
                     OutlinedTextField(
                         value = pin,
                         onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
@@ -472,9 +824,25 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
                         label = { Text("Confirm PIN") },
                         singleLine = true,
                     )
-                    if (pinError) {
+                    if (lockedOut) {
                         Text(
-                            text = "PINs must match and have 4+ digits",
+                            text = stringResource(
+                                R.string.pin_locked,
+                                ((lockedUntil - System.currentTimeMillis()) / 1000).coerceAtLeast(1),
+                            ),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else if (pinError) {
+                        Text(
+                            text = if (failedAttempts > 0) {
+                                stringResource(
+                                    R.string.pin_wrong,
+                                    (MAX_PIN_ATTEMPTS - failedAttempts).coerceAtLeast(0),
+                                )
+                            } else {
+                                "PINs must match and have 4+ digits"
+                            },
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -482,14 +850,22 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (pin.length >= 4 && pin == confirm) {
-                        parentalPrefs.setPin(pin)
-                        pinDialog = null
-                    } else {
-                        pinError = true
-                    }
-                }) { Text("Save") }
+                TextButton(
+                    enabled = !lockedOut,
+                    onClick = {
+                        if (parental.hasPin && !parentalPrefs.verify(currentPin)) {
+                            pinError = true
+                            return@TextButton
+                        }
+                        if (pin.length >= 4 && pin == confirm) {
+                            parentalPrefs.setPin(pin)
+                            parentalPrefs.resetFailures()
+                            pinDialog = null
+                        } else {
+                            pinError = true
+                        }
+                    },
+                ) { Text("Save") }
             },
             dismissButton = {
                 TextButton(onClick = { pinDialog = null }) { Text("Cancel") }
@@ -501,12 +877,49 @@ private fun ParentalSection(viewModel: PlaylistViewModel, parentalPrefs: Parenta
         AlertDialog(
             onDismissRequest = { removeDialog = false },
             title = { Text("Remove parental PIN?") },
-            text = { Text("All groups unlock and the PIN is deleted.") },
+            text = {
+                Column {
+                    Text("All groups unlock and the PIN is deleted.")
+                    OutlinedTextField(
+                        value = currentPin,
+                        onValueChange = { currentPin = it.filter { c -> c.isDigit() }.take(8) },
+                        label = { Text(stringResource(R.string.settings_pin_current)) },
+                        singleLine = true,
+                    )
+                    if (lockedOut) {
+                        Text(
+                            text = stringResource(
+                                R.string.pin_locked,
+                                ((lockedUntil - System.currentTimeMillis()) / 1000).coerceAtLeast(1),
+                            ),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else if (removeError) {
+                        Text(
+                            text = stringResource(
+                                R.string.pin_wrong,
+                                (MAX_PIN_ATTEMPTS - failedAttempts).coerceAtLeast(0),
+                            ),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    parentalPrefs.setPin(null)
-                    removeDialog = false
-                }) { Text("Remove") }
+                TextButton(
+                    enabled = !lockedOut,
+                    onClick = {
+                        if (!parentalPrefs.verify(currentPin)) {
+                            removeError = true
+                            return@TextButton
+                        }
+                        parentalPrefs.setPin(null)
+                        parentalPrefs.resetFailures()
+                        removeDialog = false
+                    },
+                ) { Text("Remove") }
             },
             dismissButton = {
                 TextButton(onClick = { removeDialog = false }) { Text("Cancel") }

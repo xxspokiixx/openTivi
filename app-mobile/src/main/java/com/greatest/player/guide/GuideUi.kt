@@ -1,10 +1,17 @@
 package com.greatest.player.guide
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,26 +21,52 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.ScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.greatest.player.R
 import com.greatest.player.core.domain.CatchupUrl
 import com.greatest.player.core.guide.GuideLayout
 import com.greatest.player.core.player.PlayerActivity
+import com.greatest.player.core.reminders.Reminder
+import com.greatest.player.core.reminders.ReminderScheduler
+import com.greatest.player.core.reminders.ReminderStore
+import java.util.UUID
 
 /** Guide grid body shared by the Guide tab and the standalone activity (S14). */
 @Composable
 fun GuideScreenContent(
     state: com.greatest.player.core.guide.GuideViewModel.UiState,
     onRecordProgramme: ((channelId: Long, name: String, url: String, startAt: Long, stopAt: Long) -> Unit)? = null,
+    tvgIdByChannelId: Map<Long, String> = emptyMap(),
+    activePlaylistId: Long = -1L,
+    guidePrefs: com.greatest.player.core.guide.GuidePrefs? = null,
+    parentalPrefs: com.greatest.player.core.parental.ParentalPrefs? = null,
 ) {
+    val context = LocalContext.current
+    val effectiveGuide = remember(guidePrefs) {
+        guidePrefs ?: com.greatest.player.core.guide.GuidePrefs(context)
+    }
+    val effectiveParental = remember(parentalPrefs, effectiveGuide) {
+        parentalPrefs ?: com.greatest.player.core.parental.ParentalPrefs(context, effectiveGuide)
+    }
     val hScroll = rememberScrollState()
+    var remindTarget by remember { mutableStateOf<ReminderDraft?>(null) }
 
     Column {
         // Tick header over the blocks area: each label sits at its timeline offset,
@@ -53,12 +86,116 @@ fun GuideScreenContent(
         }
 
         state.rows.forEach { row ->
-            GuideRowView(row, hScroll, onRecordProgramme)
+            GuideRowView(
+                row = row,
+                hScroll = hScroll,
+                onRecordProgramme = onRecordProgramme,
+                tvgId = tvgIdByChannelId[row.channelId] ?: row.channelName,
+                onRemind = { remindTarget = it },
+            )
         }
+    }
+
+    remindTarget?.let { draft ->
+        ReminderDialog(
+            draft = draft,
+            playlistId = activePlaylistId,
+            requirePin = effectiveGuide.requiresPin("remind") &&
+                !effectiveParental.sessionUnlocked.value,
+            parental = effectiveParental,
+            onDismiss = { remindTarget = null },
+        )
     }
 }
 
 const val CHANNEL_LABEL_DP = 96
+
+private data class ReminderDraft(
+    val tvgId: String,
+    val title: String,
+    val startAt: Long,
+    val channelName: String,
+)
+
+/** Minutes-before chooser; writes through ReminderStore and arms the exact alarm. */
+@Composable
+private fun ReminderDialog(
+    draft: ReminderDraft,
+    playlistId: Long,
+    requirePin: Boolean = false,
+    parental: com.greatest.player.core.parental.ParentalPrefs? = null,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var minutes by remember { mutableStateOf(10) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.guide_remind_title, draft.title)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.guide_remind_minutes),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15, 30).forEach { value ->
+                        FilterChip(
+                            selected = minutes == value,
+                            onClick = { minutes = value },
+                            label = { Text("$value") },
+                        )
+                    }
+                }
+                if (requirePin) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(8) },
+                        label = { Text("PIN") },
+                        singleLine = true,
+                    )
+                    if (pinError) {
+                        Text("Wrong PIN", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (requirePin && parental != null && !parental.verify(pinInput)) {
+                    pinError = true
+                    return@TextButton
+                }
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                val reminder = Reminder(
+                    id = "rem-${UUID.randomUUID().toString().take(8)}",
+                    playlistId = playlistId,
+                    tvgId = draft.tvgId,
+                    title = draft.title,
+                    startAt = draft.startAt,
+                    minutesBefore = minutes,
+                    channelName = draft.channelName,
+                )
+                ReminderStore(context).add(reminder)
+                ReminderScheduler(context).schedule(reminder.id, reminder.fireAt)
+                onDismiss()
+            }) { Text(stringResource(R.string.guide_remind_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.guide_remind_cancel)) }
+        },
+    )
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -66,8 +203,11 @@ private fun GuideRowView(
     row: GuideLayout.Row,
     hScroll: ScrollState,
     onRecordProgramme: ((channelId: Long, name: String, url: String, startAt: Long, stopAt: Long) -> Unit)?,
+    tvgId: String,
+    onRemind: (ReminderDraft) -> Unit,
 ) {
     val context = LocalContext.current
+    val now = System.currentTimeMillis()
 
     Row(
         modifier = Modifier
@@ -107,7 +247,6 @@ private fun GuideRowView(
                                 val start = block.startMs
                                 val stop = block.stopMs
                                 if (start != null && stop != null) {
-                                    val now = System.currentTimeMillis()
                                     if (stop < now) {
                                         // Catch-up (S2 v0.4): replay a past programme from
                                         // its start when the provider offers it.
@@ -147,6 +286,24 @@ private fun GuideRowView(
                                 text = block.startLabel,
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        val start = block.startMs
+                        if (start != null && start > now) {
+                            Text(
+                                text = stringResource(R.string.guide_remind),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    onRemind(
+                                        ReminderDraft(
+                                            tvgId = tvgId,
+                                            title = block.title,
+                                            startAt = start,
+                                            channelName = row.channelName,
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }

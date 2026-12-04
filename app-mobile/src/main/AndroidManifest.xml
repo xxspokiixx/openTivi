@@ -74,6 +74,9 @@
         <receiver
             android:name="com.greatest.player.core.recording.RecordingReceiver"
             android:exported="false" />
+        <receiver
+            android:name="com.greatest.player.core.reminders.ReminderReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>
