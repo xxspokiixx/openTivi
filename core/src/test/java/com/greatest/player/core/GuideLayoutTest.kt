@@ -23,6 +23,20 @@ class GuideLayoutTest {
     )
 
     @Test
+    fun `rows carry the channel group for guide categories`() {
+        val grouped = channel.copy(groupName = "Sports")
+        val rows = GuideLayout.buildRows(
+            channels = listOf(grouped),
+            programmesByTvgId = emptyMap(),
+            windowStart = windowStart,
+            windowEnd = windowEnd,
+            now = now,
+            zone = utc,
+        )
+        assertEquals("Sports", rows[0].groupName)
+    }
+
+    @Test
     fun `clamps programmes to window and marks the current one`() {
         val programmes = listOf(
             // Starts 30 min before the window: clamped to the window edge -> 30 min wide.

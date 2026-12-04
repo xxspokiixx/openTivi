@@ -1372,8 +1372,47 @@ private fun TvChannelGrid(
 private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistViewModel) {
     val hScroll = androidx.compose.foundation.rememberScrollState()
     val context = LocalContext.current
+    val playlistState by viewModel.uiState.collectAsState()
+    var category by remember { mutableStateOf<String?>(null) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    val groups = state.rows.mapNotNull { it.groupName }.distinct().sorted()
+    val rows = state.rows.filter { row ->
+        when {
+            favoritesOnly -> playlistState.channels.firstOrNull { it.id == row.channelId }?.isFavorite == true
+            category != null -> row.groupName == category
+            else -> true
+        }
+    }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    Row(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .width(210.dp)
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .verticalScroll(rememberScrollState())
+                .padding(8.dp),
+        ) {
+            TvGroupRow("All channels", category == null && !favoritesOnly) {
+                category = null; favoritesOnly = false
+            }
+            TvGroupRow("Favorites", favoritesOnly) {
+                favoritesOnly = true; category = null
+            }
+            Text(
+                text = "GROUPS",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 4.dp),
+            )
+            groups.forEach { group ->
+                TvGroupRow(group, category == group && !favoritesOnly) {
+                    category = group; favoritesOnly = false
+                }
+            }
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxSize()) {
         item {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
                 val ticks = state.ticks
@@ -1390,7 +1429,7 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
             }
         }
 
-        items(state.rows, key = { it.channelId }) { row ->
+        items(rows, key = { it.channelId }) { row ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1474,6 +1513,7 @@ private fun TvGuideScreen(state: GuideViewModel.UiState, viewModel: PlaylistView
                     }
                 }
             }
+        }
         }
     }
 }

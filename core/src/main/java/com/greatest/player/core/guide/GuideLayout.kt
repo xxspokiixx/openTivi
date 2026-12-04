@@ -30,6 +30,8 @@ object GuideLayout {
         val channelId: Long,
         val channelName: String,
         val channelUrl: String,
+        /** Playlist group, used by the TV guide's category sidebar. */
+        val groupName: String? = null,
         val blocks: List<Block>,
         /** Catch-up capability of the channel (S2 v0.4); null when unsupported. */
         val catchupSource: String? = null,
@@ -51,6 +53,7 @@ object GuideLayout {
             channelId = channel.id,
             channelName = channel.name,
             channelUrl = channel.url,
+            groupName = channel.groupName,
             catchupSource = channel.catchupSource,
             catchupDays = channel.catchupDays,
             blocks = if (programmes.isEmpty()) {

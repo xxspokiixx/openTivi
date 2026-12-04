@@ -101,3 +101,7 @@ lo de UI considera las imagenes".
   plus draggable seek bars that call EnginePlayer.seekTo (EnginePlayer.setPlaying added,
   implemented by Exo and VLC). Device-verified: logos on all recent-channel cards, hide/show
   with controls, pause/resume, seek to ~75%, NEXT switches to A&E with its EPG.
+- L9 (2026-12-03): TV Guide now mirrors Live TV's category column: GuideLayout.Row carries
+  channel.groupName (JVM test RED->GREEN), and TvGuideScreen shows All channels, Favorites and
+  the sorted group list with the same TvGroupRow styling; selecting a group/favorites filters
+  the guide rows. Device-verified: ARGENTINA shows only AR | AMERICA channels with EPG blocks.
