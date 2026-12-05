@@ -81,6 +81,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private var overlayChannels: List<com.greatest.player.core.data.db.ChannelEntity> = emptyList()
     private var fxBadge: TextView? = null
     private var upscalerButton: Button? = null
+    private var fourKButton: Button? = null
+    private var overlayNameText: TextView? = null
+    private var overlayEpgTitle: TextView? = null
     private var sleepText: TextView? = null
     private val sleepHandler = Handler(Looper.getMainLooper())
     private var sleepRunnable: Runnable? = null
@@ -109,6 +112,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private var currentEngineId: PlaybackEngineId? = null
     private var url: String? = null
     private var originalUrl: String? = null
+    private var originalChannelName: String = ""
     private var channelId: Long = -1L
     private var channelName: String = ""
     private var isVod = false
@@ -135,6 +139,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             ?: ""
         isVod = intent.getBooleanExtra(EXTRA_IS_VOD, false)
         originalUrl = url
+        originalChannelName = channelName
         if (url.isNullOrEmpty()) {
             finish()
             return
@@ -244,7 +249,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         }
         lifecycleScope.launch {
             upscalerPrefs.enabled.collect { enabled ->
-                upscalerButton?.text = if (enabled) "4K ON" else "4K OFF"
+                val label = if (enabled) "4K ON" else "4K OFF"
+                upscalerButton?.text = label
+                fourKButton?.text = label
                 engine?.setUpscalerEnabled(enabled)
                 engine?.refreshFilters()
                 updateFxBadge()
@@ -339,39 +346,55 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     private var secondUrl: String? = null
+    private var secondChannelName: String? = null
     private var usingSecondSource = false
 
-    /** S7 assumption: alternate between the current source and a configured second URL. */
+    /** Pick a channel from the existing guide, grouped by category, as the second source. */
     private fun showMultiViewDialog() {
-        val input = android.widget.EditText(this).apply {
-            hint = "Second stream URL"
-            setText(secondUrl.orEmpty())
+        if (overlayChannels.isEmpty()) {
+            Toast.makeText(this, "No channels available", Toast.LENGTH_SHORT).show()
+            return
         }
-        android.app.AlertDialog.Builder(this)
+        val groups = overlayChannels
+            .map { it.groupName?.takeIf { name -> name.isNotBlank() } ?: "Other" }
+            .distinct()
+            .sorted()
+        val builder = android.app.AlertDialog.Builder(this)
             .setTitle("Multi-view")
-            .setView(input)
-            .setPositiveButton(if (secondUrl == null) "Set" else "Switch") { _, _ ->
-                val value = input.text.toString().trim()
-                if (value.isBlank()) return@setPositiveButton
-                if (secondUrl != value) {
-                    secondUrl = value
-                    usingSecondSource = true
-                } else {
-                    usingSecondSource = !usingSecondSource
+            .setItems(groups.toTypedArray()) { _, which ->
+                val category = groups[which]
+                val members = overlayChannels.filter {
+                    (it.groupName?.takeIf { name -> name.isNotBlank() } ?: "Other") == category
                 }
-                val target = if (usingSecondSource) secondUrl else originalUrl
-                if (!target.isNullOrBlank()) {
-                    url = target
-                    engine?.start(target)
-                    Toast.makeText(this@PlayerActivity, "Source switched", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNeutralButton("Clear") { _, _ ->
-                secondUrl = null
-                usingSecondSource = false
+                android.app.AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle(category)
+                    .setItems(members.map { it.name }.toTypedArray()) { _, index ->
+                        val channel = members[index]
+                        secondUrl = channel.url
+                        secondChannelName = channel.name
+                        usingSecondSource = true
+                        switchSource(channel.url, channel.name)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+        if (secondUrl != null) {
+            builder.setNeutralButton("Back to original") { _, _ ->
+                usingSecondSource = false
+                originalUrl?.let { switchSource(it, originalChannelName) }
+            }
+        }
+        builder.show()
+    }
+
+    private fun switchSource(target: String, name: String) {
+        url = target
+        channelName = name
+        overlayNameText?.text = name
+        overlayEpgTitle?.text = name
+        engine?.start(target)
+        Toast.makeText(this, "Playing $name", Toast.LENGTH_SHORT).show()
     }
 
     /** Main-thread sleep timer: ticks once a second, then pauses and hides the overlay. */
@@ -712,6 +735,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         updateFxBadge()
         updateSleepText()
         val name = TextView(this).apply {
+            overlayNameText = this
             text = channelName
             textSize = 30f
             setTextColor(Color.WHITE)
@@ -754,6 +778,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             background = rounded("#4A4A4A", 6)
         }, LinearLayout.LayoutParams(dp(52), dp(52)))
         val epgTitle = TextView(this).apply {
+            overlayEpgTitle = this
             text = channelName
             textSize = 20f
             setTextColor(Color.WHITE)
@@ -863,6 +888,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         tools.addView(textButton("Multi-view") { showMultiViewDialog() },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        fourKButton = textButton(if (upscalerPrefs.enabled.value) "4K ON" else "4K OFF") {
+            upscalerPrefs.setEnabled(!upscalerPrefs.enabled.value)
+        }
+        tools.addView(fourKButton, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         bottom.addView(tools, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(6)
         })

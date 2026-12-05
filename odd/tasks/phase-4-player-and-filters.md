@@ -16,7 +16,7 @@ S5. Requisito de filtros: una selección de filtros debe surtir efecto en **live
 
 S6. Decisión (evita migración): grabaciones programadas, márgenes antes/después y mapeo de botones se guardan en `SharedPreferences("greatest")` con Gson, patrón ya usado en Fases 3 y 4. `RecordingEntity`/`GreatestDatabase` no se tocan.
 
-S7. Supuesto: "multi-vista" se implementa como acceso a dos fuentes en el mismo reproductor mediante un botón que alterna entre la fuente actual y una segunda URL configurada en ajustes, no como compositor simultáneo de vídeo (limitación de hardware/GUI). Se documenta como supuesto.
+S7. Usuario (corrección posterior): "cambia de canal hasta que encuentre unos que carguem en el historial alf 24/7 carga. el multiview que cargue los mismos canales existentes de la guia por categorias para seleccionar en vez de url directo". Multi-vista DEBE seleccionar canales existentes de la guía agrupados por categoría (`ChannelEntity.groupName`), nunca pedir una URL directa. El canal `24 HORAS | ALF` del historial es la referencia de verificación en dispositivo; se debe navegar canales hasta encontrar streams que carguen.
 
 ## Tasks
 
@@ -59,3 +59,7 @@ L9: Verificación en SM-P610: ajustes de Playback mostraron `MPV: FX: 1` / `EXO:
 L10: Deuda/pendiente: el sleep timer es estado en memoria (no sobrevive al proceso); los deep links `player://play` no marcan `isVod`, igual que en baseline; la reproducción live real con un stream vigente no se pudo confirmar en este dispositivo. Sin `review assess` (CLI `gentle-ai` ausente).
 
 L11: Work units: `58ffa15` (T1 core), `6d436fe` (T2 TV), `d0df952` (T3 mobile), documento y cierre en este commit. Recheck final del verificador: B1 y B2 PASS, sin bloqueadores; único advisory no bloqueante: `goto_section` no se consume en `MainActivity` de mobile (sí en TV, que es el objetivo DPad). Fase 4 cerrada con verificación en dispositivo.
+
+L12: Corrección del usuario (verbatim en S7). Se reabre T1 para el multi-view: se reemplaza el campo de URL directa por un selector de dos pasos — primero categorías derivadas de `overlayChannels.groupName`, luego canales de esa categoría — y el cambio de fuente se hace en caliente con `switchSource`, conservando `originalUrl`/`originalChannelName` para volver al canal inicial. Se reabre T4 para verificar en dispositivo con `24 HORAS | ALF` y otros canales del historial hasta encontrar streams que carguen.
+
+L13: Corrección verificada en SM-P610: desde History se abrió `24 HORAS | ALF` (CANALES 24/7) y SÍ cargó video real. Multi-view mostró categorías reales (ARGENTINA, BRASIL, CANALES 24/7, CANALES 24/7 USA, CANALES LITE, CINEMA | HD | HQ, PLUTO TV | ITALIA) y, al elegir `CANALES 24/7`, listó `24 HORAS | ALF`, `BUG BUNNY LOONEY TUNNES`, `ALADDIN` y `POKEMON`; al seleccionar BUG BUNNY el stream cambió en caliente. Se corrigió además que el título de la overlay no se actualizaba tras el cambio de fuente (`overlayNameText`/`overlayEpgTitle`) y que el botón 4K solo existía en el controlador de Media3: ahora está en la overlay compartida. Con el canal live reproduciendo, al pulsar `4K OFF` el badge pasó de `FX: off` a `FX: 1` (FSRCNNX ligero) y el vídeo siguió cargando. Preferencia `upscaler.enabled` restaurada a `false`. `./gradlew :core:testDebugUnitTest :app-tv:compileDebugKotlin :app-mobile:compileDebugKotlin`: BUILD SUCCESSFUL.
