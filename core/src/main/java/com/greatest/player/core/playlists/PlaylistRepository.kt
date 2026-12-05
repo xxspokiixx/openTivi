@@ -79,6 +79,16 @@ class PlaylistRepository @Inject constructor(
         playlistId
     }
 
+    /** Stores pasted/local M3U text directly; no HTTP fetch is involved. */
+    suspend fun addLocalPlaylist(name: String, content: String): Result<Long> = runCatching {
+        val drafts = M3uParser.parse(content)
+        if (drafts.isEmpty()) error("Local playlist contains no channels")
+        val url = "local://$name"
+        val playlistId = playlistDao.insert(PlaylistEntity(name = name, url = url))
+        channelDao.insertAll(drafts.map { it.toEntity(playlistId) })
+        playlistId
+    }
+
     /** Fetches live streams from an Xtream Codes panel and stores them as a playlist. */
     suspend fun addXtreamPlaylist(host: String, user: String, pass: String): Result<Long> =
         runCatching {
@@ -114,6 +124,9 @@ class PlaylistRepository @Inject constructor(
     suspend fun refreshPlaylist(playlistId: Long): Result<Unit> = runCatching {
         val playlist = playlistDao.byId(playlistId)
             ?: error("Playlist $playlistId not found")
+        if (playlist.url.startsWith("local://")) {
+            return@runCatching // pasted/local playlists have no remote source to refresh
+        }
         val drafts = if (XtreamClient.isApiBase(playlist.url)) {
             val (host, user, pass) = XtreamClient.credentialsFromApiBase(playlist.url)
                 ?: error("Stored playlist URL is not a Xtream API base")
