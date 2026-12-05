@@ -40,6 +40,9 @@ interface EnginePlayer {
     /** Play/pause from the shared overlay controls (no-op on engines without it). */
     fun setPlaying(playing: Boolean) = Unit
 
+    /** Routes audio to the focused multi-view panel (no-op on engines without audio). */
+    fun setAudioEnabled(enabled: Boolean) = Unit
+
     /** Shader compatibility problems are reported to the UI (no-op on other engines). */
     fun setShaderProblemListener(listener: (String) -> Unit) = Unit
 

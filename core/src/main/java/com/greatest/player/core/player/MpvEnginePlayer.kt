@@ -155,6 +155,10 @@ class MpvEnginePlayer(
         MPVLib.setPropertyBoolean("pause", !playing)
     }
 
+    override fun setAudioEnabled(enabled: Boolean) {
+        MPVLib.setPropertyBoolean("mute", !enabled)
+    }
+
     override fun setShaderProblemListener(listener: (String) -> Unit) {
         shaderProblemListener = listener
     }

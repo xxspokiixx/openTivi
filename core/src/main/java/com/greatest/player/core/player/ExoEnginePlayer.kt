@@ -152,6 +152,10 @@ class ExoEnginePlayer(
         player.playWhenReady = playing
     }
 
+    override fun setAudioEnabled(enabled: Boolean) {
+        player.volume = if (enabled) 1f else 0f
+    }
+
     override fun seekTo(positionMs: Long) {
         player.seekTo(positionMs)
     }

@@ -136,6 +136,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private var secondPlayerView: PlayerView? = null
     private var secondLabel: TextView? = null
     private var secondEngine: EnginePlayer? = null
+    private var activePanel = 0
     private var mpvSurface: android.view.Surface? = null
     private var surfacePendingStart = false
     private var errorOverlay: LinearLayout? = null
@@ -221,6 +222,15 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             },
         )
         applyMultiViewLayout()
+        panelA.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_DOWN) setActivePanel(0)
+            false
+        }
+        panelB.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_DOWN) setActivePanel(1)
+            false
+        }
+        applyAudioFocus()
         // mpv renders into the TextureView surface; ExoPlayer uses PlayerView.
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(
@@ -342,6 +352,18 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     /** Remote actions are honored while playing; unmapped keys keep default handling. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (secondEngine != null &&
+                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+            ) {
+                setActivePanel(0)
+                return true
+            }
+            if (secondEngine != null &&
+                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+            ) {
+                setActivePanel(1)
+                return true
+            }
             val key = when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_CENTER,
                 android.view.KeyEvent.KEYCODE_ENTER -> "ok"
@@ -408,6 +430,26 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Only the focused panel produces audio; the other is muted but keeps playing. */
+    private fun applyAudioFocus() {
+        engine?.setAudioEnabled(activePanel == 0)
+        secondEngine?.setAudioEnabled(activePanel == 1)
+        val accent = android.graphics.Color.rgb(0x21, 0x96, 0xF3)
+        fun focusBorder() = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            setStroke((2 * resources.displayMetrics.density).toInt(), accent)
+            cornerRadius = 8 * resources.displayMetrics.density
+        }
+        panelA.foreground = if (activePanel == 0) focusBorder() else null
+        panelB.foreground = if (activePanel == 1) focusBorder() else null
+    }
+
+    private fun setActivePanel(panel: Int) {
+        if (activePanel == panel) return
+        activePanel = panel
+        applyAudioFocus()
+    }
+
     /** Two panels play at once: primary keeps its engine, secondary is a private Exo engine. */
     private fun applyMultiViewLayout() {
         val mode = multiViewPrefs.state.value.mode
@@ -437,8 +479,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private fun releaseSecondPanel() {
         secondEngine?.release()
         secondEngine = null
+        activePanel = 0
         panelB.visibility = View.GONE
         applyMultiViewLayout()
+        applyAudioFocus()
     }
 
     private fun startSecondPanel(target: String, name: String) {
@@ -460,8 +504,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         secondEngine = created
         secondLabel?.text = "Exo · $name"
         multiViewPrefs.setSecond(target, name)
+        activePanel = 1
         panelB.visibility = View.VISIBLE
         applyMultiViewLayout()
+        applyAudioFocus()
         runCatching { created.start(target) }
             .onFailure {
                 Toast.makeText(this, "Second panel could not start", Toast.LENGTH_LONG).show()
@@ -622,6 +668,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         created.setUpscalerEnabled(upscalerPrefs.enabled.value)
         created.refreshFilters()
         engine = created
+        applyAudioFocus()
         // A bad URI or a dead panel can throw synchronously; treat it as engine failure.
         runCatching { created.start(uri) }
             .onFailure { started = false; onEngineFailed(it.message) }
