@@ -74,4 +74,38 @@
     <string name="parental_pin_channels">Channels</string>
     <string name="parental_pin_recordings">Recordings</string>
     <string name="parental_pin_settings">Settings</string>
+
+    <string name="filters_title">Video filters</string>
+    <string name="filters_preview_mpv">MPV: %1$s</string>
+    <string name="filters_preview_exo">EXO: %1$s</string>
+    <string name="filters_engine_note">mpv-only shaders need the MPV engine, which is tried first for live TV and VOD.</string>
+
+    <string name="record_title">Record \"%1$s\"</string>
+    <string name="record_duration_prompt">How long should the recording run?</string>
+    <string name="record_before">Before (min)</string>
+    <string name="record_after">After (min)</string>
+    <string name="record_schedule_title">Schedule recording</string>
+    <string name="record_schedule_add">Schedule</string>
+    <string name="record_duration_label">Duration: %1$d min</string>
+    <string name="record_plan_added">Recording scheduled with margins</string>
+    <string name="record_plans_title">Scheduled recordings</string>
+    <string name="record_plans_empty">No scheduled recordings yet</string>
+    <string name="record_plan_summary">%1$s · %2$d min · before %3$d / after %4$d min</string>
+
+    <string name="remote_button_title">Button mapping</string>
+    <string name="remote_key_ok">OK</string>
+    <string name="remote_key_up">DPAD up</string>
+    <string name="remote_key_down">DPAD down</string>
+    <string name="remote_key_left">DPAD left</string>
+    <string name="remote_key_right">DPAD right</string>
+    <string name="remote_key_back">Back</string>
+    <string name="remote_key_long">%1$s (long press)</string>
+    <string name="remote_action_select">Select</string>
+    <string name="remote_action_guide">Guide</string>
+    <string name="remote_action_info">Info</string>
+    <string name="remote_action_rewind">Rewind</string>
+    <string name="remote_action_forward">Forward</string>
+    <string name="remote_action_back">Back</string>
+    <string name="remote_action_record">Record</string>
+    <string name="remote_restore_defaults">Restore defaults</string>
 </resources>

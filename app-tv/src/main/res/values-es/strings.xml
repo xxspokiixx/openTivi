@@ -74,4 +74,38 @@
     <string name="parental_pin_channels">Canales</string>
     <string name="parental_pin_recordings">Grabaciones</string>
     <string name="parental_pin_settings">Ajustes</string>
+
+    <string name="filters_title">Filtros de vídeo</string>
+    <string name="filters_preview_mpv">MPV: %1$s</string>
+    <string name="filters_preview_exo">EXO: %1$s</string>
+    <string name="filters_engine_note">Los shaders exclusivos de mpv requieren el motor MPV, que se intenta primero en TV en vivo y VOD.</string>
+
+    <string name="record_title">Grabar \"%1$s\"</string>
+    <string name="record_duration_prompt">¿Cuánto debe durar la grabación?</string>
+    <string name="record_before">Antes (min)</string>
+    <string name="record_after">Después (min)</string>
+    <string name="record_schedule_title">Programar grabación</string>
+    <string name="record_schedule_add">Programar</string>
+    <string name="record_duration_label">Duración: %1$d min</string>
+    <string name="record_plan_added">Grabación programada con márgenes</string>
+    <string name="record_plans_title">Grabaciones programadas</string>
+    <string name="record_plans_empty">Aún no hay grabaciones programadas</string>
+    <string name="record_plan_summary">%1$s · %2$d min · antes %3$d / después %4$d min</string>
+
+    <string name="remote_button_title">Asignación de botones</string>
+    <string name="remote_key_ok">OK</string>
+    <string name="remote_key_up">DPAD arriba</string>
+    <string name="remote_key_down">DPAD abajo</string>
+    <string name="remote_key_left">DPAD izquierda</string>
+    <string name="remote_key_right">DPAD derecha</string>
+    <string name="remote_key_back">Atrás</string>
+    <string name="remote_key_long">%1$s (pulsación larga)</string>
+    <string name="remote_action_select">Seleccionar</string>
+    <string name="remote_action_guide">Guía</string>
+    <string name="remote_action_info">Información</string>
+    <string name="remote_action_rewind">Retroceder</string>
+    <string name="remote_action_forward">Avanzar</string>
+    <string name="remote_action_back">Atrás</string>
+    <string name="remote_action_record">Grabar</string>
+    <string name="remote_restore_defaults">Restablecer valores predeterminados</string>
 </resources>

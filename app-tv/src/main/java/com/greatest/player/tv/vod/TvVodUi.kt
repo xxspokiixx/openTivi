@@ -191,7 +191,8 @@ fun TvVodDetail(
     prefs: VodPrefs,
     scope: CoroutineScope,
     onBack: () -> Unit,
-    onPlay: (String, String) -> Unit,
+    /** The title is forwarded to the player so VOD sessions get the full overlay. */
+    onPlay: (url: String, title: String) -> Unit,
 ) {
     var current by remember(item.id) { mutableStateOf(item) }
     var error by remember { mutableStateOf("") }

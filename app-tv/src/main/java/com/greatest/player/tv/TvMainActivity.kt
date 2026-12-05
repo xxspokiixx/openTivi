@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,8 +95,14 @@ import com.greatest.player.core.guide.GuideLayout
 import com.greatest.player.core.guide.GuidePrefs
 import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.parental.ParentalPrefs
+import com.greatest.player.core.player.PlaybackEngineId
 import com.greatest.player.core.player.PlayerActivity
+import com.greatest.player.core.player.PlayerFilters
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.recording.RecordingPlan
+import com.greatest.player.core.recording.RecordingPlanPrefs
+import com.greatest.player.core.recording.RecordingRepository
+import com.greatest.player.core.remotebuttons.RemoteButtonPrefs
 import com.greatest.player.core.reminders.Reminder
 import com.greatest.player.core.reminders.ReminderScheduler
 import com.greatest.player.core.reminders.ReminderStore
@@ -173,6 +180,15 @@ class TvMainActivity : ComponentActivity() {
     @javax.inject.Inject
     lateinit var upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs
 
+    @javax.inject.Inject
+    lateinit var recordingPlanPrefs: RecordingPlanPrefs
+
+    @javax.inject.Inject
+    lateinit var recordingRepository: RecordingRepository
+
+    @javax.inject.Inject
+    lateinit var remoteButtonPrefs: RemoteButtonPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
@@ -205,6 +221,9 @@ class TvMainActivity : ComponentActivity() {
                     playbackRepository,
                     shaderPrefs,
                     upscalerPrefs,
+                    recordingPlanPrefs,
+                    recordingRepository,
+                    remoteButtonPrefs,
                     navTarget,
                     Phase3Deps(
                         epgSources = epgSourcePrefs,
@@ -235,6 +254,46 @@ class TvMainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLink(intent)
+    }
+
+    /**
+     * Applies configurable remote actions at activity level. Keys whose action needs a
+     * playing engine or Compose's own click handling fall through to the default dispatcher.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN || !::remoteButtonPrefs.isInitialized) {
+            return super.dispatchKeyEvent(event)
+        }
+        // shortcut: long OK relies on key repeats; switch to a press timer if a remote omits them.
+        val key = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
+                if (event.repeatCount > 0) "ok_long" else "ok"
+            KeyEvent.KEYCODE_DPAD_UP -> "dpad_up"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "dpad_down"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "dpad_left"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "dpad_right"
+            KeyEvent.KEYCODE_BACK -> "back"
+            else -> return super.dispatchKeyEvent(event)
+        }
+        val action = remoteButtonPrefs.actions.value[key] ?: return super.dispatchKeyEvent(event)
+        val handled = when (action) {
+            // Navigating only when needed keeps DPad focus working inside the destination.
+            "Guide" -> if (navTarget.value.first != Section.GUIDE) {
+                navTarget.value = Section.GUIDE to false
+                true
+            } else false
+            "Info" -> if (navTarget.value.first != Section.STATS) {
+                navTarget.value = Section.STATS to false
+                true
+            } else false
+            "Back" -> {
+                onBackPressedDispatcher.onBackPressed()
+                true
+            }
+            // Select/Record are Compose clicks; Rewind/Forward need a player this activity lacks.
+            else -> false
+        }
+        return if (handled) true else super.dispatchKeyEvent(event)
     }
 
     private fun confirmExit() {
@@ -354,6 +413,9 @@ private fun TvHome(
     playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    recordingPlanPrefs: RecordingPlanPrefs,
+    recordingRepository: RecordingRepository,
+    remotePrefs: RemoteButtonPrefs,
     navTarget: androidx.compose.runtime.MutableState<Pair<Section, Boolean>>,
     phase3: Phase3Deps,
     onRegisterBack: ((() -> Boolean)?) -> Unit,
@@ -369,6 +431,23 @@ private fun TvHome(
     var pendingSettingsPin by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(navTarget.value) {
         section = navTarget.value.first
+    }
+    LaunchedEffect(section) {
+        navTarget.value = section to navTarget.value.second
+    }
+
+    /** Repository arms the alarm at pre-roll; the plan keeps the original programme time. */
+    fun schedulePlan(plan: RecordingPlan) {
+        appScope.launch {
+            recordingRepository.schedule(
+                channelId = plan.channelId,
+                name = plan.name,
+                url = plan.url,
+                startAt = RecordingPlanPrefs.fireAt(plan),
+                durationMs = RecordingPlanPrefs.endAt(plan) - RecordingPlanPrefs.fireAt(plan),
+            )
+            recordingPlanPrefs.add(plan)
+        }
     }
 
     Row(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -455,15 +534,19 @@ private fun TvHome(
                     prefs = vodPrefs,
                     scope = appScope,
                     onBack = { vodDetail = null },
-                    onPlay = { url, name -> PlayerActivity.start(context, url, name = name) },
+                    onPlay = { url, title ->
+                        PlayerActivity.start(context, url, name = title, isVod = true, title = title)
+                    },
                 )
             } else when (section) {
                 Section.LIVE_TV -> TvLiveTv(state, guideState, viewModel, parentalPrefs,
                     playbackRepository, navTarget.value.second, phase3.searchHistory,
-                    onOpenGuide = { section = Section.GUIDE }) { channel ->
+                    onOpenGuide = { section = Section.GUIDE },
+                    onSchedulePlan = ::schedulePlan,
+                ) { channel ->
                     PlayerActivity.start(context, channel.url, channel.id, channel.name)
                 }
-                Section.GUIDE -> TvGuideScreen(guideState, viewModel, phase3, parentalPrefs)
+                Section.GUIDE -> TvGuideScreen(guideState, viewModel, phase3, parentalPrefs, ::schedulePlan)
                 Section.MOVIES, Section.TV_SHOWS -> TvVodScreen(
                     kind = if (section == Section.MOVIES) "movie" else "series",
                     repository = vodRepository,
@@ -479,7 +562,7 @@ private fun TvHome(
                         PlayerActivity.start(context, channel.url, channel.id, channel.name)
                     },
                 )
-                Section.RECORDINGS -> TvRecordings(state, viewModel)
+                Section.RECORDINGS -> TvRecordings(state, viewModel, recordingPlanPrefs)
                 Section.STATS -> TvStats(statsState)
                 Section.SETTINGS -> TvSettings(
                     state,
@@ -494,6 +577,8 @@ private fun TvHome(
                     vodPrefs,
                     shaderPrefs,
                     upscalerPrefs,
+                    recordingPlanPrefs,
+                    remotePrefs,
                 )
                 Section.PLAYLISTS -> TvPlaylists(state, viewModel)
             }
@@ -521,6 +606,7 @@ private fun TvLiveTv(
     initialHistory: Boolean,
     searchHistory: SearchHistoryPrefs,
     onOpenGuide: () -> Unit,
+    onSchedulePlan: (RecordingPlan) -> Unit,
     onPlay: (ChannelEntity) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -529,6 +615,8 @@ private fun TvLiveTv(
     var group by remember { mutableStateOf<String?>(null) }
     var quality by remember { mutableStateOf<String?>(null) }
     var recordTarget by remember { mutableStateOf<ChannelEntity?>(null) }
+    var recordBefore by remember { mutableStateOf(0) }
+    var recordAfter by remember { mutableStateOf(0) }
     var showPinDialog by remember { mutableStateOf(false) }
     val parentalState by parentalPrefs.state.collectAsState()
     val sessionUnlocked by parentalPrefs.sessionUnlocked.collectAsState()
@@ -713,10 +801,28 @@ private fun TvLiveTv(
     recordTarget?.let { channel ->
         TvRecordDurationDialog(
             channelName = channel.name,
+            beforeMin = recordBefore,
+            afterMin = recordAfter,
+            onBeforeChange = { recordBefore = it },
+            onAfterChange = { recordAfter = it },
             onDismiss = { recordTarget = null },
             onConfirm = { minutes ->
                 recordTarget = null
-                viewModel.recordChannel(channel.id, channel.name, channel.url, minutes)
+                if (recordBefore == 0 && recordAfter == 0) {
+                    viewModel.recordChannel(channel.id, channel.name, channel.url, minutes)
+                } else {
+                    onSchedulePlan(
+                        RecordingPlan(
+                            channelId = channel.id,
+                            name = channel.name,
+                            url = channel.url,
+                            startAt = System.currentTimeMillis(),
+                            durationMs = minutes * 60_000L,
+                            beforeMin = recordBefore,
+                            afterMin = recordAfter,
+                        ),
+                    )
+                }
             },
         )
     }
@@ -997,24 +1103,75 @@ private fun TvPinDialog(
 @Composable
 private fun TvRecordDurationDialog(
     channelName: String,
+    beforeMin: Int,
+    afterMin: Int,
+    onBeforeChange: (Int) -> Unit,
+    onAfterChange: (Int) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (minutes: Int) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record \"$channelName\"") },
-        text = { Text("How long should the recording run?") },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(15, 30, 60, 120).forEach { minutes ->
-                    TextButton(onClick = { onConfirm(minutes) }) { Text("${minutes}m") }
+        title = { Text(stringResource(R.string.record_title, channelName)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.record_duration_prompt))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(15, 30, 60, 120).forEach { minutes ->
+                        TextButton(onClick = { onConfirm(minutes) }) { Text("${minutes}m") }
+                    }
                 }
+                TvRecordMarginsRow(beforeMin, afterMin, onBeforeChange, onAfterChange)
             }
         },
+        confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
+}
+
+/** Pre/post-roll choices shared by channel and guide scheduling. */
+@Composable
+private fun TvRecordMarginsRow(
+    beforeMin: Int,
+    afterMin: Int,
+    onBeforeChange: (Int) -> Unit,
+    onAfterChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(
+            Triple(stringResource(R.string.record_before), beforeMin, onBeforeChange),
+            Triple(stringResource(R.string.record_after), afterMin, onAfterChange),
+        ).forEach { (label, selected, change) ->
+            Column {
+                Text(label, style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0, 5, 10).forEach { minutes ->
+                        TextButton(
+                            onClick = { change(minutes) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 6.dp, vertical = 0.dp,
+                            ),
+                        ) {
+                            Text(
+                                text = "${minutes}m",
+                                color = if (selected == minutes) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private enum class SettingsDestination(val labelRes: Int) {
@@ -1044,6 +1201,8 @@ private fun TvSettings(
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    recordingPlanPrefs: RecordingPlanPrefs,
+    remotePrefs: RemoteButtonPrefs,
 ) {
     val settings by themePrefs.settings.collectAsState()
     var destination by remember { mutableStateOf(SettingsDestination.GENERAL) }
@@ -1214,11 +1373,11 @@ private fun TvSettings(
                 SettingsDestination.PLAYBACK -> TvSettingsPane {
                     VideoFiltersSection(shaderPrefs, upscalerPrefs)
                 }
-                SettingsDestination.REMOTE -> TvSettingsPane { TvSettingsRemotePanel() }
+                SettingsDestination.REMOTE -> TvSettingsPane { TvSettingsRemotePanel(remotePrefs) }
                 SettingsDestination.PARENTAL -> TvSettingsPane {
                     TvParentalSection(viewModel, parentalPrefs, phase3.guidePrefs)
                 }
-                SettingsDestination.RECORDINGS -> TvRecordings(state, viewModel)
+                SettingsDestination.RECORDINGS -> TvRecordings(state, viewModel, recordingPlanPrefs)
                 SettingsDestination.SYNC -> TvSettingsPane {
                     TvSyncSection(syncPrefs, syncEngine, appScope)
                 }
@@ -1496,21 +1655,92 @@ private fun TvSettingsEpgPanel(
     }
 }
 
+private val REMOTE_ACTIONS = listOf(
+    "Select", "Guide", "Info", "Rewind", "Forward", "Back", "Record",
+)
+
 @Composable
-private fun TvSettingsRemotePanel() {
-    Text(
-        text = "Supported remote keys (fixed, not configurable):",
-        style = MaterialTheme.typography.bodyLarge,
+private fun remoteKeyLabel(key: String): String {
+    val base = stringResource(
+        when (key.removeSuffix("_long")) {
+            "ok" -> R.string.remote_key_ok
+            "dpad_up" -> R.string.remote_key_up
+            "dpad_down" -> R.string.remote_key_down
+            "dpad_left" -> R.string.remote_key_left
+            "dpad_right" -> R.string.remote_key_right
+            "back" -> R.string.remote_key_back
+            else -> R.string.remote_key_ok
+        },
     )
-    listOf(
-        "DPAD up / down / left / right — move focus",
-        "DPAD center / OK — select the focused item",
-        "BACK — return to live TV, then exit with a second press",
-    ).forEach { action ->
-        Text(
-            text = action,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    return if (key.endsWith("_long")) stringResource(R.string.remote_key_long, base) else base
+}
+
+@Composable
+private fun remoteActionLabel(action: String): String = stringResource(
+    when (action) {
+        "Select" -> R.string.remote_action_select
+        "Guide" -> R.string.remote_action_guide
+        "Info" -> R.string.remote_action_info
+        "Rewind" -> R.string.remote_action_rewind
+        "Forward" -> R.string.remote_action_forward
+        "Back" -> R.string.remote_action_back
+        "Record" -> R.string.remote_action_record
+        else -> R.string.remote_action_select
+    },
+)
+
+@Composable
+private fun TvSettingsRemotePanel(prefs: RemoteButtonPrefs) {
+    val actions by prefs.actions.collectAsState()
+    val keys = remember { prefs.orderedKeys() }
+    var editingKey by remember { mutableStateOf<String?>(null) }
+
+    Text(stringResource(R.string.remote_button_title), style = MaterialTheme.typography.titleSmall)
+    keys.forEach { key ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable()
+                .clickable { editingKey = key }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = remoteKeyLabel(key),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = remoteActionLabel(actions[key].orEmpty()),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    TextButton(onClick = { prefs.resetDefaults() }) {
+        Text(stringResource(R.string.remote_restore_defaults))
+    }
+
+    editingKey?.let { key ->
+        AlertDialog(
+            onDismissRequest = { editingKey = null },
+            title = { Text(remoteKeyLabel(key)) },
+            text = {
+                Column {
+                    REMOTE_ACTIONS.forEach { action ->
+                        TextButton(onClick = {
+                            prefs.set(key, action)
+                            editingKey = null
+                        }) { Text(remoteActionLabel(action)) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { editingKey = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 }
@@ -1544,7 +1774,24 @@ private fun VideoFiltersSection(
 ) {
     val filters by shaderPrefs.state.collectAsState()
     val anime4k by upscalerPrefs.enabled.collectAsState()
-    Text("Video filters (mpv)", style = MaterialTheme.typography.titleSmall)
+    val mpvPlan = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.MPV)
+    val exoPlan = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.EXOPLAYER)
+    Text(stringResource(R.string.filters_title), style = MaterialTheme.typography.titleSmall)
+    Text(
+        text = stringResource(R.string.filters_preview_mpv, mpvPlan.badge),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    Text(
+        text = stringResource(R.string.filters_preview_exo, exoPlan.badge),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    Text(
+        text = stringResource(R.string.filters_engine_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Text("FSRCNNX", style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("none", "8-0-4-1", "16-0-4-1").forEach { variant ->
@@ -1859,40 +2106,93 @@ private fun TvStats(state: com.greatest.player.core.player.stats.StatsViewModel.
 }
 
 @Composable
-private fun TvRecordings(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {    if (state.recordings.isEmpty()) {
-        Text("No recordings yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(state.recordings, key = { it.id }) { recording ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
-                    .padding(12.dp),
+private fun TvRecordings(
+    state: PlaylistViewModel.UiState,
+    viewModel: PlaylistViewModel,
+    planPrefs: RecordingPlanPrefs,
+) {
+    val plans by planPrefs.plans.collectAsState()
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.record_plans_title), style = MaterialTheme.typography.titleSmall)
+        if (plans.isEmpty()) {
+            Text(
+                text = stringResource(R.string.record_plans_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        plans.forEach { plan ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = recording.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = "${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(recording.startAt))} · " +
-                                "${recording.durationMs / 60_000} min · ${recording.status}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (recording.status == RecordingStatus.SCHEDULED ||
-                        recording.status == RecordingStatus.RECORDING
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(plan.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = stringResource(
+                            R.string.record_plan_summary,
+                            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                .format(Date(plan.startAt)),
+                            plan.durationMs / 60_000,
+                            plan.beforeMin,
+                            plan.afterMin,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = {
+                    // The repository armed the alarm at pre-roll; cancel that DB record too.
+                    state.recordings.firstOrNull {
+                        it.channelId == plan.channelId && it.startAt == RecordingPlanPrefs.fireAt(plan)
+                    }?.let { viewModel.cancelRecording(it.id) }
+                    planPrefs.remove(plan)
+                }) {
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+        if (state.recordings.isEmpty()) {
+            Text("No recordings yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.recordings, key = { it.id }) { recording ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
+                            .padding(12.dp),
                     ) {
-                        TextButton(onClick = { viewModel.cancelRecording(recording.id) }) {
-                            Text("Cancel")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = recording.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = "${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(recording.startAt))} · " +
+                                        "${recording.durationMs / 60_000} min · ${recording.status}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (recording.status == RecordingStatus.SCHEDULED ||
+                                recording.status == RecordingStatus.RECORDING
+                            ) {
+                                TextButton(onClick = { viewModel.cancelRecording(recording.id) }) {
+                                    Text(stringResource(R.string.action_cancel))
+                                }
+                            }
+                            TextButton(onClick = { viewModel.deleteRecording(recording.id) }) {
+                                Text(
+                                    stringResource(R.string.action_remove),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
-                    }
-                    TextButton(onClick = { viewModel.deleteRecording(recording.id) }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -2004,6 +2304,7 @@ private fun TvGuideScreen(
     viewModel: PlaylistViewModel,
     phase3: Phase3Deps,
     parentalPrefs: ParentalPrefs,
+    onSchedulePlan: (RecordingPlan) -> Unit,
 ) {
     val hScroll = androidx.compose.foundation.rememberScrollState()
     val context = LocalContext.current
@@ -2019,6 +2320,9 @@ private fun TvGuideScreen(
     var minutesBefore by remember { mutableStateOf(10) }
     var message by remember { mutableStateOf("") }
     var pendingReminder by remember { mutableStateOf<Pair<GuideLayout.Row, GuideLayout.Block>?>(null) }
+    var pendingRecord by remember { mutableStateOf<Pair<GuideLayout.Row, GuideLayout.Block>?>(null) }
+    var recordBefore by remember { mutableStateOf(0) }
+    var recordAfter by remember { mutableStateOf(0) }
     var showPin by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
 
@@ -2179,13 +2483,7 @@ private fun TvGuideScreen(
                                                     PlayerActivity.start(context, url, row.channelId, row.channelName)
                                                 }
                                             } else {
-                                                viewModel.recordProgramme(
-                                                    channelId = row.channelId,
-                                                    name = "${row.channelName} — ${block.title}",
-                                                    url = row.channelUrl,
-                                                    startAt = start,
-                                                    stopAt = stop,
-                                                )
+                                                pendingRecord = row to block
                                             }
                                         }
                                     },
@@ -2299,6 +2597,63 @@ private fun TvGuideScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+    pendingRecord?.let { (row, block) ->
+        val start = block.startMs
+        val stop = block.stopMs
+        if (start != null && stop != null) {
+            val programmeName = "${row.channelName} — ${block.title}"
+            AlertDialog(
+                onDismissRequest = { pendingRecord = null },
+                title = { Text(stringResource(R.string.record_schedule_title)) },
+                text = {
+                    Column {
+                        Text(programmeName, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = stringResource(
+                                R.string.record_duration_label,
+                                ((stop - start) / 60_000L).toInt(),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TvRecordMarginsRow(recordBefore, recordAfter, { recordBefore = it }, { recordAfter = it })
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingRecord = null
+                        if (recordBefore == 0 && recordAfter == 0) {
+                            viewModel.recordProgramme(
+                                channelId = row.channelId,
+                                name = programmeName,
+                                url = row.channelUrl,
+                                startAt = start,
+                                stopAt = stop,
+                            )
+                        } else {
+                            onSchedulePlan(
+                                RecordingPlan(
+                                    channelId = row.channelId,
+                                    name = programmeName,
+                                    url = row.channelUrl,
+                                    startAt = start,
+                                    durationMs = stop - start,
+                                    beforeMin = recordBefore,
+                                    afterMin = recordAfter,
+                                ),
+                            )
+                            message = context.getString(R.string.record_plan_added)
+                        }
+                    }) { Text(stringResource(R.string.record_schedule_add)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingRecord = null }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                },
+            )
         }
     }
     if (showPin) {
