@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +45,7 @@ import com.greatest.player.core.data.db.VodEntity
 import com.greatest.player.core.playlists.VodRepository
 import com.greatest.player.core.vod.MetadataClient
 import com.greatest.player.core.vod.VodPrefs
+import com.greatest.player.tv.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -60,6 +63,7 @@ fun TvVodScreen(
     scope: CoroutineScope,
     onOpenDetail: (VodEntity) -> Unit,
 ) {
+    val context = LocalContext.current
     val items by repository.observe(kind).collectAsState(emptyList())
     val categories by repository.observeCategories(kind).collectAsState(emptyList())
     var query by remember { mutableStateOf("") }
@@ -77,22 +81,38 @@ fun TvVodScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search ${if (kind == "movie") "movies" else "series"}") },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            if (kind == "movie") R.string.vod_search_movies else R.string.vod_search_series,
+                        ),
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.width(420.dp),
             )
             TextButton(onClick = {
-                status = "Loading catalog…"
+                status = context.getString(R.string.vod_loading_catalog)
                 scope.launch {
                     val result = repository.syncCatalog()
                     status = result.fold(
-                        onSuccess = { "Loaded $it items" },
-                        onFailure = { "Error: ${it.message}" },
+                        onSuccess = { context.getString(R.string.vod_loaded_items, it) },
+                        onFailure = { context.getString(R.string.vod_error, it.message) },
                     )
                 }
-            }) { Text(if (status == "Loading catalog…") "Loading…" else "Sync catalog") }
+            }) {
+                Text(
+                    if (status == stringResource(R.string.vod_loading_catalog)) {
+                        stringResource(R.string.vod_loading)
+                    } else {
+                        stringResource(R.string.vod_sync_catalog)
+                    },
+                )
+            }
             Text(
-                text = status.ifBlank { "${items.size} items · ${categories.size} categories" },
+                text = status.ifBlank {
+                    stringResource(R.string.vod_counts, items.size, categories.size)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -102,12 +122,16 @@ fun TvVodScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = if (items.isEmpty()) "No catalogue yet" else "No matches",
+                        text = if (items.isEmpty()) {
+                            stringResource(R.string.vod_empty)
+                        } else {
+                            stringResource(R.string.vod_no_matches)
+                        },
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Configure an Xtream playlist, then tap Sync catalog.",
+                        text = stringResource(R.string.vod_empty_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -125,7 +149,14 @@ fun TvVodScreen(
                 if (rowItems.isNotEmpty()) {
                     item(key = "header-$category") {
                         Text(
-                            text = "[${if (kind == "movie") "VOD" else "SERIES"}] $category",
+                            text = stringResource(
+                                if (kind == "movie") {
+                                    R.string.vod_category_header_movie
+                                } else {
+                                    R.string.vod_category_header_series
+                                },
+                                category,
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -174,8 +205,9 @@ private fun VodPosterCard(item: VodEntity, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = listOfNotNull(item.year, item.rating?.let { "★ $it" })
-                .joinToString(" · "),
+            text = listOfNotNull(item.year, item.rating?.let {
+                stringResource(R.string.vod_rating, it)
+            }).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
@@ -194,6 +226,7 @@ fun TvVodDetail(
     /** The title is forwarded to the player so VOD sessions get the full overlay. */
     onPlay: (url: String, title: String) -> Unit,
 ) {
+    val context = LocalContext.current
     var current by remember(item.id) { mutableStateOf(item) }
     var error by remember { mutableStateOf("") }
     var seriesInfo by remember(item.id) {
@@ -251,7 +284,7 @@ fun TvVodDetail(
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
-        TextButton(onClick = onBack) { Text("← Back") }
+        TextButton(onClick = onBack) { Text(stringResource(R.string.vod_back)) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -277,7 +310,8 @@ fun TvVodDetail(
                     text = listOfNotNull(
                         current.year,
                         current.genre,
-                        current.imdbRating?.let { "IMDb ★ $it" } ?: current.rating?.let { "★ $it" },
+                        current.imdbRating?.let { stringResource(R.string.vod_imdb_rating, it) }
+                            ?: current.rating?.let { stringResource(R.string.vod_rating, it) },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = androidx.compose.ui.graphics.Color.White,
@@ -286,30 +320,48 @@ fun TvVodDetail(
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = current.plot ?: "No synopsis available yet.",
+            text = current.plot ?: stringResource(R.string.vod_no_synopsis),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
         if (!current.cast.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text("Cast: ${current.cast}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.vod_cast, current.cast.orEmpty()),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         if (!current.director.isNullOrBlank()) {
-            Text("Director: ${current.director}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.vod_director, current.director.orEmpty()),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         if (!current.imdbId.isNullOrBlank()) {
-            Text("IMDb: ${current.imdbId}", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary)
+            Text(
+                stringResource(R.string.vod_imdb_id, current.imdbId.orEmpty()),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
         if (seriesInfo != null) {
             Spacer(Modifier.height(16.dp))
-            Text("Seasons", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(R.string.vod_seasons),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 seriesInfo!!.episodes.map { it.season }.distinct().sorted().forEach { season ->
                     TextButton(onClick = { selectedSeason = season }) {
-                        Text(if (season == selectedSeason) "[$season]" else "$season")
+                        Text(
+                            if (season == selectedSeason) {
+                                stringResource(R.string.vod_season_selected, season)
+                            } else {
+                                "$season"
+                            },
+                        )
                     }
                 }
             }
@@ -327,9 +379,17 @@ fun TvVodDetail(
                                 scope.launch {
                                     val url = repository.episodeUrl(current, episode.id)
                                     if (url != null) {
-                                        onPlay(url, "${current.title} S${episode.season}E${episode.number}")
+                                        onPlay(
+                                            url,
+                                            context.getString(
+                                                R.string.vod_episode_title,
+                                                current.title,
+                                                episode.season,
+                                                episode.number,
+                                            ),
+                                        )
                                     } else {
-                                        error = "No playable URL"
+                                        error = context.getString(R.string.vod_no_url)
                                     }
                                 }
                             },
@@ -342,7 +402,11 @@ fun TvVodDetail(
                                 contentScale = ContentScale.Crop,
                             )
                             Text(
-                                text = "S%02d E%02d".format(episode.season, episode.number),
+                                text = stringResource(
+                                    R.string.vod_episode_label,
+                                    episode.season,
+                                    episode.number,
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = androidx.compose.ui.graphics.Color.White,
                                 modifier = Modifier.padding(10.dp),
@@ -382,9 +446,11 @@ fun TvVodDetail(
             Button(onClick = {
                 scope.launch {
                     val url = repository.streamUrl(current)
-                    if (url != null) onPlay(url, current.title) else error = "No playable URL"
+                    if (url != null) onPlay(url, current.title) else {
+                        error = context.getString(R.string.vod_no_url)
+                    }
                 }
-            }) { Text("PLAY") }
+            }) { Text(stringResource(R.string.vod_play)) }
             if (!current.imdbId.isNullOrBlank()) {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 TextButton(onClick = {
@@ -393,7 +459,7 @@ fun TvVodDetail(
                         android.net.Uri.parse("https://www.imdb.com/title/${current.imdbId}/"),
                     ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching { context.startActivity(intent) }
-                }) { Text("IMDb page") }
+                }) { Text(stringResource(R.string.vod_imdb_page)) }
             }
         }
         if (error.isNotBlank()) {

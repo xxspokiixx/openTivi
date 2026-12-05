@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -83,10 +84,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.greatest.player.core.autostart.AutostartPrefs
+import com.greatest.player.core.backup.BackupManager
 import com.greatest.player.core.data.db.ChannelEntity
 import com.greatest.player.core.data.db.EpgDao
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.data.db.RecordingStatus
+import com.greatest.player.core.files.FilePrefs
 import com.greatest.player.core.domain.CatchupUrl
 import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.epg.EpgImporter
@@ -98,7 +102,11 @@ import com.greatest.player.core.parental.ParentalPrefs
 import com.greatest.player.core.player.PlaybackEngineId
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.player.PlayerFilters
+import com.greatest.player.core.playlists.PlaylistRepository
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.playlists.PlaylistWizard
+import com.greatest.player.core.playlists.WizardInput
+import com.greatest.player.core.playlists.WizardType
 import com.greatest.player.core.recording.RecordingPlan
 import com.greatest.player.core.recording.RecordingPlanPrefs
 import com.greatest.player.core.recording.RecordingRepository
@@ -107,8 +115,16 @@ import com.greatest.player.core.reminders.Reminder
 import com.greatest.player.core.reminders.ReminderScheduler
 import com.greatest.player.core.reminders.ReminderStore
 import com.greatest.player.core.search.SearchHistoryPrefs
+import com.greatest.player.core.smb.SmbConfig
+import com.greatest.player.core.smb.SmbPrefs
 import com.greatest.player.core.theme.GreatestPalette
+import com.greatest.player.core.update.UpdateChecker
+import com.greatest.player.core.update.UpdateConfig
+import com.greatest.player.core.update.UpdatePrefs
 import com.greatest.player.tv.R
+import com.greatest.player.tv.platform.TermsActivity
+import com.greatest.player.tv.platform.UpdateActivity
+import com.greatest.player.tv.platform.WebViewActivity
 import com.greatest.player.tv.ui.GreatestTvTheme
 import com.greatest.player.tv.ui.tvFocusGroup
 import com.greatest.player.tv.ui.tvFocusable
@@ -189,6 +205,27 @@ class TvMainActivity : ComponentActivity() {
     @javax.inject.Inject
     lateinit var remoteButtonPrefs: RemoteButtonPrefs
 
+    @javax.inject.Inject
+    lateinit var playlistRepository: PlaylistRepository
+
+    @javax.inject.Inject
+    lateinit var backupManager: BackupManager
+
+    @javax.inject.Inject
+    lateinit var filePrefs: FilePrefs
+
+    @javax.inject.Inject
+    lateinit var smbPrefs: SmbPrefs
+
+    @javax.inject.Inject
+    lateinit var updatePrefs: UpdatePrefs
+
+    @javax.inject.Inject
+    lateinit var updateChecker: UpdateChecker
+
+    @javax.inject.Inject
+    lateinit var autostartPrefs: AutostartPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: com.greatest.player.core.player.stats.StatsViewModel by viewModels()
@@ -233,6 +270,15 @@ class TvMainActivity : ComponentActivity() {
                         reminders = reminderStore,
                         reminderScheduler = reminderScheduler,
                         epgDao = epgDao,
+                    ),
+                    PlatformDeps(
+                        playlistRepository = playlistRepository,
+                        backupManager = backupManager,
+                        filePrefs = filePrefs,
+                        smbPrefs = smbPrefs,
+                        updatePrefs = updatePrefs,
+                        updateChecker = updateChecker,
+                        autostartPrefs = autostartPrefs,
                     ),
                     onRegisterBack = { backHandler = it },
                 )
@@ -381,20 +427,31 @@ private data class Phase3Deps(
     val epgDao: EpgDao,
 )
 
+/** Phase 5 platform services shared by the TV settings screens. */
+private data class PlatformDeps(
+    val playlistRepository: PlaylistRepository,
+    val backupManager: BackupManager,
+    val filePrefs: FilePrefs,
+    val smbPrefs: SmbPrefs,
+    val updatePrefs: UpdatePrefs,
+    val updateChecker: UpdateChecker,
+    val autostartPrefs: AutostartPrefs,
+)
+
 private const val PIN_CHANNELS = "channels"
 private const val PIN_RECORDINGS = "recordings"
 private const val PIN_SETTINGS = "settings"
 
-private enum class Section(val label: String) {
-    LIVE_TV("Live TV"),
-    GUIDE("Guide"),
-    MOVIES("Movies"),
-    TV_SHOWS("TV shows"),
-    FAVORITES("Favorites"),
-    RECORDINGS("Recordings"),
-    STATS("Stats"),
-    SETTINGS("Settings"),
-    PLAYLISTS("Playlists"),
+private enum class Section(val labelRes: Int) {
+    LIVE_TV(R.string.nav_live_tv),
+    GUIDE(R.string.nav_guide),
+    MOVIES(R.string.nav_movies),
+    TV_SHOWS(R.string.nav_tv_shows),
+    FAVORITES(R.string.nav_favorites),
+    RECORDINGS(R.string.nav_recordings),
+    STATS(R.string.nav_stats),
+    SETTINGS(R.string.nav_settings),
+    PLAYLISTS(R.string.nav_playlists),
 }
 
 @Composable
@@ -418,6 +475,7 @@ private fun TvHome(
     remotePrefs: RemoteButtonPrefs,
     navTarget: androidx.compose.runtime.MutableState<Pair<Section, Boolean>>,
     phase3: Phase3Deps,
+    platform: PlatformDeps,
     onRegisterBack: ((() -> Boolean)?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -467,7 +525,7 @@ private fun TvHome(
             ) {
                 if (sidebarExpanded) {
                     Text(
-                        text = "openTivi",
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -476,7 +534,9 @@ private fun TvHome(
                 }
                 Icon(
                     imageVector = Icons.Filled.List,
-                    contentDescription = if (sidebarExpanded) "Collapse sidebar" else "Expand sidebar",
+                    contentDescription = stringResource(
+                        if (sidebarExpanded) R.string.sidebar_collapse else R.string.sidebar_expand,
+                    ),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .size(28.dp)
@@ -485,7 +545,7 @@ private fun TvHome(
             }
             SidebarRow(
                 icon = Icons.Filled.Search,
-                label = "Search",
+                label = stringResource(R.string.action_search),
                 selected = false,
                 expanded = sidebarExpanded,
                 onClick = { section = Section.LIVE_TV },
@@ -502,7 +562,7 @@ private fun TvHome(
                     Section.SETTINGS -> Icons.Filled.Settings
                     Section.PLAYLISTS -> Icons.Filled.List
                 }
-                SidebarRow(icon, item.label, section == item, sidebarExpanded) {
+                SidebarRow(icon, stringResource(item.labelRes), section == item, sidebarExpanded) {
                     if (item == Section.SETTINGS && parentalState.hasPin &&
                         parentalPrefs.requiresPin(PIN_SETTINGS) && !sessionUnlocked
                     ) {
@@ -579,8 +639,23 @@ private fun TvHome(
                     upscalerPrefs,
                     recordingPlanPrefs,
                     remotePrefs,
+                    platform,
                 )
-                Section.PLAYLISTS -> TvPlaylists(state, viewModel)
+                Section.PLAYLISTS -> TvPlaylists(state, viewModel, platform, phase3)
+            }
+            state.message?.takeIf { it.isNotBlank() }?.let { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.shapes.small,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
         }
         if (pendingSettingsPin) {
@@ -667,20 +742,30 @@ private fun TvLiveTv(
                 onClick = viewModel::checkChannelHealth,
                 enabled = !state.healthBusy && state.channels.isNotEmpty(),
             ) {
-                Text(if (state.healthBusy) "Checking…" else "Check channels")
+                Text(
+                    if (state.healthBusy) {
+                        stringResource(R.string.health_checking)
+                    } else {
+                        stringResource(R.string.health_check)
+                    },
+                )
             }
             val summary = state.healthSummary
             if (summary.total > 0 && summary.total != summary.unchecked) {
                 Text(
-                    text = "${summary.ok}/${summary.total} ok · " +
-                        "${summary.dead + summary.timeout + summary.error} down",
+                    text = stringResource(
+                        R.string.health_summary,
+                        summary.ok,
+                        summary.total,
+                        summary.dead + summary.timeout + summary.error,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (parentalState.lockedGroups.isNotEmpty() && !sessionUnlocked) {
                 TextButton(onClick = { showPinDialog = true }) {
-                    Text("Locked (${parentalState.lockedGroups.size})")
+                    Text(stringResource(R.string.parental_locked_count, parentalState.lockedGroups.size))
                 }
             }
         }
@@ -720,17 +805,17 @@ private fun TvLiveTv(
                     .padding(8.dp)
                     .tvFocusGroup(),
             ) {
-                TvGroupRow("All playlists", group == null && !favoritesOnly) {
+                TvGroupRow(stringResource(R.string.group_all_playlists), group == null && !favoritesOnly) {
                     group = null; favoritesOnly = false
                 }
-                TvGroupRow("Favorites", favoritesOnly) {
+                TvGroupRow(stringResource(R.string.nav_favorites), favoritesOnly) {
                     favoritesOnly = true; group = null
                 }
-                TvGroupRow("All channels", false) {
+                TvGroupRow(stringResource(R.string.group_all_channels), false) {
                     group = null; favoritesOnly = false
                 }
                 Text(
-                    text = "GROUPS",
+                    text = stringResource(R.string.group_header),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 4.dp),
@@ -747,8 +832,15 @@ private fun TvLiveTv(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TvQuickCard(Icons.Filled.DateRange, "TV guide") { onOpenGuide() }
-                    TvQuickCard(Icons.Filled.PlayArrow, if (showHistory) "All channels" else "History") {
+                    TvQuickCard(Icons.Filled.DateRange, stringResource(R.string.quick_tv_guide)) { onOpenGuide() }
+                    TvQuickCard(
+                        Icons.Filled.PlayArrow,
+                        if (showHistory) {
+                            stringResource(R.string.group_all_channels)
+                        } else {
+                            stringResource(R.string.quick_history)
+                        },
+                    ) {
                         showHistory = !showHistory
                     }
                 }
@@ -933,7 +1025,8 @@ private fun TvLiveChannelRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = nowPlaying?.let { "Now: $it" } ?: channel.groupName.orEmpty(),
+                text = nowPlaying?.let { stringResource(R.string.channel_now, it) }
+                    ?: channel.groupName.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -942,7 +1035,7 @@ private fun TvLiveChannelRow(
         }
         if (status != null) {
             Text(
-                text = if (status == "ok") "OK" else "!",
+                text = if (status == "ok") stringResource(R.string.channel_health_ok) else "!",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (status == "ok") {
                     MaterialTheme.colorScheme.primary
@@ -959,7 +1052,7 @@ private fun TvLiveChannelRow(
 private fun TvEpgPanel(channel: ChannelEntity?, guide: GuideViewModel.UiState) {
     if (channel == null) {
         Text(
-            text = "Select a channel to see its guide",
+            text = stringResource(R.string.epg_select_channel),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -987,14 +1080,14 @@ private fun TvEpgPanel(channel: ChannelEntity?, guide: GuideViewModel.UiState) {
                 maxLines = 2,
             )
             Text(
-                text = "LIVE",
+                text = stringResource(R.string.epg_live),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
     }
     Text(
-        text = "PROGRAMME GUIDE",
+        text = stringResource(R.string.epg_programme_guide),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
@@ -1056,7 +1149,7 @@ private fun TvPinDialog(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
-                    label = { Text("PIN") },
+                    label = { Text(stringResource(R.string.pin_label)) },
                     singleLine = true,
                 )
                 if (locked) {
@@ -1118,7 +1211,9 @@ private fun TvRecordDurationDialog(
                 Text(stringResource(R.string.record_duration_prompt))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(15, 30, 60, 120).forEach { minutes ->
-                        TextButton(onClick = { onConfirm(minutes) }) { Text("${minutes}m") }
+                        TextButton(onClick = { onConfirm(minutes) }) {
+                            Text(stringResource(R.string.duration_minutes_short, minutes))
+                        }
                     }
                 }
                 TvRecordMarginsRow(beforeMin, afterMin, onBeforeChange, onAfterChange)
@@ -1159,7 +1254,7 @@ private fun TvRecordMarginsRow(
                             ),
                         ) {
                             Text(
-                                text = "${minutes}m",
+                                text = stringResource(R.string.duration_minutes_short, minutes),
                                 color = if (selected == minutes) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -1184,6 +1279,9 @@ private enum class SettingsDestination(val labelRes: Int) {
     PARENTAL(R.string.settings_nav_parental),
     RECORDINGS(R.string.settings_nav_recordings),
     SYNC(R.string.settings_nav_sync),
+    FILES(R.string.settings_nav_files),
+    SMB(R.string.settings_nav_smb),
+    UPDATES(R.string.settings_nav_updates),
     ABOUT(R.string.settings_nav_about),
 }
 
@@ -1203,8 +1301,10 @@ private fun TvSettings(
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
     recordingPlanPrefs: RecordingPlanPrefs,
     remotePrefs: RemoteButtonPrefs,
+    platform: PlatformDeps,
 ) {
     val settings by themePrefs.settings.collectAsState()
+    val autostartEnabled by platform.autostartPrefs.enabled.collectAsState()
     var destination by remember { mutableStateOf(SettingsDestination.GENERAL) }
     Row(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -1287,23 +1387,33 @@ private fun TvSettings(
                             }
                         }
                     }
+                    FilterChip(
+                        selected = autostartEnabled,
+                        onClick = { platform.autostartPrefs.set(!autostartEnabled) },
+                        label = { Text(stringResource(R.string.settings_autostart)) },
+                    )
                     val vodKey by vodPrefs.omdbKey.collectAsState()
                     var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
-                    Text("IMDb details (optional OMDb key)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.settings_imdb_note),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = keyInput,
                             onValueChange = { keyInput = it },
-                            label = { Text("OMDb API key") },
+                            label = { Text(stringResource(R.string.settings_omdb_key)) },
                             singleLine = true,
                             modifier = Modifier.width(420.dp),
                         )
-                        TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
+                        TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) {
+                            Text(stringResource(R.string.action_save))
+                        }
                         Text(
                             text = if (vodKey.isBlank()) {
-                                "IMDb posters and IDs work without a key"
+                                stringResource(R.string.settings_imdb_no_key)
                             } else {
-                                "Key saved"
+                                stringResource(R.string.settings_key_saved)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1311,7 +1421,7 @@ private fun TvSettings(
                     }
                 }
                 SettingsDestination.PLAYLISTS -> TvSettingsPane {
-                    TvAddPlaylistForm(viewModel, state.busy)
+                    TvAddPlaylistForm(platform.playlistRepository, phase3.epgSources, state.busy)
                 }
                 SettingsDestination.EPG -> TvSettingsPane {
                     TvSettingsEpgPanel(state, guide, phase3)
@@ -1380,6 +1490,15 @@ private fun TvSettings(
                 SettingsDestination.RECORDINGS -> TvRecordings(state, viewModel, recordingPlanPrefs)
                 SettingsDestination.SYNC -> TvSettingsPane {
                     TvSyncSection(syncPrefs, syncEngine, appScope)
+                }
+                SettingsDestination.FILES -> TvSettingsPane {
+                    TvFilesSection(platform.backupManager, platform.filePrefs, appScope)
+                }
+                SettingsDestination.SMB -> TvSettingsPane {
+                    TvSmbSection(platform.smbPrefs)
+                }
+                SettingsDestination.UPDATES -> TvSettingsPane {
+                    TvUpdateSection(platform.updatePrefs, platform.updateChecker, appScope)
                 }
                 SettingsDestination.ABOUT -> TvSettingsPane { TvSettingsAboutPanel() }
             }
@@ -1502,7 +1621,12 @@ private fun TvSettingsEpgPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "${source.name} · p${source.priority} · ${source.url}",
+                text = stringResource(
+                    R.string.epg_source_summary,
+                    source.name,
+                    source.priority,
+                    source.url,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -1746,24 +1870,350 @@ private fun TvSettingsRemotePanel(prefs: RemoteButtonPrefs) {
 }
 
 @Composable
-private fun TvSettingsAboutPanel() {
+private fun TvFilesSection(
+    backupManager: BackupManager,
+    filePrefs: FilePrefs,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
     val context = LocalContext.current
-    val versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    Text("openTivi for Android TV", style = MaterialTheme.typography.bodyLarge)
-    Text("Version: $versionName", style = MaterialTheme.typography.bodySmall)
+    val folders by filePrefs.folders.collectAsState()
+    var message by remember { mutableStateOf("") }
+    var pendingJson by remember { mutableStateOf<String?>(null) }
+    var folderTarget by remember { mutableStateOf("") }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                message = runCatching {
+                    val json = backupManager.export().getOrThrow()
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(json.toByteArray())
+                    } ?: error(context.getString(R.string.backup_no_output))
+                    context.getString(R.string.backup_exported)
+                }.getOrElse { error ->
+                    context.getString(R.string.backup_failed, error.message.orEmpty())
+                }
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.fold(
+                onSuccess = { text ->
+                    if (text != null) pendingJson = text else {
+                        message = context.getString(R.string.backup_bad_file, "")
+                    }
+                },
+                onFailure = { error ->
+                    message = context.getString(R.string.backup_bad_file, error.message.orEmpty())
+                },
+            )
+        }
+    }
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val path = uri.toString()
+            when (folderTarget) {
+                "logos" -> filePrefs.setLogos(path)
+                "recordings" -> filePrefs.setRecordings(path)
+                "backup" -> filePrefs.setBackup(path)
+            }
+            message = context.getString(R.string.files_saved, path)
+        }
+    }
+
     Text(
-        "Device: ${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        "Package: ${context.packageName}",
+        text = stringResource(R.string.backup_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { exportLauncher.launch("greatest-backup.json") }) {
+            Text(stringResource(R.string.backup_export))
+        }
+        TextButton(onClick = {
+            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }) {
+            Text(stringResource(R.string.backup_import))
+        }
+    }
+    Text(stringResource(R.string.files_folders), style = MaterialTheme.typography.titleSmall)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.files_logos, folders.logos),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { folderTarget = "logos"; folderLauncher.launch(null) }) {
+            Text(stringResource(R.string.files_pick))
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.files_recordings, folders.recordings),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { folderTarget = "recordings"; folderLauncher.launch(null) }) {
+            Text(stringResource(R.string.files_pick))
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.files_backup, folders.backup),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { folderTarget = "backup"; folderLauncher.launch(null) }) {
+            Text(stringResource(R.string.files_pick))
+        }
+    }
+    if (message.isNotBlank()) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    pendingJson?.let { json ->
+        AlertDialog(
+            onDismissRequest = { pendingJson = null },
+            title = { Text(stringResource(R.string.backup_confirm_title)) },
+            text = { Text(stringResource(R.string.backup_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        message = backupManager.import(json).fold(
+                            onSuccess = { text -> text },
+                            onFailure = { error ->
+                                context.getString(R.string.backup_failed, error.message.orEmpty())
+                            },
+                        )
+                    }
+                    pendingJson = null
+                }) {
+                    Text(stringResource(R.string.backup_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingJson = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TvSmbSection(prefs: SmbPrefs) {
+    val context = LocalContext.current
+    val config by prefs.config.collectAsState()
+    var server by remember(config) { mutableStateOf(config.server) }
+    var share by remember(config) { mutableStateOf(config.share) }
+    var user by remember(config) { mutableStateOf(config.username) }
+    var pass by remember(config) { mutableStateOf(config.password) }
+    var mac by remember(config) { mutableStateOf(config.mac) }
+    var message by remember { mutableStateOf("") }
+
+    Text(
+        text = stringResource(R.string.smb_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        value = server,
+        onValueChange = { server = it },
+        label = { Text(stringResource(R.string.smb_server)) },
+        modifier = Modifier.width(560.dp),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = share,
+        onValueChange = { share = it },
+        label = { Text(stringResource(R.string.smb_share)) },
+        modifier = Modifier.width(560.dp),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = user,
+        onValueChange = { user = it },
+        label = { Text(stringResource(R.string.smb_username)) },
+        modifier = Modifier.width(420.dp),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = pass,
+        onValueChange = { pass = it },
+        label = { Text(stringResource(R.string.smb_password)) },
+        modifier = Modifier.width(420.dp),
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+    )
+    OutlinedTextField(
+        value = mac,
+        onValueChange = { mac = it },
+        label = { Text(stringResource(R.string.smb_mac)) },
+        modifier = Modifier.width(420.dp),
+        singleLine = true,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            runCatching {
+                prefs.save(SmbConfig(server, share, user, pass, mac))
+            }.fold(
+                onSuccess = { message = context.getString(R.string.smb_saved) },
+                onFailure = { message = context.getString(R.string.smb_error, it.message.orEmpty()) },
+            )
+        }) {
+            Text(stringResource(R.string.smb_save))
+        }
+        TextButton(onClick = { prefs.clear() }) {
+            Text(stringResource(R.string.smb_clear))
+        }
+    }
+    if (message.isNotBlank()) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun TvUpdateSection(
+    prefs: UpdatePrefs,
+    checker: UpdateChecker,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val context = LocalContext.current
+    val config by prefs.config.collectAsState()
+    val current = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    var url by remember(config.updateUrl) { mutableStateOf(config.updateUrl) }
+    var message by remember { mutableStateOf("") }
+    var remote by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(config.autoCheck, config.updateUrl) {
+        if (config.autoCheck && config.updateUrl.isNotBlank()) {
+            val result = checker.check(config.updateUrl)
+            remote = result.getOrNull()
+            message = result.fold(
+                onSuccess = { version ->
+                    if (version == null) {
+                        context.getString(R.string.update_latest)
+                    } else {
+                        context.getString(R.string.update_remote, version)
+                    }
+                },
+                onFailure = { error ->
+                    context.getString(R.string.update_failed, error.message.orEmpty())
+                },
+            )
+        }
+    }
+
+    Text(
+        text = stringResource(R.string.update_current, current),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text(stringResource(R.string.update_url)) },
+        modifier = Modifier.width(560.dp),
+        singleLine = true,
+    )
+    FilterChip(
+        selected = config.autoCheck,
+        onClick = { prefs.save(config.copy(autoCheck = !config.autoCheck)) },
+        label = { Text(stringResource(R.string.update_auto_check)) },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            prefs.save(UpdateConfig(url, config.autoCheck))
+            message = context.getString(R.string.update_saved)
+        }) {
+            Text(stringResource(R.string.update_save))
+        }
+        TextButton(onClick = {
+            scope.launch {
+                val result = checker.check(url)
+                remote = result.getOrNull()
+                message = result.fold(
+                    onSuccess = { version ->
+                        if (version == null) {
+                            context.getString(R.string.update_latest)
+                        } else {
+                            context.getString(R.string.update_remote, version)
+                        }
+                    },
+                    onFailure = { error ->
+                        context.getString(R.string.update_failed, error.message.orEmpty())
+                    },
+                )
+            }
+        }, enabled = url.isNotBlank()) {
+            Text(stringResource(R.string.update_check_now))
+        }
+    }
+    if (message.isNotBlank()) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    val available = remote
+    if (available != null && UpdateChecker.isNewer(available, current)) {
+        TextButton(onClick = { UpdateActivity.start(context, available) }) {
+            Text(stringResource(R.string.update_open))
+        }
+    }
+}
+
+@Composable
+private fun TvSettingsAboutPanel() {
+    val context = LocalContext.current
+    var webUrl by remember { mutableStateOf("https://") }
+    val versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    Text(stringResource(R.string.about_app_name), style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.about_version, versionName), style = MaterialTheme.typography.bodySmall)
+    Text(
+        stringResource(R.string.about_device, Build.MANUFACTURER, Build.MODEL).trim(),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        stringResource(R.string.about_android, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        stringResource(R.string.about_package, context.packageName),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { context.startActivity(Intent(context, TermsActivity::class.java)) }) {
+            Text(stringResource(R.string.about_terms))
+        }
+    }
+    OutlinedTextField(
+        value = webUrl,
+        onValueChange = { webUrl = it },
+        label = { Text(stringResource(R.string.webview_url)) },
+        modifier = Modifier.width(560.dp),
+        singleLine = true,
+    )
+    TextButton(
+        onClick = { WebViewActivity.start(context, webUrl) },
+        enabled = webUrl.startsWith("http://") || webUrl.startsWith("https://"),
+    ) {
+        Text(stringResource(R.string.webview_open))
+    }
 }
 
 /** mpv GLSL filters and the Anime4K fallback toggle; all filters default off. */
@@ -1812,8 +2262,7 @@ private fun VideoFiltersSection(
         }
     }
     Text(
-        text = "8-0-4-1: lighter, recommended for TV/tablet. " +
-            "16-0-4-1: sharper but heavier; may drop frames on weaker GPUs.",
+        text = stringResource(R.string.filters_fsrcnnx_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1870,33 +2319,38 @@ private fun TvSyncSection(
     var url by remember(config.url) { mutableStateOf(config.url ?: "") }
     var token by remember(config.token) { mutableStateOf(config.token ?: "") }
 
-    Text("Sync (favorites + resume across devices)", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.sync_title), style = MaterialTheme.typography.titleSmall)
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text("Server URL") },
+        label = { Text(stringResource(R.string.sync_server_url)) },
         singleLine = true,
         modifier = Modifier.width(560.dp),
     )
     OutlinedTextField(
         value = token,
         onValueChange = { token = it },
-        label = { Text("Token") },
+        label = { Text(stringResource(R.string.sync_token)) },
         singleLine = true,
         modifier = Modifier.width(560.dp),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { syncPrefs.save(url, token) }) { Text("Save") }
+        TextButton(onClick = { syncPrefs.save(url, token) }) {
+            Text(stringResource(R.string.action_save))
+        }
         TextButton(onClick = {
             syncPrefs.save(url, token)
             appScope.launch { syncEngine.syncNow(force = true) }
-        }) { Text("Sync now") }
+        }) { Text(stringResource(R.string.sync_now)) }
         Text(
             text = status.ifBlank {
                 if (config.enabled) {
-                    "Last sync: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(config.lastSyncAt))}"
+                    stringResource(
+                        R.string.sync_last,
+                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(config.lastSyncAt)),
+                    )
                 } else {
-                    "Device: ${config.deviceId}"
+                    stringResource(R.string.sync_device, config.deviceId)
                 }
             },
             style = MaterialTheme.typography.bodySmall,
@@ -1921,18 +2375,21 @@ private fun TvParentalSection(
     var removeDialog by remember { mutableStateOf(false) }
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
 
-    Text("Parental control", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.parental_title), style = MaterialTheme.typography.titleSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!parental.hasPin) {
             TextButton(onClick = { pinDialog = true; pin = ""; confirm = ""; pinError = false }) {
-                Text("Set PIN")
+                Text(stringResource(R.string.parental_pin_set))
             }
         } else {
             TextButton(onClick = { pinDialog = true; pin = ""; confirm = ""; pinError = false }) {
-                Text("Change PIN")
+                Text(stringResource(R.string.parental_pin_change))
             }
             TextButton(onClick = { removeDialog = true }) {
-                Text("Remove PIN", color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.parental_pin_remove),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
@@ -1940,13 +2397,13 @@ private fun TvParentalSection(
     if (parental.hasPin) {
         if (groups.isEmpty()) {
             Text(
-                "No groups in the active playlist.",
+                stringResource(R.string.parental_no_groups),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(
-                "Locked groups (hidden until unlocked with the PIN):",
+                stringResource(R.string.parental_locked_groups),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1999,24 +2456,24 @@ private fun TvParentalSection(
     if (pinDialog) {
         AlertDialog(
             onDismissRequest = { pinDialog = false },
-            title = { Text("Set parental PIN") },
+            title = { Text(stringResource(R.string.parental_pin_set_title)) },
             text = {
                 Column {
                     OutlinedTextField(
                         value = pin,
                         onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
-                        label = { Text("PIN (4+ digits)") },
+                        label = { Text(stringResource(R.string.parental_pin_hint)) },
                         singleLine = true,
                     )
                     OutlinedTextField(
                         value = confirm,
                         onValueChange = { confirm = it.filter { c -> c.isDigit() }.take(8) },
-                        label = { Text("Confirm PIN") },
+                        label = { Text(stringResource(R.string.parental_pin_confirm)) },
                         singleLine = true,
                     )
                     if (pinError) {
                         Text(
-                            text = "PINs must match and have 4+ digits",
+                            text = stringResource(R.string.parental_pin_error),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -2031,10 +2488,12 @@ private fun TvParentalSection(
                     } else {
                         pinError = true
                     }
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { pinDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { pinDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -2042,16 +2501,18 @@ private fun TvParentalSection(
     if (removeDialog) {
         AlertDialog(
             onDismissRequest = { removeDialog = false },
-            title = { Text("Remove parental PIN?") },
-            text = { Text("All groups unlock and the PIN is deleted.") },
+            title = { Text(stringResource(R.string.parental_pin_remove_title)) },
+            text = { Text(stringResource(R.string.parental_pin_remove_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     parentalPrefs.setPin(null)
                     removeDialog = false
-                }) { Text("Remove") }
+                }) { Text(stringResource(R.string.action_remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { removeDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { removeDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -2061,19 +2522,26 @@ private fun TvParentalSection(
 private fun TvStats(state: com.greatest.player.core.player.stats.StatsViewModel.UiState) {    val watchMin = state.summary.totalWatchMs / 60_000
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = "Playback stats",
+            text = stringResource(R.string.stats_title),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "${state.summary.sessions} sessions · ${watchMin} min watched · " +
-                "${state.summary.totalBuffering} buffering events · " +
-                "${state.summary.totalErrors} errors",
+            text = stringResource(
+                R.string.stats_summary,
+                state.summary.sessions,
+                watchMin,
+                state.summary.totalBuffering,
+                state.summary.totalErrors,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.rows.isEmpty()) {
-            Text("Play something to collect stats.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(R.string.stats_empty),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.rows, key = { it.stats.id }) { row ->
@@ -2086,15 +2554,20 @@ private fun TvStats(state: com.greatest.player.core.player.stats.StatsViewModel.
                 ) {
                     Column {
                         Text(
-                            text = row.channelName ?: "Unknown channel",
+                            text = row.channelName ?: stringResource(R.string.stats_unknown_channel),
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
                             text = DateFormat.getDateTimeInstance(
                                 DateFormat.SHORT, DateFormat.SHORT,
                             ).format(Date(stats.startedAt)) +
-                                " · ${stats.engine} · ${stats.watchDurationMs / 60_000} min · " +
-                                "${stats.bufferingCount} buffering · ${stats.errorCount} errors",
+                                stringResource(
+                                    R.string.stats_row_detail,
+                                    stats.engine,
+                                    stats.watchDurationMs / 60_000,
+                                    stats.bufferingCount,
+                                    stats.errorCount,
+                                ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2153,7 +2626,10 @@ private fun TvRecordings(
             }
         }
         if (state.recordings.isEmpty()) {
-            Text("No recordings yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(R.string.recordings_empty),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -2173,8 +2649,13 @@ private fun TvRecordings(
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
                                 Text(
-                                    text = "${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(recording.startAt))} · " +
-                                        "${recording.durationMs / 60_000} min · ${recording.status}",
+                                    text = stringResource(
+                                        R.string.recordings_summary,
+                                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                            .format(Date(recording.startAt)),
+                                        recording.durationMs / 60_000,
+                                        recording.status,
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2208,7 +2689,7 @@ private fun TvChannelGrid(
     onRecord: ((ChannelEntity) -> Unit)? = null,
 ) {
     if (channels.isEmpty()) {
-        Text("No channels", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.channels_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     LazyVerticalGrid(
@@ -2278,13 +2759,16 @@ private fun TvChannelGrid(
                                 onClick = { onRecord!!(channel) },
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                             ) {
-                                Text("REC", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    stringResource(R.string.channel_record_short),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                             }
                         }
                     }
                     state.epgNow[channel.tvgId]?.let {
                         Text(
-                            text = "Now: $it",
+                            text = stringResource(R.string.channel_now, it),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -2380,14 +2864,14 @@ private fun TvGuideScreen(
                 .padding(8.dp)
                 .tvFocusGroup(),
         ) {
-            TvGroupRow("All channels", category == null && !favoritesOnly) {
+            TvGroupRow(stringResource(R.string.group_all_channels), category == null && !favoritesOnly) {
                 category = null; favoritesOnly = false
             }
-            TvGroupRow("Favorites", favoritesOnly) {
+            TvGroupRow(stringResource(R.string.nav_favorites), favoritesOnly) {
                 favoritesOnly = true; category = null
             }
             Text(
-                text = "GROUPS",
+                text = stringResource(R.string.group_header),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 4.dp),
@@ -2551,10 +3035,13 @@ private fun TvGuideScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "${block.startLabel} – " +
-                        (selectionStop?.let {
+                    text = stringResource(
+                        R.string.epg_time_range,
+                        block.startLabel,
+                        selectionStop?.let {
                             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))
-                        }.orEmpty()),
+                        }.orEmpty(),
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -2576,7 +3063,7 @@ private fun TvGuideScreen(
                             ),
                         ) {
                             Text(
-                                text = "${minutes}m",
+                                text = stringResource(R.string.duration_minutes_short, minutes),
                                 color = if (minutesBefore == minutes) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -2603,7 +3090,11 @@ private fun TvGuideScreen(
         val start = block.startMs
         val stop = block.stopMs
         if (start != null && stop != null) {
-            val programmeName = "${row.channelName} — ${block.title}"
+            val programmeName = stringResource(
+                R.string.epg_programme_name,
+                row.channelName,
+                block.title,
+            )
             AlertDialog(
                 onDismissRequest = { pendingRecord = null },
                 title = { Text(stringResource(R.string.record_schedule_title)) },
@@ -2685,7 +3176,12 @@ private fun healthColor(status: String): Color = when (status) {
 }
 
 @Composable
-private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistViewModel) {
+private fun TvPlaylists(
+    state: PlaylistViewModel.UiState,
+    viewModel: PlaylistViewModel,
+    platform: PlatformDeps,
+    phase3: Phase3Deps,
+) {
     var pendingDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
     var showAdd by remember { mutableStateOf(false) }
 
@@ -2696,17 +3192,23 @@ private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistVie
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Playlists",
+                text = stringResource(R.string.nav_playlists),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
             TextButton(onClick = { showAdd = !showAdd }) {
-                Text(if (showAdd) "Close" else "Add playlist")
+                Text(
+                    if (showAdd) {
+                        stringResource(R.string.action_close)
+                    } else {
+                        stringResource(R.string.wizard_submit)
+                    },
+                )
             }
         }
 
         if (showAdd) {
-            TvAddPlaylistForm(viewModel, state.busy)
+            TvAddPlaylistForm(platform.playlistRepository, phase3.epgSources, state.busy)
             Spacer(modifier = Modifier.height(12.dp))
         }
 
@@ -2741,14 +3243,19 @@ private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistVie
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "${state.channelCounts[playlist.id] ?: 0} channels" +
-                                    if (isActive) " · Active" else "",
+                                text = stringResource(
+                                    R.string.playlist_channel_count,
+                                    state.channelCounts[playlist.id] ?: 0,
+                                ) + if (isActive) stringResource(R.string.playlist_active_suffix) else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         TextButton(onClick = { pendingDelete = playlist }) {
-                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                            Text(
+                                stringResource(R.string.action_delete),
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
@@ -2759,111 +3266,208 @@ private fun TvPlaylists(state: PlaylistViewModel.UiState, viewModel: PlaylistVie
     pendingDelete?.let { playlist ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete playlist?") },
+            title = { Text(stringResource(R.string.playlist_delete_title)) },
             text = {
-                Text("\"${playlist.name}\" and its channels and guide data will be removed.")
+                Text(stringResource(R.string.playlist_delete_text, playlist.name))
             },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deletePlaylist(playlist.id)
                     pendingDelete = null
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
 }
 
-private enum class TvSetupMode { M3U, XTREAM }
+private enum class TvSetupMode(val labelRes: Int, val wizardType: WizardType) {
+    M3U(R.string.wizard_m3u, WizardType.M3U),
+    XTREAM(R.string.wizard_xtream, WizardType.XTREAM),
+    STALKER(R.string.wizard_stalker, WizardType.STALKER),
+    FLUSSONIC(R.string.wizard_flussonic, WizardType.FLUSSONIC),
+}
 
 @Composable
-private fun TvAddPlaylistForm(viewModel: PlaylistViewModel, busy: Boolean) {
+private fun TvAddPlaylistForm(
+    repository: PlaylistRepository,
+    epgSources: EpgSourcePrefs,
+    busy: Boolean,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var mode by remember { mutableStateOf(TvSetupMode.M3U) }
     var url by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var epgUrl by remember { mutableStateOf("") }
+    var localContent by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    val localFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.fold(
+                onSuccess = { text ->
+                    localContent = text.orEmpty()
+                    message = context.getString(R.string.wizard_local_ready)
+                },
+                onFailure = { error ->
+                    message = context.getString(R.string.wizard_file_error, error.message.orEmpty())
+                },
+            )
+        }
+    }
+    val canSubmit = !busy && when (mode) {
+        TvSetupMode.XTREAM -> url.isNotBlank() && user.isNotBlank()
+        else -> url.isNotBlank() || localContent.isNotBlank()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { mode = TvSetupMode.M3U }) {
-                Text(
-                    "M3U URL",
-                    color = if (mode == TvSetupMode.M3U) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            TextButton(onClick = { mode = TvSetupMode.XTREAM }) {
-                Text(
-                    "Xtream Codes",
-                    color = if (mode == TvSetupMode.XTREAM) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TvSetupMode.entries.forEach { option ->
+                FilterChip(
+                    selected = mode == option,
+                    onClick = { mode = option },
+                    label = { Text(stringResource(option.labelRes)) },
                 )
             }
         }
-
-        when (mode) {
-            TvSetupMode.M3U -> {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Playlist URL (M3U)") },
-                    modifier = Modifier.width(560.dp),
-                    singleLine = true,
+        if (!PlaylistWizard.isSupportedType(mode.wizardType)) {
+            Text(
+                text = stringResource(R.string.wizard_stalker_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = {
+                Text(
+                    stringResource(
+                        if (mode == TvSetupMode.XTREAM) R.string.wizard_server else R.string.wizard_url,
+                    ),
                 )
-            }
-
-            TvSetupMode.XTREAM -> {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text("Server (e.g. mypanel.tv:8080)") },
-                    modifier = Modifier.width(560.dp),
-                    singleLine = true,
-                )
+            },
+            modifier = Modifier.width(560.dp),
+            singleLine = true,
+        )
+        if (mode == TvSetupMode.XTREAM || mode == TvSetupMode.STALKER) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = user,
                     onValueChange = { user = it },
-                    label = { Text("Username") },
+                    label = { Text(stringResource(R.string.wizard_username)) },
                     modifier = Modifier.width(270.dp),
                     singleLine = true,
                 )
                 OutlinedTextField(
                     value = pass,
                     onValueChange = { pass = it },
-                    label = { Text("Password") },
+                    label = { Text(stringResource(R.string.wizard_password)) },
                     modifier = Modifier.width(270.dp),
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                 )
             }
         }
-
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                localContent = clipboard.getText()?.text.orEmpty()
+                message = context.getString(R.string.wizard_pasted)
+            }) {
+                Text(stringResource(R.string.wizard_paste))
+            }
+            TextButton(onClick = { localFileLauncher.launch(arrayOf("*/*")) }) {
+                Text(stringResource(R.string.wizard_local_file))
+            }
+        }
+        if (localContent.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.wizard_local_ready),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.wizard_name)) },
+            modifier = Modifier.width(420.dp),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = epgUrl,
+            onValueChange = { epgUrl = it },
+            label = { Text(stringResource(R.string.wizard_epg_url)) },
+            modifier = Modifier.width(560.dp),
+            singleLine = true,
+        )
         TextButton(
             onClick = {
-                when (mode) {
-                    TvSetupMode.M3U -> viewModel.addPlaylist(url)
-                    TvSetupMode.XTREAM -> viewModel.addXtreamPlaylist(host, user, pass)
+                val input = WizardInput(
+                    type = mode.wizardType,
+                    url = url,
+                    name = name,
+                    username = user,
+                    password = pass,
+                    epgUrl = epgUrl.ifBlank { null },
+                    localContent = localContent.ifBlank { null },
+                )
+                val invalid = PlaylistWizard.validate(input)
+                if (invalid != null) {
+                    message = invalid
+                } else {
+                    message = ""
+                    scope.launch {
+                        val result = PlaylistWizard.submit(repository, input)
+                        result.onSuccess { text ->
+                            val sourceUrl = input.epgUrl?.trim()?.takeIf { it.isNotEmpty() }
+                            if (sourceUrl != null) {
+                                runCatching {
+                                    epgSources.add(
+                                        input.name.ifBlank {
+                                            context.getString(R.string.wizard_epg_default_name)
+                                        },
+                                        sourceUrl,
+                                    )
+                                }.onFailure { error ->
+                                    message = context.getString(
+                                        R.string.wizard_epg_error,
+                                        error.message.orEmpty(),
+                                    )
+                                }
+                            }
+                            if (message.isBlank()) message = text
+                        }.onFailure { error ->
+                            message = context.getString(R.string.wizard_failed, error.message.orEmpty())
+                        }
+                        url = ""
+                        user = ""
+                        pass = ""
+                        name = ""
+                        epgUrl = ""
+                        localContent = ""
+                    }
                 }
-                url = ""
-                host = ""
-                user = ""
-                pass = ""
             },
-            enabled = !busy && when (mode) {
-                TvSetupMode.M3U -> url.isNotBlank()
-                TvSetupMode.XTREAM -> host.isNotBlank() && user.isNotBlank()
-            },
+            enabled = canSubmit,
         ) {
-            Text("Load playlist")
+            Text(stringResource(R.string.wizard_submit))
+        }
+        if (message.isNotBlank()) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
