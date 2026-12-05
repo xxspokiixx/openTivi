@@ -22,8 +22,20 @@ interface EnginePlayer {
 
     fun release()
 
-    /** Toggle Anime4K post-processing at runtime (no-op on engines without effects). */
+    /** Apply the shared filter toggle: mpv adds light FSRCNNX, Exo enables Anime4K. */
     fun setUpscalerEnabled(enabled: Boolean) = Unit
+
+    /** Re-apply the current filter selection without restarting playback. */
+    fun refreshFilters() = Unit
+
+    /** Streams available in the current playback session (empty when unsupported). */
+    fun tracks(): List<PlayerTrack> = emptyList()
+
+    /** Select a stream; ids and labels come from [tracks]. */
+    fun selectTrack(track: PlayerTrack): Boolean = false
+
+    /** Change how video is fitted into the output surface. */
+    fun setAspect(mode: AspectMode) = Unit
 
     /** Play/pause from the shared overlay controls (no-op on engines without it). */
     fun setPlaying(playing: Boolean) = Unit

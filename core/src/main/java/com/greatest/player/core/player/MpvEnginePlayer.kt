@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -36,6 +35,7 @@ class MpvEnginePlayer(
     private var attachedSurface: Surface? = null
     private var shaderProblemListener: ((String) -> Unit)? = null
     private var shaderProblemHandled = false
+    private var upscalerEnabled = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val logObserver = object : MPVLib.LogObserver {
@@ -126,7 +126,9 @@ class MpvEnginePlayer(
     }
 
     private fun applyShaders() {
-        val names = MpvShaders.resolve(shaderPrefs.state.value)
+        val names = PlayerFilters.resolve(
+            shaderPrefs.state.value, upscalerEnabled, PlaybackEngineId.MPV,
+        ).shaders
         val paths = if (names.isEmpty()) {
             ""
         } else {
@@ -142,6 +144,11 @@ class MpvEnginePlayer(
             }.joinToString(":")
         }
         MPVLib.setPropertyString("glsl-shaders", paths)
+    }
+
+    override fun setUpscalerEnabled(enabled: Boolean) {
+        upscalerEnabled = enabled
+        applyShaders()
     }
 
     override fun setPlaying(playing: Boolean) {
@@ -163,7 +170,58 @@ class MpvEnginePlayer(
         ((MPVLib.getPropertyDouble("duration") ?: 0.0) * 1000).toLong().coerceAtLeast(0)
 
     /** Reapply filters after the user changes them without restarting playback. */
-    suspend fun refreshShaders() = withContext(Dispatchers.Main) { applyShaders() }
+    override fun refreshFilters() {
+        applyShaders()
+    }
+
+    override fun tracks(): List<PlayerTrack> = runCatching {
+        val count = MPVLib.getPropertyInt("track-list/count") ?: return@runCatching emptyList()
+        (0 until count).mapNotNull { index ->
+            val prefix = "track-list/$index/"
+            val kind = when (MPVLib.getPropertyString("${prefix}type")) {
+                "audio" -> TrackKind.AUDIO
+                "sub" -> TrackKind.SUBTITLE
+                "video" -> TrackKind.VIDEO
+                else -> return@mapNotNull null
+            }
+            val id = MPVLib.getPropertyInt("${prefix}id") ?: (index + 1)
+            val label = MPVLib.getPropertyString("${prefix}title")
+                ?.takeIf { it.isNotBlank() }
+                ?: MPVLib.getPropertyString("${prefix}lang")
+                    ?.takeIf { it.isNotBlank() }
+                ?: "$kind $id"
+            val selected = MPVLib.getPropertyBoolean("${prefix}selected")
+                ?: (MPVLib.getPropertyString("${prefix}selected") == "yes")
+            PlayerTrack(id, kind, label, selected)
+        }
+    }.getOrDefault(emptyList())
+
+    override fun selectTrack(track: PlayerTrack): Boolean = runCatching {
+        val property = when (track.type) {
+            TrackKind.AUDIO -> "aid"
+            TrackKind.SUBTITLE -> "sid"
+            TrackKind.VIDEO -> "vid"
+        }
+        MPVLib.command("set", property, if (track.id > 0) track.id.toString() else "no")
+        true
+    }.getOrDefault(false)
+
+    override fun setAspect(mode: AspectMode) {
+        MPVLib.setOptionString(
+            "keepaspect-window",
+            if (mode == AspectMode.FILL) "no" else "yes",
+        )
+        MPVLib.setPropertyString("video-aspect-override", "no")
+        when (mode) {
+            AspectMode.ZOOM -> MPVLib.setPropertyDouble("video-zoom", 0.25)
+            AspectMode.ORIGINAL -> {
+                MPVLib.setPropertyDouble("video-zoom", 0.0)
+                MPVLib.setPropertyDouble("video-pan-x", 0.0)
+                MPVLib.setPropertyDouble("video-pan-y", 0.0)
+            }
+            AspectMode.FIT, AspectMode.FILL -> MPVLib.setPropertyDouble("video-zoom", 0.0)
+        }
+    }
 
     override fun bufferingCount(): Int = bufferingCount
 

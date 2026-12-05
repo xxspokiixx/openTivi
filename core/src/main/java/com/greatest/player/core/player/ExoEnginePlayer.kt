@@ -1,9 +1,12 @@
 package com.greatest.player.core.player
 
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -39,6 +42,8 @@ class ExoEnginePlayer(
     private var readyFired = false
     private var bufferingCount = 0
     private var errorCount = 0
+    private var upscalerEnabled = initialUpscalerEnabled
+    private var trackRefs: List<Pair<Tracks.Group, Int>> = emptyList()
 
     init {
         playerView.player = player
@@ -73,7 +78,74 @@ class ExoEnginePlayer(
 
     /** Anime4K is opt-in: two full-resolution shader passes per frame drop frames on weaker GPUs. */
     override fun setUpscalerEnabled(enabled: Boolean) {
-        player.setVideoEffects(if (enabled) upscaler.effects() else emptyList())
+        upscalerEnabled = enabled
+        refreshFilters()
+    }
+
+    /** Media3 allows changing effects after prepare(), so no restart is needed. */
+    override fun refreshFilters() {
+        player.setVideoEffects(if (upscalerEnabled) upscaler.effects() else emptyList())
+    }
+
+    override fun tracks(): List<PlayerTrack> {
+        val refs = mutableListOf<Pair<Tracks.Group, Int>>()
+        val tracks = mutableListOf<PlayerTrack>()
+        player.currentTracks.groups.forEach { group ->
+            val kind = when (group.type) {
+                C.TRACK_TYPE_AUDIO -> TrackKind.AUDIO
+                C.TRACK_TYPE_TEXT -> TrackKind.SUBTITLE
+                C.TRACK_TYPE_VIDEO -> TrackKind.VIDEO
+                else -> return@forEach
+            }
+            for (index in 0 until group.length) {
+                refs += group to index
+                val format = group.getTrackFormat(index)
+                val label = listOfNotNull(
+                    format.label?.takeIf { it.isNotBlank() },
+                    format.language?.takeIf { it.isNotBlank() },
+                ).joinToString(" / ").ifBlank { "$kind ${refs.size}" }
+                tracks += PlayerTrack(
+                    id = refs.size,
+                    type = kind,
+                    label = label,
+                    selected = group.isTrackSelected(index),
+                )
+            }
+        }
+        trackRefs = refs
+        return tracks
+    }
+
+    override fun selectTrack(track: PlayerTrack): Boolean {
+        if (track.id <= 0) {
+            if (track.type != TrackKind.SUBTITLE) return false
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            return true
+        }
+        val (group, index) = trackRefs.getOrNull(track.id - 1) ?: return false
+        val type = when (track.type) {
+            TrackKind.AUDIO -> C.TRACK_TYPE_AUDIO
+            TrackKind.SUBTITLE -> C.TRACK_TYPE_TEXT
+            TrackKind.VIDEO -> C.TRACK_TYPE_VIDEO
+        }
+        return runCatching {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(type, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+                .build()
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun setAspect(mode: AspectMode) {
+        player.setVideoScalingMode(
+            when (mode) {
+                AspectMode.FIT, AspectMode.ORIGINAL -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                AspectMode.FILL, AspectMode.ZOOM -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            },
+        )
     }
 
     override fun setPlaying(playing: Boolean) {

@@ -27,6 +27,7 @@ import com.greatest.player.core.playlists.PlaybackRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,6 +79,13 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         liveBottom?.visibility = View.GONE
     }
     private var overlayChannels: List<com.greatest.player.core.data.db.ChannelEntity> = emptyList()
+    private var fxBadge: TextView? = null
+    private var upscalerButton: Button? = null
+    private var sleepText: TextView? = null
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private var sleepRunnable: Runnable? = null
+    private var sleepDeadlineMs = 0L
+    private var sleepRemainingMs = 0L
 
     @Inject
     lateinit var navInjector: java.util.Optional<PlayerNavigation>
@@ -90,12 +98,20 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     @Inject
     lateinit var castInjector: java.util.Optional<CastController>
 
+    @Inject
+    lateinit var remoteButtonPrefs: com.greatest.player.core.remotebuttons.RemoteButtonPrefs
+
+    @Inject
+    lateinit var recordingRepository: com.greatest.player.core.recording.RecordingRepository
+
     private var engine: EnginePlayer? = null
     private var pendingEngines: List<PlaybackEngineId> = emptyList()
     private var currentEngineId: PlaybackEngineId? = null
     private var url: String? = null
+    private var originalUrl: String? = null
     private var channelId: Long = -1L
     private var channelName: String = ""
+    private var isVod = false
     private var castController: CastController? = null
     private var resumeMs = 0L
     private var started = false
@@ -113,7 +129,12 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         super.onCreate(savedInstanceState)
         url = intent.getStringExtra(EXTRA_URL)
         channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
-        channelName = intent.getStringExtra(EXTRA_NAME) ?: ""
+        channelName = intent.getStringExtra(EXTRA_TITLE)
+            ?.takeIf { it.isNotBlank() }
+            ?: intent.getStringExtra(EXTRA_NAME)
+            ?: ""
+        isVod = intent.getBooleanExtra(EXTRA_IS_VOD, false)
+        originalUrl = url
         if (url.isNullOrEmpty()) {
             finish()
             return
@@ -175,6 +196,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         val controller = playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_controller)
         controller?.addView(
             Button(this).apply {
+                upscalerButton = this
                 text = if (upscalerPrefs.enabled.value) "4K ON" else "4K OFF"
                 textSize = 12f
                 setBackgroundColor(Color.argb(180, 8, 32, 54))
@@ -183,7 +205,6 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                     val enabled = text == "4K OFF"
                     text = if (enabled) "4K ON" else "4K OFF"
                     upscalerPrefs.setEnabled(enabled)
-                    engine?.setUpscalerEnabled(enabled)
                 }
             },
             FrameLayout.LayoutParams(
@@ -213,12 +234,188 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 addCastRouteButton()
             }
 
+        // Filters are reapplied in place: changing a preference never restarts playback,
+        // and the badge follows the engine actually in use.
+        lifecycleScope.launch {
+            shaderPrefs.state.collect {
+                engine?.refreshFilters()
+                updateFxBadge()
+            }
+        }
+        lifecycleScope.launch {
+            upscalerPrefs.enabled.collect { enabled ->
+                upscalerButton?.text = if (enabled) "4K ON" else "4K OFF"
+                engine?.setUpscalerEnabled(enabled)
+                engine?.refreshFilters()
+                updateFxBadge()
+            }
+        }
+
         if (navInjector.isPresent) {
             // TiviMate-style bottom control strip on the phone (S2 ui-polish).
             addPlayerControls()
-        } else if (channelId > 0) {
-            // TV player: 4.jpeg-style programme strip while a live channel plays.
+        } else if (channelId > 0 || isVod) {
+            // Same full overlay for live channels and VOD (S5).
             addLivePlaybackOverlay()
+        }
+    }
+
+    private fun activeEngine(): PlaybackEngineId =
+        currentEngineId ?: PlaybackEngineId.MPV
+
+    private fun updateFxBadge() {
+        fxBadge?.text = PlayerFilters.resolve(
+            shaderPrefs.state.value, upscalerPrefs.enabled.value, activeEngine(),
+        ).badge
+    }
+
+    /** Remote actions are honored while playing; unmapped keys keep default handling. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val key = when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                android.view.KeyEvent.KEYCODE_ENTER -> "ok"
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> "dpad_up"
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "dpad_down"
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> "dpad_left"
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> "dpad_right"
+                android.view.KeyEvent.KEYCODE_BACK -> "back"
+                else -> null
+            }
+            if (key != null) {
+                val lookup = if (key == "ok" && event.repeatCount > 0) "${key}_long" else key
+                when (remoteButtonPrefs.actions.value[lookup]) {
+                    "Select" -> Unit
+                    "Rewind" -> {
+                        engine?.seekTo((engine?.currentPositionMs() ?: 0L) - 10_000L)
+                        return true
+                    }
+                    "Forward" -> {
+                        engine?.seekTo((engine?.currentPositionMs() ?: 0L) + 10_000L)
+                        return true
+                    }
+                    "Back" -> {
+                        finish()
+                        return true
+                    }
+                    "Info" -> {
+                        overlayHideHandler.removeCallbacks(hideOverlayRunnable)
+                        liveTop?.visibility = View.VISIBLE
+                        liveBottom?.visibility = View.VISIBLE
+                        overlayHideHandler.postDelayed(hideOverlayRunnable, 4_000)
+                        return true
+                    }
+                    "Guide" -> {
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        if (launch != null) {
+                            launch.putExtra("goto_section", "GUIDE")
+                            launch.addFlags(
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                            )
+                            startActivity(launch)
+                            finish()
+                        }
+                        return launch != null
+                    }
+                    "Record" -> {
+                        if (channelId > 0 && url != null) {
+                            lifecycleScope.launch {
+                                recordingRepository.schedule(
+                                    channelId, channelName, url!!,
+                                    System.currentTimeMillis(), 30 * 60_000L,
+                                )
+                            }
+                            Toast.makeText(this, "Recording scheduled", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this, "Recording is available for live TV", Toast.LENGTH_SHORT).show()
+                        }
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private var secondUrl: String? = null
+    private var usingSecondSource = false
+
+    /** S7 assumption: alternate between the current source and a configured second URL. */
+    private fun showMultiViewDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Second stream URL"
+            setText(secondUrl.orEmpty())
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Multi-view")
+            .setView(input)
+            .setPositiveButton(if (secondUrl == null) "Set" else "Switch") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isBlank()) return@setPositiveButton
+                if (secondUrl != value) {
+                    secondUrl = value
+                    usingSecondSource = true
+                } else {
+                    usingSecondSource = !usingSecondSource
+                }
+                val target = if (usingSecondSource) secondUrl else originalUrl
+                if (!target.isNullOrBlank()) {
+                    url = target
+                    engine?.start(target)
+                    Toast.makeText(this@PlayerActivity, "Source switched", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                secondUrl = null
+                usingSecondSource = false
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Main-thread sleep timer: ticks once a second, then pauses and hides the overlay. */
+    private fun scheduleSleep(minutes: Long) {
+        cancelSleep()
+        sleepRemainingMs = minutes * 60_000L
+        sleepDeadlineMs = System.currentTimeMillis() + sleepRemainingMs
+        val runnable = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                sleepRemainingMs = sleepDeadlineMs - System.currentTimeMillis()
+                if (sleepRemainingMs <= 0) {
+                    sleepRemainingMs = 0L
+                    sleepRunnable = null
+                    overlayPlaying = false
+                    engine?.setPlaying(false)
+                    hideOverlayRunnable.run()
+                    updateSleepText()
+                } else {
+                    updateSleepText()
+                    sleepHandler.postDelayed(this, 1_000L)
+                }
+            }
+        }
+        sleepRunnable = runnable
+        updateSleepText()
+        sleepHandler.postDelayed(runnable, 1_000L)
+    }
+
+    private fun cancelSleep() {
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
+        sleepDeadlineMs = 0L
+        sleepRemainingMs = 0L
+        updateSleepText()
+    }
+
+    private fun updateSleepText() {
+        val active = sleepRunnable != null
+        sleepText?.text = if (!active) {
+            "Sleep: off"
+        } else {
+            val seconds = sleepRemainingMs / 1_000L
+            "Sleep: ${seconds / 60}m ${seconds % 60}s"
         }
     }
 
@@ -240,6 +437,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             return
         }
         currentEngineId = next
+        updateFxBadge()
         hideErrorOverlay()
         textureView.visibility = if (next == PlaybackEngineId.MPV) {
             View.VISIBLE
@@ -275,6 +473,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 if (resumeMs > 0) created.seekTo(resumeMs)
             }
         }
+        // A fallback engine (or a restart) must inherit the current filter selection.
+        created.setUpscalerEnabled(upscalerPrefs.enabled.value)
+        created.refreshFilters()
         engine = created
         // A bad URI or a dead panel can throw synchronously; treat it as engine failure.
         runCatching { created.start(uri) }
@@ -392,6 +593,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         controlsJob?.cancel()
         controlsJob = null
         overlayHideHandler.removeCallbacks(hideOverlayRunnable)
+        cancelSleep()
         castController?.removeListener(castListener)
         castController = null
         releaseEngine()
@@ -491,14 +693,24 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.END
         }
         val fx = TextView(this).apply {
+            fxBadge = this
             textSize = 12f
             setTextColor(Color.parseColor("#5CB4F2"))
             gravity = Gravity.CENTER
         }
+        val sleep = TextView(this).apply {
+            sleepText = this
+            textSize = 12f
+            setTextColor(Color.parseColor("#A9CCE8"))
+            gravity = Gravity.END
+        }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         header.addView(group, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         header.addView(fx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(sleep, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         header.addView(clock, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        updateFxBadge()
+        updateSleepText()
         val name = TextView(this).apply {
             text = channelName
             textSize = 30f
@@ -606,6 +818,55 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             topMargin = dp(6)
         })
 
+        fun textButton(label: String, action: () -> Unit) = Button(this).apply {
+            text = label
+            textSize = 11f
+            setBackgroundColor(Color.parseColor("#1B517F"))
+            setTextColor(Color.WHITE)
+            setOnClickListener { action() }
+        }
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tools.addView(textButton("Tracks") {
+            val tracks = engine?.tracks().orEmpty()
+            if (tracks.isEmpty()) {
+                Toast.makeText(this@PlayerActivity, "No tracks available", Toast.LENGTH_SHORT).show()
+                return@textButton
+            }
+            val options = mutableListOf<Pair<String, PlayerTrack?>>()
+            if (tracks.any { it.type == TrackKind.SUBTITLE }) {
+                options += "Subtitles: Off" to PlayerTrack(0, TrackKind.SUBTITLE, "Off", false)
+            }
+            tracks.forEach { track ->
+                options += "${track.type}: ${track.label}${if (track.selected) " •" else ""}" to track
+            }
+            android.app.AlertDialog.Builder(this@PlayerActivity)
+                .setTitle("Tracks")
+                .setItems(options.map { it.first }.toTypedArray()) { _, which ->
+                    options[which].second?.let { engine?.selectTrack(it) }
+                }
+                .show()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        tools.addView(textButton("Aspect") {
+            val modes = AspectMode.entries
+            android.app.AlertDialog.Builder(this@PlayerActivity)
+                .setTitle("Aspect")
+                .setItems(modes.map { it.name }.toTypedArray()) { _, which ->
+                    engine?.setAspect(modes[which])
+                }
+                .show()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        listOf(10L, 30L, 60L).forEach { minutes ->
+            tools.addView(textButton("Sleep ${minutes}m") { scheduleSleep(minutes) },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        tools.addView(textButton("Sleep off") { cancelSleep() },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        tools.addView(textButton("Multi-view") { showMultiViewDialog() },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bottom.addView(tools, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
+
         fun sectionCard(label: String, icon: Int, section: String) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -685,10 +946,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             while (true) {
                 clock.text = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
                     .format(java.util.Date())
-                val activeFx = MpvShaders.resolve(shaderPrefs.state.value).map {
-                    it.substringBefore('.')
-                }
-                fx.text = if (activeFx.isEmpty()) "" else "FX: ${activeFx.joinToString("+")}"
+                updateFxBadge()
                 engine?.let { current ->
                     val pos = current.currentPositionMs().coerceAtLeast(0)
                     val dur = current.durationMs()
@@ -708,8 +966,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 .associateBy { it.tvgId }
             val current = channels.firstOrNull { it.id == channelId }
             val nowTitle = current?.let { epg[it.tvgId]?.title }
-            group.text = current?.groupName?.takeIf { it.isNotBlank() } ?: "Group 1"
-            programme.text = nowTitle ?: "LIVE"
+            group.text = current?.groupName?.takeIf { it.isNotBlank() }
+                ?: if (isVod) "VOD" else "Group 1"
+            programme.text = nowTitle ?: if (isVod) "ON DEMAND" else "LIVE"
             epgTitle.text = nowTitle ?: channelName
             val currentEpg = current?.let { epg[it.tvgId] }
             epgMeta.text = listOfNotNull(
@@ -893,13 +1152,24 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_CHANNEL_ID = "extra_channel_id"
         private const val EXTRA_NAME = "extra_name"
+        private const val EXTRA_IS_VOD = "extra_is_vod"
+        private const val EXTRA_TITLE = "extra_title"
 
-        fun start(context: Context, url: String, channelId: Long = -1L, name: String = "") {
+        fun start(
+            context: Context,
+            url: String,
+            channelId: Long = -1L,
+            name: String = "",
+            isVod: Boolean = false,
+            title: String? = null,
+        ) {
             context.startActivity(
                 Intent(context, PlayerActivity::class.java)
                     .putExtra(EXTRA_URL, url)
                     .putExtra(EXTRA_CHANNEL_ID, channelId)
                     .putExtra(EXTRA_NAME, name)
+                    .putExtra(EXTRA_IS_VOD, isVod)
+                    .putExtra(EXTRA_TITLE, title)
             )
         }
     }
