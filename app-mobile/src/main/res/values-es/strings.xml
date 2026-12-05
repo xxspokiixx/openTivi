@@ -48,4 +48,26 @@
     <string name="settings_reminders_empty">No hay recordatorios</string>
     <string name="settings_reminders_remove">Eliminar</string>
     <string name="settings_pin_current">PIN actual</string>
+    <string name="settings_filters_preview">Vista previa: MPV: %1$s · EXO: %2$s</string>
+    <string name="settings_filters_note">Los shaders exclusivos de mpv requieren el motor MPV, que se intenta primero en TV en vivo y VOD; Exo solo aplica Anime4K.</string>
+    <string name="record_before">Antes (min)</string>
+    <string name="record_after">Después (min)</string>
+    <string name="guide_record_title">Grabar %1$s</string>
+    <string name="guide_record_save">Programar</string>
+    <string name="settings_scheduled_title">Grabaciones programadas</string>
+    <string name="settings_scheduled_empty">No hay grabaciones programadas</string>
+    <string name="settings_scheduled_item">%1$s · %2$d min · antes %3$d / después %4$d min</string>
+    <string name="settings_scheduled_remove">Eliminar</string>
+    <string name="settings_remote_title">Botones del control remoto</string>
+    <string name="settings_remote_note">Aplica a la navegación de TV y del reproductor; esta interfaz táctil solo edita la asignación.</string>
+    <string name="settings_remote_change">Cambiar</string>
+    <string name="settings_remote_reset">Restaurar valores predeterminados</string>
+    <string name="settings_remote_action">Acción para %1$s</string>
+    <string name="remote_key_ok">OK</string>
+    <string name="remote_key_up">D-pad arriba</string>
+    <string name="remote_key_down">D-pad abajo</string>
+    <string name="remote_key_left">D-pad izquierda</string>
+    <string name="remote_key_right">D-pad derecha</string>
+    <string name="remote_key_back">Atrás</string>
+    <string name="remote_long_press">pulsación larga</string>
 </resources>

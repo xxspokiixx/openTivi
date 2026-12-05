@@ -68,7 +68,9 @@ fun MobileVodScreen(viewModel: VodViewModel, modifier: Modifier = Modifier) {
             viewModel = viewModel,
             scope = scope,
             onBack = { selected = null },
-            onPlay = { url, name -> PlayerActivity.start(context, url, name = name) },
+            onPlay = { url, name ->
+                PlayerActivity.start(context, url, name = name, isVod = true, title = name)
+            },
             modifier = modifier,
         )
     } else {

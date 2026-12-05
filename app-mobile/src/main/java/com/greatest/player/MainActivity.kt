@@ -64,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,9 +84,13 @@ import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.domain.ChannelFilter
 import com.greatest.player.core.player.PlayerActivity
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.recording.RecordingPlan
+import com.greatest.player.core.recording.RecordingPlanPrefs
+import com.greatest.player.core.recording.RecordingRepository
 import com.greatest.player.core.guide.GuideViewModel
 import com.greatest.player.core.player.stats.StatsViewModel
 import com.greatest.player.guide.GuideScreenContent
+import com.greatest.player.guide.RecordMarginsRow
 import com.greatest.player.playlists.PlaylistsActivity
 import com.greatest.player.recordings.RecordingsActivity
 import com.greatest.player.ui.GreatestTheme
@@ -117,6 +122,11 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
+    @Inject
+    lateinit var recordingPlanPrefs: RecordingPlanPrefs
+
+    @Inject
+    lateinit var recordingRepository: RecordingRepository
 
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
@@ -136,6 +146,8 @@ class MainActivity : ComponentActivity() {
                     parentalPrefs,
                     searchHistoryPrefs,
                     guidePrefs,
+                    recordingPlanPrefs,
+                    recordingRepository,
                     onFavoritesChanged = { syncEngine.requestSync(appScope) },
                     initialTab = initialTab,
                 )
@@ -179,6 +191,8 @@ private fun MainScreen(
     parentalPrefs: com.greatest.player.core.parental.ParentalPrefs,
     searchHistoryPrefs: com.greatest.player.core.search.SearchHistoryPrefs,
     guidePrefs: com.greatest.player.core.guide.GuidePrefs,
+    recordingPlanPrefs: RecordingPlanPrefs,
+    recordingRepository: RecordingRepository,
     onFavoritesChanged: () -> Unit = {},
     initialTab: Tab = Tab.LIVE_TV,
 ) {
@@ -197,6 +211,32 @@ private fun MainScreen(
             block()
         } else {
             pendingGate = action to block
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+
+    /** Persists the plan for display, then schedules the alarm with its full margins. */
+    fun scheduleRecording(
+        channelId: Long,
+        name: String,
+        url: String,
+        startAt: Long,
+        durationMs: Long,
+        beforeMin: Int,
+        afterMin: Int,
+    ) {
+        val plan = RecordingPlan(channelId, name, url, startAt, durationMs, beforeMin, afterMin)
+        recordingPlanPrefs.add(plan)
+        scope.launch {
+            val fireAt = RecordingPlanPrefs.fireAt(plan)
+            recordingRepository.schedule(
+                channelId = channelId,
+                name = name,
+                url = url,
+                startAt = fireAt,
+                durationMs = RecordingPlanPrefs.endAt(plan) - fireAt,
+            )
         }
     }
 
@@ -247,9 +287,11 @@ private fun MainScreen(
             tab == Tab.GUIDE -> Column(Modifier.padding(padding)) {
                 GuideScreenContent(
                     state = guideState,
-                    onRecordProgramme = { channelId, name, url, startAt, stopAt ->
+                    onRecordProgramme = { channelId, name, url, startAt, stopAt, before, after ->
                         requirePin("record") {
-                            viewModel.recordProgramme(channelId, name, url, startAt, stopAt)
+                            scheduleRecording(
+                                channelId, name, url, startAt, stopAt - startAt, before, after,
+                            )
                         }
                     },
                     tvgIdByChannelId = state.channels.mapNotNull { channel ->
@@ -275,6 +317,7 @@ private fun MainScreen(
                 searchHistoryPrefs = searchHistoryPrefs,
                 onOpenPlaylists = { PlaylistsActivity.start(context) },
                 onShowAdd = { showAdd = true },
+                onScheduleRecording = ::scheduleRecording,
                 modifier = Modifier.padding(padding),
                 onFavoritesChanged = onFavoritesChanged,
             )
@@ -364,6 +407,7 @@ private fun LiveTvPane(
     searchHistoryPrefs: com.greatest.player.core.search.SearchHistoryPrefs,
     onOpenPlaylists: () -> Unit,
     onShowAdd: () -> Unit,
+    onScheduleRecording: (Long, String, String, Long, Long, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     onFavoritesChanged: () -> Unit = {},
 ) {
@@ -564,9 +608,17 @@ private fun LiveTvPane(
         RecordDurationDialog(
             channelName = channel.name,
             onDismiss = { recordTarget = null },
-            onConfirm = { minutes ->
+            onConfirm = { minutes, before, after ->
                 recordTarget = null
-                viewModel.recordChannel(channel.id, channel.name, channel.url, minutes)
+                onScheduleRecording(
+                    channel.id,
+                    channel.name,
+                    channel.url,
+                    System.currentTimeMillis(),
+                    minutes * 60_000L,
+                    before,
+                    after,
+                )
             },
         )
     }
@@ -645,15 +697,22 @@ private fun PinDialog(
 private fun RecordDurationDialog(
     channelName: String,
     onDismiss: () -> Unit,
-    onConfirm: (minutes: Int) -> Unit,
+    onConfirm: (minutes: Int, before: Int, after: Int) -> Unit,
 ) {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    var before by remember { mutableStateOf(0) }
+    var after by remember { mutableStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Record \"$channelName\"") },
-        text = { Text("How long should the recording run?") },
+        text = {
+            Column {
+                Text("How long should the recording run?")
+                RecordMarginsRow(before, after, { before = it }, { after = it })
+            }
+        },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(15, 30, 60, 120).forEach { minutes ->
@@ -661,7 +720,7 @@ private fun RecordDurationDialog(
                         if (Build.VERSION.SDK_INT >= 33) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        onConfirm(minutes)
+                        onConfirm(minutes, before, after)
                     }) { Text("${minutes}m") }
                 }
             }

@@ -48,4 +48,26 @@
     <string name="settings_reminders_empty">No reminders</string>
     <string name="settings_reminders_remove">Remove</string>
     <string name="settings_pin_current">Current PIN</string>
+    <string name="settings_filters_preview">Preview — MPV: %1$s · EXO: %2$s</string>
+    <string name="settings_filters_note">mpv-only shaders require the MPV engine, tried first for live TV and VOD; Exo only applies Anime4K.</string>
+    <string name="record_before">Before (min)</string>
+    <string name="record_after">After (min)</string>
+    <string name="guide_record_title">Record %1$s</string>
+    <string name="guide_record_save">Schedule</string>
+    <string name="settings_scheduled_title">Scheduled recordings</string>
+    <string name="settings_scheduled_empty">No scheduled recordings</string>
+    <string name="settings_scheduled_item">%1$s · %2$d min · before %3$d / after %4$d min</string>
+    <string name="settings_scheduled_remove">Remove</string>
+    <string name="settings_remote_title">Remote buttons</string>
+    <string name="settings_remote_note">Applies to TV/player key handling; this touch UI only edits the mapping.</string>
+    <string name="settings_remote_change">Change</string>
+    <string name="settings_remote_reset">Restore defaults</string>
+    <string name="settings_remote_action">Action for %1$s</string>
+    <string name="remote_key_ok">OK</string>
+    <string name="remote_key_up">D-pad up</string>
+    <string name="remote_key_down">D-pad down</string>
+    <string name="remote_key_left">D-pad left</string>
+    <string name="remote_key_right">D-pad right</string>
+    <string name="remote_key_back">Back</string>
+    <string name="remote_long_press">long press</string>
 </resources>

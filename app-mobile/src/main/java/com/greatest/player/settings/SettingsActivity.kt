@@ -56,8 +56,12 @@ import com.greatest.player.core.epg.EpgSourcePrefs
 import com.greatest.player.core.guide.GuidePrefs
 import com.greatest.player.core.parental.ParentalPrefs
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.player.PlaybackEngineId
+import com.greatest.player.core.player.PlayerFilters
+import com.greatest.player.core.recording.RecordingPlanPrefs
 import com.greatest.player.core.reminders.ReminderScheduler
 import com.greatest.player.core.reminders.ReminderStore
+import com.greatest.player.core.remotebuttons.RemoteButtonPrefs
 import com.greatest.player.core.theme.AccentPalette
 import com.greatest.player.core.theme.BackgroundPalette
 import com.greatest.player.core.theme.ThemeDensity
@@ -120,6 +124,12 @@ class SettingsActivity : ComponentActivity() {
     @Inject
     lateinit var database: GreatestDatabase
 
+    @Inject
+    lateinit var recordingPlanPrefs: RecordingPlanPrefs
+
+    @Inject
+    lateinit var remoteButtonPrefs: RemoteButtonPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,6 +152,8 @@ class SettingsActivity : ComponentActivity() {
                     reminderStore,
                     reminderScheduler,
                     database,
+                    recordingPlanPrefs,
+                    remoteButtonPrefs,
                     onClose = { finish() },
                 )
             }
@@ -172,6 +184,8 @@ fun SettingsScreen(
     reminderStore: ReminderStore,
     reminderScheduler: ReminderScheduler,
     database: GreatestDatabase,
+    recordingPlanPrefs: RecordingPlanPrefs,
+    remoteButtonPrefs: RemoteButtonPrefs,
     onClose: () -> Unit,
 ) {
     val settings by themePrefs.settings.collectAsState()
@@ -285,6 +299,8 @@ fun SettingsScreen(
 
         RemindersSection(reminderStore, reminderScheduler)
 
+        ScheduledRecordingsSection(recordingPlanPrefs, viewModel)
+
         val vodKey by vodPrefs.omdbKey.collectAsState()
         var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
         Text(
@@ -304,6 +320,8 @@ fun SettingsScreen(
         }
 
         VideoFiltersSection(shaderPrefs, upscalerPrefs)
+
+        RemoteButtonsSection(remoteButtonPrefs)
     }
 }
 
@@ -315,6 +333,8 @@ private fun VideoFiltersSection(
 ) {
     val filters by shaderPrefs.state.collectAsState()
     val anime4k by upscalerPrefs.enabled.collectAsState()
+    val mpvPreview = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.MPV)
+    val exoPreview = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.EXOPLAYER)
     Text(
         text = "Video filters (mpv)",
         style = MaterialTheme.typography.titleSmall,
@@ -384,6 +404,17 @@ private fun VideoFiltersSection(
             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
             selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
         ),
+    )
+    Text(
+        text = stringResource(R.string.settings_filters_preview, mpvPreview.badge, exoPreview.badge),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    Text(
+        text = stringResource(R.string.settings_filters_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
     )
 }
 
@@ -694,6 +725,137 @@ private fun RemindersSection(
                 store.remove(reminder.id)
             }) { Text(stringResource(R.string.settings_reminders_remove)) }
         }
+    }
+}
+
+/** Scheduled plans from SharedPreferences; the matching Room entry owns the alarm. */
+@Composable
+private fun ScheduledRecordingsSection(
+    planPrefs: RecordingPlanPrefs,
+    viewModel: PlaylistViewModel,
+) {
+    val plans by planPrefs.plans.collectAsState()
+    val state by viewModel.uiState.collectAsState()
+    Text(
+        text = stringResource(R.string.settings_scheduled_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    if (plans.isEmpty()) {
+        Text(
+            text = stringResource(R.string.settings_scheduled_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    plans.forEach { plan ->
+        val fireAt = RecordingPlanPrefs.fireAt(plan)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = plan.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.settings_scheduled_item,
+                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(fireAt)),
+                        (RecordingPlanPrefs.endAt(plan) - fireAt) / 60_000,
+                        plan.beforeMin,
+                        plan.afterMin,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = {
+                state.recordings.firstOrNull {
+                    it.channelId == plan.channelId && it.startAt == fireAt
+                }?.let { viewModel.deleteRecording(it.id) }
+                planPrefs.remove(plan)
+            }) { Text(stringResource(R.string.settings_scheduled_remove)) }
+        }
+    }
+}
+
+/** Touch-only editor for the mapping consumed by TV/player key handling. */
+@Composable
+private fun RemoteButtonsSection(prefs: RemoteButtonPrefs) {
+    val actions by prefs.actions.collectAsState()
+    var editing by remember { mutableStateOf<String?>(null) }
+    Text(
+        text = stringResource(R.string.settings_remote_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Text(
+        text = stringResource(R.string.settings_remote_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    prefs.orderedKeys().forEach { key ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = remoteButtonKeyLabel(key),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            Text(actions[key].orEmpty(), style = MaterialTheme.typography.labelSmall)
+            TextButton(onClick = { editing = key }) {
+                Text(stringResource(R.string.settings_remote_change))
+            }
+        }
+    }
+    TextButton(onClick = { prefs.resetDefaults() }) {
+        Text(stringResource(R.string.settings_remote_reset))
+    }
+    editing?.let { key ->
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(stringResource(R.string.settings_remote_action, remoteButtonKeyLabel(key))) },
+            text = {
+                Column {
+                    RemoteButtonPrefs.defaults().values.distinct().sorted().forEach { action ->
+                        TextButton(onClick = {
+                            prefs.set(key, action)
+                            editing = null
+                        }) { Text(action) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { editing = null }) {
+                    Text(stringResource(R.string.guide_remind_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun remoteButtonKeyLabel(key: String): String {
+    val base = when (key.removeSuffix("_long")) {
+        "ok" -> stringResource(R.string.remote_key_ok)
+        "dpad_up" -> stringResource(R.string.remote_key_up)
+        "dpad_down" -> stringResource(R.string.remote_key_down)
+        "dpad_left" -> stringResource(R.string.remote_key_left)
+        "dpad_right" -> stringResource(R.string.remote_key_right)
+        "back" -> stringResource(R.string.remote_key_back)
+        else -> key
+    }
+    return if (key.endsWith("_long")) {
+        "$base · ${stringResource(R.string.remote_long_press)}"
+    } else {
+        base
     }
 }
 

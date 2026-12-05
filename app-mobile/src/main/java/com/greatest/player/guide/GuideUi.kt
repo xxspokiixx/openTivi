@@ -52,7 +52,10 @@ import java.util.UUID
 @Composable
 fun GuideScreenContent(
     state: com.greatest.player.core.guide.GuideViewModel.UiState,
-    onRecordProgramme: ((channelId: Long, name: String, url: String, startAt: Long, stopAt: Long) -> Unit)? = null,
+    onRecordProgramme: ((
+        channelId: Long, name: String, url: String,
+        startAt: Long, stopAt: Long, beforeMin: Int, afterMin: Int,
+    ) -> Unit)? = null,
     tvgIdByChannelId: Map<Long, String> = emptyMap(),
     activePlaylistId: Long = -1L,
     guidePrefs: com.greatest.player.core.guide.GuidePrefs? = null,
@@ -67,6 +70,7 @@ fun GuideScreenContent(
     }
     val hScroll = rememberScrollState()
     var remindTarget by remember { mutableStateOf<ReminderDraft?>(null) }
+    var recordTarget by remember { mutableStateOf<RecordDraft?>(null) }
 
     Column {
         // Tick header over the blocks area: each label sits at its timeline offset,
@@ -92,8 +96,23 @@ fun GuideScreenContent(
                 onRecordProgramme = onRecordProgramme,
                 tvgId = tvgIdByChannelId[row.channelId] ?: row.channelName,
                 onRemind = { remindTarget = it },
+                onRecordRequest = { recordTarget = it },
             )
         }
+    }
+
+    recordTarget?.let { draft ->
+        RecordMarginsDialog(
+            title = stringResource(R.string.guide_record_title, draft.name),
+            onDismiss = { recordTarget = null },
+            onConfirm = { before, after ->
+                onRecordProgramme?.invoke(
+                    draft.channelId, draft.name, draft.url, draft.startAt, draft.stopAt,
+                    before, after,
+                )
+                recordTarget = null
+            },
+        )
     }
 
     remindTarget?.let { draft ->
@@ -116,6 +135,74 @@ private data class ReminderDraft(
     val startAt: Long,
     val channelName: String,
 )
+
+private data class RecordDraft(
+    val channelId: Long,
+    val name: String,
+    val url: String,
+    val startAt: Long,
+    val stopAt: Long,
+)
+
+/** Before/after margin picker shared by guide scheduling and the live record dialog. */
+@Composable
+internal fun RecordMarginsRow(
+    before: Int,
+    after: Int,
+    onBefore: (Int) -> Unit,
+    onAfter: (Int) -> Unit,
+) {
+    val choices = listOf(0, 5, 10)
+    Text(
+        text = stringResource(R.string.record_before),
+        style = MaterialTheme.typography.labelSmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { value ->
+            FilterChip(
+                selected = before == value,
+                onClick = { onBefore(value) },
+                label = { Text("$value") },
+            )
+        }
+    }
+    Text(
+        text = stringResource(R.string.record_after),
+        style = MaterialTheme.typography.labelSmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { value ->
+            FilterChip(
+                selected = after == value,
+                onClick = { onAfter(value) },
+                label = { Text("$value") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordMarginsDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onConfirm: (before: Int, after: Int) -> Unit,
+) {
+    var before by remember { mutableStateOf(0) }
+    var after by remember { mutableStateOf(0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { RecordMarginsRow(before, after, { before = it }, { after = it }) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(before, after) }) {
+                Text(stringResource(R.string.guide_record_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.guide_remind_cancel)) }
+        },
+    )
+}
 
 /** Minutes-before chooser; writes through ReminderStore and arms the exact alarm. */
 @Composable
@@ -202,9 +289,13 @@ private fun ReminderDialog(
 private fun GuideRowView(
     row: GuideLayout.Row,
     hScroll: ScrollState,
-    onRecordProgramme: ((channelId: Long, name: String, url: String, startAt: Long, stopAt: Long) -> Unit)?,
+    onRecordProgramme: ((
+        channelId: Long, name: String, url: String,
+        startAt: Long, stopAt: Long, beforeMin: Int, afterMin: Int,
+    ) -> Unit)?,
     tvgId: String,
     onRemind: (ReminderDraft) -> Unit,
+    onRecordRequest: (RecordDraft) -> Unit,
 ) {
     val context = LocalContext.current
     val now = System.currentTimeMillis()
@@ -262,12 +353,14 @@ private fun GuideRowView(
                                             PlayerActivity.start(context, url, row.channelId, row.channelName)
                                         }
                                     } else if (onRecordProgramme != null) {
-                                        onRecordProgramme(
-                                            row.channelId,
-                                            "${row.channelName} — ${block.title}",
-                                            row.channelUrl,
-                                            start,
-                                            stop,
+                                        onRecordRequest(
+                                            RecordDraft(
+                                                channelId = row.channelId,
+                                                name = "${row.channelName} — ${block.title}",
+                                                url = row.channelUrl,
+                                                startAt = start,
+                                                stopAt = stop,
+                                            ),
                                         )
                                     }
                                 }
