@@ -107,6 +107,12 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     @Inject
     lateinit var recordingRepository: com.greatest.player.core.recording.RecordingRepository
 
+    @Inject
+    lateinit var multiViewPrefs: com.greatest.player.core.player.MultiViewPrefs
+
+    @Inject
+    lateinit var sleepTimerPrefs: com.greatest.player.core.player.SleepTimerPrefs
+
     private var engine: EnginePlayer? = null
     private var pendingEngines: List<PlaybackEngineId> = emptyList()
     private var currentEngineId: PlaybackEngineId? = null
@@ -122,8 +128,14 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private var sessionStartedAt = 0L
 
     private lateinit var root: FrameLayout
+    private lateinit var panels: LinearLayout
+    private lateinit var panelA: FrameLayout
+    private lateinit var panelB: FrameLayout
     private lateinit var playerView: PlayerView
     private lateinit var textureView: TextureView
+    private var secondPlayerView: PlayerView? = null
+    private var secondLabel: TextView? = null
+    private var secondEngine: EnginePlayer? = null
     private var mpvSurface: android.view.Surface? = null
     private var surfacePendingStart = false
     private var errorOverlay: LinearLayout? = null
@@ -147,22 +159,68 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         root = FrameLayout(this).also { setContentView(it) }
+        panels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(
+            panels,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        panelA = FrameLayout(this)
+        panelB = FrameLayout(this).apply { visibility = View.GONE }
+        panels.addView(
+            panelA,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
+        )
+        panels.addView(
+            panelB,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
+        )
         playerView = PlayerView(this)
         textureView = TextureView(this)
-        root.addView(
+        panelA.addView(
             playerView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
-        root.addView(
+        panelA.addView(
             textureView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
+        secondPlayerView = PlayerView(this).apply { useController = false }
+        panelB.addView(
+            secondPlayerView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        secondLabel = TextView(this).apply {
+            text = "Exo"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.argb(160, 8, 32, 54))
+            val d = resources.displayMetrics.density
+            setPadding((6 * d).toInt(), (4 * d).toInt(), (6 * d).toInt(), (4 * d).toInt())
+        }
+        panelB.addView(
+            secondLabel,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            ).apply {
+                topMargin = (8 * resources.displayMetrics.density).toInt()
+                leftMargin = (8 * resources.displayMetrics.density).toInt()
+            },
+        )
+        applyMultiViewLayout()
         // mpv renders into the TextureView surface; ExoPlayer uses PlayerView.
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(
@@ -171,6 +229,11 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 height: Int,
             ) {
                 mpvSurface = android.view.Surface(surfaceTexture)
+                if (engine is MpvEnginePlayer && !url.isNullOrBlank()) {
+                    // Resizing/reorienting the panels recreates the TextureView surface;
+                    // restart the primary stream so mpv renders into the new one.
+                    runCatching { engine?.start(url!!) }
+                }
                 if (surfacePendingStart) {
                     surfacePendingStart = false
                     startCurrentEngine()
@@ -345,56 +408,113 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private var secondUrl: String? = null
-    private var secondChannelName: String? = null
-    private var usingSecondSource = false
+    /** Two panels play at once: primary keeps its engine, secondary is a private Exo engine. */
+    private fun applyMultiViewLayout() {
+        val mode = multiViewPrefs.state.value.mode
+        panels.orientation = if (mode == com.greatest.player.core.player.MultiViewLayout.STACKED) {
+            LinearLayout.VERTICAL
+        } else {
+            LinearLayout.HORIZONTAL
+        }
+        val weights = com.greatest.player.core.player.MultiViewPrefs.weights(mode)
+        val vertical = panels.orientation == LinearLayout.VERTICAL
+        listOf(panelA to weights.first, panelB to weights.second).forEach { (panel, weight) ->
+            (panel.layoutParams as LinearLayout.LayoutParams).apply {
+                this.weight = weight
+                if (vertical) {
+                    width = LinearLayout.LayoutParams.MATCH_PARENT
+                    height = 0
+                } else {
+                    width = 0
+                    height = LinearLayout.LayoutParams.MATCH_PARENT
+                }
+            }
+        }
+        panelA.requestLayout()
+        panelB.requestLayout()
+    }
 
-    /** Pick a channel from the existing guide, grouped by category, as the second source. */
+    private fun releaseSecondPanel() {
+        secondEngine?.release()
+        secondEngine = null
+        panelB.visibility = View.GONE
+        applyMultiViewLayout()
+    }
+
+    private fun startSecondPanel(target: String, name: String) {
+        val view = secondPlayerView ?: return
+        releaseSecondPanel()
+        val created = runCatching {
+            engineFactory.create(PlaybackEngineId.EXOPLAYER, view, textureView)
+        }.getOrElse { error ->
+            Toast.makeText(this, "Second panel failed: ${error.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        created.onError = { message ->
+            runOnUiThread {
+                Toast.makeText(this, "Second panel: $message", Toast.LENGTH_LONG).show()
+            }
+        }
+        created.setUpscalerEnabled(upscalerPrefs.enabled.value)
+        created.refreshFilters()
+        secondEngine = created
+        secondLabel?.text = "Exo · $name"
+        multiViewPrefs.setSecond(target, name)
+        panelB.visibility = View.VISIBLE
+        applyMultiViewLayout()
+        runCatching { created.start(target) }
+            .onFailure {
+                Toast.makeText(this, "Second panel could not start", Toast.LENGTH_LONG).show()
+                releaseSecondPanel()
+            }
+    }
+
+    /** Category -> channel picker plus a layout selector; second panel uses Exo. */
     private fun showMultiViewDialog() {
         if (overlayChannels.isEmpty()) {
             Toast.makeText(this, "No channels available", Toast.LENGTH_SHORT).show()
             return
         }
         val groups = overlayChannels
-            .map { it.groupName?.takeIf { name -> name.isNotBlank() } ?: "Other" }
+            .map { it.groupName?.takeIf { it.isNotBlank() } ?: "Other" }
             .distinct()
             .sorted()
+        val modes = com.greatest.player.core.player.MultiViewLayout.entries
         val builder = android.app.AlertDialog.Builder(this)
-            .setTitle("Multi-view")
+            .setTitle("Multi-view - choose layout")
+            .setItems(modes.map { it.name.replace('_', ' ') }.toTypedArray()) { _, which ->
+                val mode = modes[which]
+                multiViewPrefs.setMode(mode)
+                applyMultiViewLayout()
+                showChannelPicker(groups)
+            }
+            .setNeutralButton("Close second panel") { _, _ ->
+                releaseSecondPanel()
+                multiViewPrefs.clear()
+            }
+            .setNegativeButton("Cancel", null)
+        builder.show()
+    }
+
+    private fun showChannelPicker(groups: List<String>) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Second panel - category")
             .setItems(groups.toTypedArray()) { _, which ->
                 val category = groups[which]
                 val members = overlayChannels.filter {
-                    (it.groupName?.takeIf { name -> name.isNotBlank() } ?: "Other") == category
+                    (it.groupName?.takeIf { it.isNotBlank() } ?: "Other") == category
                 }
-                android.app.AlertDialog.Builder(this@PlayerActivity)
+                android.app.AlertDialog.Builder(this)
                     .setTitle(category)
                     .setItems(members.map { it.name }.toTypedArray()) { _, index ->
                         val channel = members[index]
-                        secondUrl = channel.url
-                        secondChannelName = channel.name
-                        usingSecondSource = true
-                        switchSource(channel.url, channel.name)
+                        startSecondPanel(channel.url, channel.name)
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
             }
             .setNegativeButton("Cancel", null)
-        if (secondUrl != null) {
-            builder.setNeutralButton("Back to original") { _, _ ->
-                usingSecondSource = false
-                originalUrl?.let { switchSource(it, originalChannelName) }
-            }
-        }
-        builder.show()
-    }
-
-    private fun switchSource(target: String, name: String) {
-        url = target
-        channelName = name
-        overlayNameText?.text = name
-        overlayEpgTitle?.text = name
-        engine?.start(target)
-        Toast.makeText(this, "Playing $name", Toast.LENGTH_SHORT).show()
+            .show()
     }
 
     /** Main-thread sleep timer: ticks once a second, then pauses and hides the overlay. */
@@ -420,6 +540,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             }
         }
         sleepRunnable = runnable
+        sleepTimerPrefs.start(minutes.toInt())
         updateSleepText()
         sleepHandler.postDelayed(runnable, 1_000L)
     }
@@ -429,6 +550,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         sleepRunnable = null
         sleepDeadlineMs = 0L
         sleepRemainingMs = 0L
+        sleepTimerPrefs.clear()
         updateSleepText()
     }
 
@@ -619,6 +741,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         cancelSleep()
         castController?.removeListener(castListener)
         castController = null
+        releaseSecondPanel()
         releaseEngine()
         super.onDestroy()
     }
@@ -1008,6 +1131,13 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             overlayChannels = playbackRepository.recent()
                 .mapNotNull { position -> channels.firstOrNull { it.id == position.channelId } }
                 .distinctBy { it.id }
+            val savedMultiView = multiViewPrefs.state.value
+            if (savedMultiView.enabled && !savedMultiView.secondUrl.isNullOrBlank()) {
+                startSecondPanel(
+                    savedMultiView.secondUrl,
+                    savedMultiView.secondName ?: "Second panel",
+                )
+            }
             overlayChannels.forEachIndexed { index, channel ->
                 val logo = channel.logo
                 channelCards.addView(LinearLayout(this@PlayerActivity).apply {

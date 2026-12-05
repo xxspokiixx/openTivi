@@ -6,7 +6,7 @@ import java.net.URLDecoder
 /** `player://` deep links (S4 v0.2): direct playback or playlist addition. */
 sealed interface DeepLink {
     /** Plays a stream URL directly, outside any playlist. */
-    data class Play(val url: String, val name: String?) : DeepLink
+    data class Play(val url: String, val name: String?, val vod: Boolean = false) : DeepLink
 
     /** Adds an M3U playlist. */
     data class Add(val url: String, val name: String?) : DeepLink
@@ -33,7 +33,11 @@ object DeepLinks {
             val url = params["url"]?.takeIf { it.isNotBlank() } ?: return null
             val name = params["name"]?.takeIf { it.isNotBlank() }
             when (uri.host) {
-                "play" -> DeepLink.Play(url, name)
+                "play" -> DeepLink.Play(
+                url = url,
+                name = name,
+                vod = params["vod"]?.equals("true", ignoreCase = true) == true,
+            )
                 "add" -> DeepLink.Add(url, name)
                 else -> null
             }
