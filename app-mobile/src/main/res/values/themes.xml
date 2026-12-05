@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Greatest" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Greatest" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/MobileWindowAnimation</item>
+    </style>
+
+    <style name="MobileWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
+        <item name="android:activityCloseEnterAnimation">@anim/fade_in</item>
+    </style>
 
     <style name="Theme.Greatest.Player" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>

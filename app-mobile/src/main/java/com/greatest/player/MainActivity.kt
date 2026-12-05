@@ -67,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -149,9 +150,13 @@ class MainActivity : ComponentActivity() {
     private val statsViewModel: StatsViewModel by viewModels()
     private val vodViewModel: VodViewModel by viewModels()
 
+    private lateinit var tabState: MutableState<Tab>
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val initialTab = if (intent.getStringExtra(EXTRA_TAB) == "stats") Tab.STATS else Tab.LIVE_TV
+        tabState = mutableStateOf(
+            if (intent.getStringExtra(EXTRA_TAB) == "stats") Tab.STATS else Tab.LIVE_TV,
+        )
         setContent {
             GreatestTheme(themePrefs) {
                 MainScreen(
@@ -167,7 +172,7 @@ class MainActivity : ComponentActivity() {
                     playlistRepository,
                     epgSourcePrefs,
                     onFavoritesChanged = { syncEngine.requestSync(appScope) },
-                    initialTab = initialTab,
+                    tabState = tabState,
                 )
             }
         }
@@ -181,11 +186,20 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
-    /** `player://play` / `player://add` deep links (S4 v0.2). */
+    /** `goto_section` tab selection plus `player://play` / `player://add` deep links (S4 v0.2). */
     private fun handleDeepLink(intent: Intent?) {
+        when (intent?.getStringExtra("goto_section")) {
+            "GUIDE" -> tabState.value = Tab.GUIDE
+            "HISTORY" -> tabState.value = Tab.LIVE_TV
+        }
         when (val link = com.greatest.player.core.domain.DeepLinks.parse(intent?.dataString)) {
             is com.greatest.player.core.domain.DeepLink.Play ->
-                PlayerActivity.start(this, link.url, name = link.name ?: "")
+                PlayerActivity.start(
+                    this, link.url,
+                    name = link.name ?: "",
+                    isVod = link.vod,
+                    title = link.name,
+                )
             is com.greatest.player.core.domain.DeepLink.Add ->
                 viewModel.addPlaylist(link.url, link.name)
             null -> Unit
@@ -213,14 +227,14 @@ private fun MainScreen(
     recordingRepository: RecordingRepository,
     playlistRepository: PlaylistRepository,
     epgSourcePrefs: EpgSourcePrefs,
+    tabState: MutableState<Tab>,
     onFavoritesChanged: () -> Unit = {},
-    initialTab: Tab = Tab.LIVE_TV,
 ) {
     val state by viewModel.uiState.collectAsState()
     val guideState by guideViewModel.state.collectAsState()
     val statsState by statsViewModel.state.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var tab by remember { mutableStateOf(initialTab) }
+    var tab by tabState
     var showAdd by remember { mutableStateOf(false) }
     var pendingGate by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val failedAttempts by parentalPrefs.failedAttempts.collectAsState()
