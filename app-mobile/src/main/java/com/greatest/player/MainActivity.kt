@@ -3,6 +3,8 @@
 package com.greatest.player
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -13,7 +15,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -21,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,8 +87,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.domain.ChannelFilter
+import com.greatest.player.core.epg.EpgSourcePrefs
 import com.greatest.player.core.player.PlayerActivity
+import com.greatest.player.core.playlists.PlaylistRepository
+import com.greatest.player.core.playlists.PlaylistWizard
 import com.greatest.player.core.playlists.PlaylistViewModel
+import com.greatest.player.core.playlists.WizardInput
+import com.greatest.player.core.playlists.WizardType
 import com.greatest.player.core.recording.RecordingPlan
 import com.greatest.player.core.recording.RecordingPlanPrefs
 import com.greatest.player.core.recording.RecordingRepository
@@ -128,6 +138,12 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var recordingRepository: RecordingRepository
 
+    @Inject
+    lateinit var playlistRepository: PlaylistRepository
+
+    @Inject
+    lateinit var epgSourcePrefs: EpgSourcePrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
     private val guideViewModel: GuideViewModel by viewModels()
     private val statsViewModel: StatsViewModel by viewModels()
@@ -148,6 +164,8 @@ class MainActivity : ComponentActivity() {
                     guidePrefs,
                     recordingPlanPrefs,
                     recordingRepository,
+                    playlistRepository,
+                    epgSourcePrefs,
                     onFavoritesChanged = { syncEngine.requestSync(appScope) },
                     initialTab = initialTab,
                 )
@@ -193,6 +211,8 @@ private fun MainScreen(
     guidePrefs: com.greatest.player.core.guide.GuidePrefs,
     recordingPlanPrefs: RecordingPlanPrefs,
     recordingRepository: RecordingRepository,
+    playlistRepository: PlaylistRepository,
+    epgSourcePrefs: EpgSourcePrefs,
     onFavoritesChanged: () -> Unit = {},
     initialTab: Tab = Tab.LIVE_TV,
 ) {
@@ -251,19 +271,19 @@ private fun MainScreen(
                         selected = tab == Tab.LIVE_TV,
                         onClick = { tab = Tab.LIVE_TV },
                         icon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
-                        label = { Text("Live TV") },
+                        label = { Text(stringResource(R.string.tab_live_tv)) },
                     )
                     NavigationBarItem(
                         selected = tab == Tab.GUIDE,
                         onClick = { tab = Tab.GUIDE },
                         icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                        label = { Text("Guide") },
+                        label = { Text(stringResource(R.string.tab_guide)) },
                     )
                     NavigationBarItem(
                         selected = tab == Tab.STATS,
                         onClick = { tab = Tab.STATS },
                         icon = { Icon(Icons.Filled.Info, contentDescription = null) },
-                        label = { Text("Stats") },
+                        label = { Text(stringResource(R.string.tab_stats)) },
                     )
                     NavigationBarItem(
                         selected = tab == Tab.VOD,
@@ -277,7 +297,8 @@ private fun MainScreen(
     ) { padding ->
         when {
             !hasPlaylists || showAdd -> SetupPane(
-                viewModel = viewModel,
+                repository = playlistRepository,
+                epgSourcePrefs = epgSourcePrefs,
                 busy = state.busy,
                 cancellable = hasPlaylists,
                 onCancel = { showAdd = false },
@@ -326,7 +347,7 @@ private fun MainScreen(
 
     pendingGate?.let { (action, block) ->
         PinDialog(
-            title = "PIN required for $action",
+            title = stringResource(R.string.pin_required_for, action),
             failedAttempts = failedAttempts,
             lockedUntil = lockedUntil,
             onDismiss = { pendingGate = null },
@@ -346,21 +367,25 @@ private fun MainScreen(
 private fun StatsPane(state: StatsViewModel.UiState, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text(
-            text = "Playback stats",
+            text = stringResource(R.string.stats_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(vertical = 10.dp),
         )
         val watchMin = state.summary.totalWatchMs / 60_000
         Text(
-            text = "${state.summary.sessions} sessions · ${watchMin} min watched · " +
-                "${state.summary.totalBuffering} buffering events · " +
-                "${state.summary.totalErrors} errors",
+            text = stringResource(
+                R.string.stats_summary,
+                state.summary.sessions,
+                watchMin,
+                state.summary.totalBuffering,
+                state.summary.totalErrors,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.rows.isEmpty()) {
             Text(
-                text = "Play something to collect stats.",
+                text = stringResource(R.string.stats_empty),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
             )
@@ -378,17 +403,22 @@ private fun StatsPane(state: StatsViewModel.UiState, modifier: Modifier = Modifi
                 ) {
                     Column(Modifier.padding(10.dp)) {
                         Text(
-                            text = row.channelName ?: "Unknown channel",
+                            text = row.channelName ?: stringResource(R.string.stats_unknown_channel),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = DateFormat.getDateTimeInstance(
-                                DateFormat.SHORT, DateFormat.SHORT,
-                            ).format(Date(stats.startedAt)) +
-                                " · ${stats.engine} · ${stats.watchDurationMs / 60_000} min · " +
-                                "${stats.bufferingCount} buffering · ${stats.errorCount} errors",
+                            text = stringResource(
+                                R.string.stats_row_detail,
+                                DateFormat.getDateTimeInstance(
+                                    DateFormat.SHORT, DateFormat.SHORT,
+                                ).format(Date(stats.startedAt)),
+                                stats.engine,
+                                stats.watchDurationMs / 60_000,
+                                stats.bufferingCount,
+                                stats.errorCount,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -442,27 +472,27 @@ private fun LiveTvPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "openTivi",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = { com.greatest.player.settings.SettingsActivity.start(context) }) {
-                Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title))
             }
             FilterChip(
                 selected = false,
                 onClick = onOpenPlaylists,
                 label = {
                     Text(
-                        activePlaylist?.name ?: "Playlists",
+                        activePlaylist?.name ?: stringResource(R.string.playlists_title),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
             )
             IconButton(onClick = onShowAdd) {
-                Icon(Icons.Filled.Add, contentDescription = "Add playlist")
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.setup_title))
             }
         }
 
@@ -483,12 +513,12 @@ private fun LiveTvPane(
             FilterChip(
                 selected = !favoritesOnly,
                 onClick = { favoritesOnly = false },
-                label = { Text("All") },
+                label = { Text(stringResource(R.string.channel_filter_all)) },
             )
             FilterChip(
                 selected = favoritesOnly,
                 onClick = { favoritesOnly = true },
-                label = { Text("Favorites") },
+                label = { Text(stringResource(R.string.channel_filter_favorites)) },
                 leadingIcon = {
                     Icon(
                         Icons.Filled.Star,
@@ -501,7 +531,7 @@ private fun LiveTvPane(
                 selected = false,
                 onClick = viewModel::checkChannelHealth,
                 enabled = !state.healthBusy && state.channels.isNotEmpty(),
-                label = { Text("Check channels") },
+                label = { Text(stringResource(R.string.channel_check)) },
             )
             if (state.healthBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -511,13 +541,15 @@ private fun LiveTvPane(
             FilterChip(
                 selected = false,
                 onClick = { RecordingsActivity.start(context) },
-                label = { Text("Recordings") },
+                label = { Text(stringResource(R.string.recordings_title)) },
             )
             if (parentalState.lockedGroups.isNotEmpty() && !sessionUnlocked) {
                 FilterChip(
                     selected = false,
                     onClick = { showPinDialog = true },
-                    label = { Text("Locked (${parentalState.lockedGroups.size})") },
+                    label = {
+                        Text(stringResource(R.string.channel_locked, parentalState.lockedGroups.size))
+                    },
                 )
             }
         }
@@ -525,7 +557,7 @@ private fun LiveTvPane(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search channels, groups, programmes") },
+            placeholder = { Text(stringResource(R.string.channel_search_hint)) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
@@ -625,7 +657,7 @@ private fun LiveTvPane(
 
     if (showPinDialog) {
         PinDialog(
-            title = "Enter parental PIN",
+            title = stringResource(R.string.pin_enter_title),
             failedAttempts = failedAttempts,
             lockedUntil = lockedUntil,
             onDismiss = { showPinDialog = false },
@@ -654,7 +686,7 @@ private fun PinDialog(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
-                    label = { Text("PIN") },
+                    label = { Text(stringResource(R.string.pin_label)) },
                     singleLine = true,
                 )
                 if (lockedOut) {
@@ -684,10 +716,10 @@ private fun PinDialog(
                 onClick = {
                     if (pin.isNotBlank() && onVerify(pin)) onDismiss() else failed = pin.isNotBlank()
                 },
-            ) { Text("Unlock") }
+            ) { Text(stringResource(R.string.pin_unlock)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.guide_remind_cancel)) }
         },
     )
 }
@@ -706,10 +738,10 @@ private fun RecordDurationDialog(
     var after by remember { mutableStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record \"$channelName\"") },
+        title = { Text(stringResource(R.string.record_duration_title, channelName)) },
         text = {
             Column {
-                Text("How long should the recording run?")
+                Text(stringResource(R.string.record_duration_question))
                 RecordMarginsRow(before, after, { before = it }, { after = it })
             }
         },
@@ -721,12 +753,12 @@ private fun RecordDurationDialog(
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                         onConfirm(minutes, before, after)
-                    }) { Text("${minutes}m") }
+                    }) { Text(stringResource(R.string.record_minutes, minutes)) }
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.guide_remind_cancel)) }
         },
     )
 }
@@ -804,7 +836,7 @@ private fun ChannelCard(
                     }
                     nowPlaying?.let {
                         Text(
-                            text = "Now: $it",
+                            text = stringResource(R.string.channel_now, it),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -824,7 +856,10 @@ private fun ChannelCard(
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
                         imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.Star,
-                        contentDescription = if (channel.isFavorite) "Unfavorite" else "Favorite",
+                        contentDescription = stringResource(
+                            if (channel.isFavorite) R.string.channel_unfavorite_cd
+                            else R.string.channel_favorite_cd,
+                        ),
                         tint = if (channel.isFavorite) {
                             MaterialTheme.colorScheme.tertiary
                         } else {
@@ -845,87 +880,169 @@ private fun ChannelCard(
     }
 }
 
-private enum class SetupMode { M3U, XTREAM }
-
 @Composable
 private fun SetupPane(
-    viewModel: PlaylistViewModel,
+    repository: PlaylistRepository,
+    epgSourcePrefs: EpgSourcePrefs,
     busy: Boolean,
     cancellable: Boolean,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var mode by remember { mutableStateOf(SetupMode.M3U) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var type by remember { mutableStateOf(WizardType.M3U) }
     var url by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var epgUrl by remember { mutableStateOf("") }
+    var localContent by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("" to false) }
+    var submitting by remember { mutableStateOf(false) }
+
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.onSuccess { text ->
+            if (text.isNullOrBlank()) {
+                message = context.getString(R.string.setup_local_empty) to true
+            } else {
+                localContent = text
+                message = context.getString(R.string.setup_local_loaded, text.length) to false
+            }
+        }.onFailure { error ->
+            message = (error.message ?: context.getString(R.string.setup_error)) to true
+        }
+    }
+
+    val input = WizardInput(
+        type = type,
+        url = url,
+        name = name,
+        username = user,
+        password = pass,
+        epgUrl = epgUrl.ifBlank { null },
+        localContent = localContent,
+    )
+    val validationError = PlaylistWizard.validate(input)
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Add playlist",
+                text = stringResource(R.string.setup_title),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f),
             )
             if (cancellable) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.guide_remind_cancel)) }
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = mode == SetupMode.M3U,
-                onClick = { mode = SetupMode.M3U },
-                label = { Text("M3U URL") },
-            )
-            FilterChip(
-                selected = mode == SetupMode.XTREAM,
-                onClick = { mode = SetupMode.XTREAM },
-                label = { Text("Xtream Codes") },
-            )
+            listOf(
+                WizardType.M3U to R.string.setup_type_m3u,
+                WizardType.XTREAM to R.string.setup_type_xtream,
+                WizardType.STALKER to R.string.setup_type_stalker,
+                WizardType.FLUSSONIC to R.string.setup_type_flussonic,
+            ).forEach { (value, label) ->
+                FilterChip(
+                    selected = type == value,
+                    onClick = { type = value },
+                    label = { Text(stringResource(label)) },
+                )
+            }
         }
 
-        when (mode) {
-            SetupMode.M3U -> {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Playlist URL (M3U)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = {
+                Text(
+                    stringResource(
+                        if (type == WizardType.M3U || type == WizardType.FLUSSONIC) {
+                            R.string.setup_url
+                        } else {
+                            R.string.setup_server
+                        },
+                    ),
                 )
-            }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        if (type == WizardType.XTREAM) {
+            OutlinedTextField(
+                value = user,
+                onValueChange = { user = it },
+                label = { Text(stringResource(R.string.setup_username)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = pass,
+                onValueChange = { pass = it },
+                label = { Text(stringResource(R.string.setup_password)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+        }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.setup_name)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = epgUrl,
+            onValueChange = { epgUrl = it },
+            label = { Text(stringResource(R.string.setup_epg_url)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
 
-            SetupMode.XTREAM -> {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text("Server (e.g. mypanel.tv:8080)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    label = { Text("Username") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = pass,
-                    onValueChange = { pass = it },
-                    label = { Text("Password") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                if (text.isBlank()) {
+                    message = context.getString(R.string.setup_paste_empty) to true
+                } else {
+                    localContent = text
+                    message = context.getString(R.string.setup_local_loaded, text.length) to false
+                }
+            }) { Text(stringResource(R.string.setup_paste)) }
+            TextButton(onClick = { fileLauncher.launch(arrayOf("*/*")) }) {
+                Text(stringResource(R.string.setup_local_file))
             }
+            localContent?.let {
+                TextButton(onClick = { localContent = null }) {
+                    Text(stringResource(R.string.setup_clear))
+                }
+            }
+        }
+        localContent?.let {
+            Text(
+                text = stringResource(R.string.setup_local_ready, it.length),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!PlaylistWizard.isSupportedType(type)) {
+            Text(
+                text = stringResource(R.string.setup_stalker_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Row(
@@ -933,24 +1050,61 @@ private fun SetupPane(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             TextButton(
+                enabled = !busy && !submitting && validationError == null,
                 onClick = {
-                    when (mode) {
-                        SetupMode.M3U -> viewModel.addPlaylist(url)
-                        SetupMode.XTREAM -> viewModel.addXtreamPlaylist(host, user, pass)
+                    submitting = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            PlaylistWizard.submit(repository, input)
+                        }
+                        var text = result.fold(
+                            onSuccess = { it },
+                            onFailure = { error ->
+                                error.message ?: context.getString(R.string.setup_error)
+                            },
+                        )
+                        var failed = result.isFailure
+                        val cleanEpg = PlaylistWizard.normalize(input).epgUrl
+                        if (result.isSuccess && cleanEpg != null) {
+                            runCatching {
+                                epgSourcePrefs.add(
+                                    name = name.ifBlank {
+                                        context.getString(R.string.setup_epg_default_name)
+                                    },
+                                    url = cleanEpg,
+                                )
+                            }.onFailure {
+                                text += " " + context.getString(R.string.setup_epg_failed)
+                                failed = true
+                            }
+                        }
+                        message = text to failed
+                        submitting = false
                     }
-                    url = ""
-                    host = ""
-                    user = ""
-                    pass = ""
                 },
-                enabled = !busy && when (mode) {
-                    SetupMode.M3U -> url.isNotBlank()
-                    SetupMode.XTREAM -> host.isNotBlank() && user.isNotBlank()
-                },
-            ) {
-                Text("Load playlist")
+            ) { Text(stringResource(R.string.setup_load)) }
+            if (busy || submitting) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             }
-            if (busy) CircularProgressIndicator()
+        }
+
+        if (message.first.isNotBlank()) {
+            Text(
+                text = message.first,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (message.second) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        validationError?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }
@@ -959,7 +1113,12 @@ private fun SetupPane(
 private fun HealthSummaryText(summary: com.greatest.player.core.health.HealthSummary) {
     if (summary.total == 0 || summary.total == summary.unchecked) return
     Text(
-        text = "${summary.ok}/${summary.total} ok · ${summary.dead + summary.timeout + summary.error} down",
+        text = stringResource(
+            R.string.health_summary,
+            summary.ok,
+            summary.total,
+            summary.dead + summary.timeout + summary.error,
+        ),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -100,6 +100,7 @@ private fun MobileVodCatalog(
     val scope = rememberCoroutineScope()
     var category by remember(kind) { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val items = if (kind == "movie") movies else series
     val categories = if (kind == "movie") movieCategories else seriesCategories
@@ -127,14 +128,14 @@ private fun MobileVodCatalog(
             )
             if (activePlaylistId != null) {
                 TextButton(onClick = {
-                    status = "Loading catalog…"
+                    status = context.getString(R.string.vod_loading)
                     scope.launch {
                         status = viewModel.syncCatalog().fold(
-                            onSuccess = { "Loaded $it items" },
-                            onFailure = { "Error: ${it.message}" },
+                            onSuccess = { context.getString(R.string.vod_loaded, it) },
+                            onFailure = { context.getString(R.string.vod_error, it.message) },
                         )
                     }
-                }) { Text("Sync catalog") }
+                }) { Text(stringResource(R.string.vod_sync)) }
             }
         }
 
@@ -174,7 +175,7 @@ private fun MobileVodCatalog(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Configure an Xtream playlist, then sync the catalog.",
+                        text = stringResource(R.string.vod_configure_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -224,7 +225,7 @@ private fun VodPosterCard(item: VodEntity, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val meta = listOfNotNull(item.year, item.rating?.let { "★ $it" })
+            val meta = listOfNotNull(item.year, item.rating?.let { stringResource(R.string.vod_rating, it) })
                 .joinToString(" · ")
             if (meta.isNotBlank()) {
                 Text(
@@ -251,6 +252,7 @@ private fun MobileVodDetail(
     var seriesInfo by remember(item.id) { mutableStateOf<SeriesInfo?>(null) }
     var selectedSeason by remember(item.id) { mutableStateOf(1) }
     var error by remember { mutableStateOf("") }
+    val noPlayableUrl = stringResource(R.string.vod_no_url)
 
     LaunchedEffect(item.id) {
         runCatching { viewModel.fetchDetails(item) }.getOrNull()?.let { details ->
@@ -307,7 +309,8 @@ private fun MobileVodDetail(
         val meta = listOfNotNull(
             current.year,
             current.genre,
-            current.imdbRating?.let { "IMDb ★ $it" } ?: current.rating?.let { "★ $it" },
+            current.imdbRating?.let { stringResource(R.string.vod_imdb_rating, it) }
+                ?: current.rating?.let { stringResource(R.string.vod_rating, it) },
         ).joinToString(" · ")
         if (meta.isNotBlank()) {
             Text(
@@ -318,16 +321,18 @@ private fun MobileVodDetail(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = current.plot ?: "No synopsis available yet.",
+            text = current.plot ?: stringResource(R.string.vod_no_synopsis),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        if (!current.cast.isNullOrBlank()) {
+        val cast = current.cast
+        if (!cast.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
-            Text("Cast: ${current.cast}", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.vod_cast, cast), style = MaterialTheme.typography.bodyMedium)
         }
-        if (!current.director.isNullOrBlank()) {
-            Text("Director: ${current.director}", style = MaterialTheme.typography.bodyMedium)
+        val director = current.director
+        if (!director.isNullOrBlank()) {
+            Text(stringResource(R.string.vod_director, director), style = MaterialTheme.typography.bodyMedium)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -335,13 +340,13 @@ private fun MobileVodDetail(
             Button(onClick = {
                 scope.launch {
                     val url = viewModel.streamUrl(current)
-                    if (url != null) onPlay(url, current.title) else error = "No playable URL"
+                    if (url != null) onPlay(url, current.title) else error = noPlayableUrl
                 }
-            }) { Text("PLAY") }
+            }) { Text(stringResource(R.string.vod_play)) }
         } else {
             val info = seriesInfo
             Text(
-                text = "Episodes",
+                text = stringResource(R.string.vod_episodes),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -376,7 +381,7 @@ private fun MobileVodDetail(
                                 if (url != null) {
                                     onPlay(url, "${current.title} S${episode.season}E${episode.number}")
                                 } else {
-                                    error = "No playable URL"
+                                    error = noPlayableUrl
                                 }
                             }
                         },
@@ -421,7 +426,12 @@ private fun EpisodeCard(item: VodEntity, episode: com.greatest.player.core.vod.S
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "S%02d E%02d · %s".format(episode.season, episode.number, episode.title),
+                    text = stringResource(
+                        R.string.vod_episode_label,
+                        episode.season,
+                        episode.number,
+                        episode.title,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,

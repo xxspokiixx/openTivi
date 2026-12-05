@@ -6,7 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,9 +52,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.greatest.player.R
+import com.greatest.player.core.autostart.AutostartPrefs
+import com.greatest.player.core.backup.BackupManager
 import com.greatest.player.core.data.db.GreatestDatabase
 import com.greatest.player.core.epg.EpgImporter
 import com.greatest.player.core.epg.EpgSourcePrefs
+import com.greatest.player.core.files.FilePrefs
+import com.greatest.player.core.smb.SmbConfig
+import com.greatest.player.core.smb.SmbPrefs
 import com.greatest.player.core.guide.GuidePrefs
 import com.greatest.player.core.parental.ParentalPrefs
 import com.greatest.player.core.playlists.PlaylistViewModel
@@ -68,6 +75,12 @@ import com.greatest.player.core.theme.ThemeDensity
 import com.greatest.player.core.theme.ThemeMode
 import com.greatest.player.core.theme.ThemePrefs
 import com.greatest.player.core.theme.ThemeSettings
+import com.greatest.player.core.update.UpdateChecker
+import com.greatest.player.core.update.UpdateConfig
+import com.greatest.player.core.update.UpdatePrefs
+import com.greatest.player.platform.TermsActivity
+import com.greatest.player.platform.UpdateActivity
+import com.greatest.player.platform.WebViewActivity
 import com.greatest.player.ui.GreatestTheme
 import androidx.activity.viewModels
 import dagger.hilt.android.AndroidEntryPoint
@@ -130,6 +143,24 @@ class SettingsActivity : ComponentActivity() {
     @Inject
     lateinit var remoteButtonPrefs: RemoteButtonPrefs
 
+    @Inject
+    lateinit var backupManager: BackupManager
+
+    @Inject
+    lateinit var filePrefs: FilePrefs
+
+    @Inject
+    lateinit var smbPrefs: SmbPrefs
+
+    @Inject
+    lateinit var updatePrefs: UpdatePrefs
+
+    @Inject
+    lateinit var updateChecker: UpdateChecker
+
+    @Inject
+    lateinit var autostartPrefs: AutostartPrefs
+
     private val viewModel: PlaylistViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -154,6 +185,12 @@ class SettingsActivity : ComponentActivity() {
                     database,
                     recordingPlanPrefs,
                     remoteButtonPrefs,
+                    backupManager,
+                    filePrefs,
+                    smbPrefs,
+                    updatePrefs,
+                    updateChecker,
+                    autostartPrefs,
                     onClose = { finish() },
                 )
             }
@@ -186,6 +223,12 @@ fun SettingsScreen(
     database: GreatestDatabase,
     recordingPlanPrefs: RecordingPlanPrefs,
     remoteButtonPrefs: RemoteButtonPrefs,
+    backupManager: BackupManager,
+    filePrefs: FilePrefs,
+    smbPrefs: SmbPrefs,
+    updatePrefs: UpdatePrefs,
+    updateChecker: UpdateChecker,
+    autostartPrefs: AutostartPrefs,
     onClose: () -> Unit,
 ) {
     val settings by themePrefs.settings.collectAsState()
@@ -204,7 +247,7 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onClose) { Text("Close") }
+            TextButton(onClick = onClose) { Text(stringResource(R.string.common_close)) }
         }
 
         Text(
@@ -304,7 +347,7 @@ fun SettingsScreen(
         val vodKey by vodPrefs.omdbKey.collectAsState()
         var keyInput by remember(vodKey) { mutableStateOf(vodKey) }
         Text(
-            text = "IMDb details (optional OMDb key)",
+            text = stringResource(R.string.settings_omdb_title),
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(top = 16.dp),
         )
@@ -312,16 +355,30 @@ fun SettingsScreen(
             OutlinedTextField(
                 value = keyInput,
                 onValueChange = { keyInput = it },
-                label = { Text("OMDb API key") },
+                label = { Text(stringResource(R.string.settings_omdb_key)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) { Text("Save") }
+            TextButton(onClick = { vodPrefs.saveOmdbKey(keyInput) }) {
+                Text(stringResource(R.string.guide_remind_save))
+            }
         }
 
         VideoFiltersSection(shaderPrefs, upscalerPrefs)
 
         RemoteButtonsSection(remoteButtonPrefs)
+
+        BackupSection(backupManager, appScope)
+
+        FoldersSection(filePrefs)
+
+        SmbSection(smbPrefs)
+
+        UpdateSection(updatePrefs, updateChecker, appScope)
+
+        AutostartSection(autostartPrefs)
+
+        InformationSection()
     }
 }
 
@@ -336,7 +393,7 @@ private fun VideoFiltersSection(
     val mpvPreview = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.MPV)
     val exoPreview = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.EXOPLAYER)
     Text(
-        text = "Video filters (mpv)",
+        text = stringResource(R.string.settings_filters_title),
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(top = 16.dp),
     )
@@ -360,8 +417,7 @@ private fun VideoFiltersSection(
         }
     }
     Text(
-        text = "8-0-4-1: lighter, recommended for TV/tablet. " +
-            "16-0-4-1: sharper but heavier; may drop frames on weaker GPUs.",
+        text = stringResource(R.string.settings_filters_fsrnnx_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp),
@@ -427,25 +483,26 @@ private fun SyncSection(
 ) {
     val config by syncPrefs.config.collectAsState()
     val status by syncEngine.status.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var url by remember(config.url) { mutableStateOf(config.url ?: "") }
     var token by remember(config.token) { mutableStateOf(config.token ?: "") }
 
     Text(
-        text = "Sync (favorites + resume across devices)",
+        text = stringResource(R.string.settings_sync_title),
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(top = 16.dp),
     )
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text("Server URL (e.g. http://192.168.1.10:8090)") },
+        label = { Text(stringResource(R.string.settings_sync_url)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
         value = token,
         onValueChange = { token = it },
-        label = { Text("Token") },
+        label = { Text(stringResource(R.string.settings_sync_token)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -454,19 +511,25 @@ private fun SyncSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = { syncPrefs.save(url, token) }) { Text("Save") }
+        TextButton(onClick = { syncPrefs.save(url, token) }) {
+            Text(stringResource(R.string.guide_remind_save))
+        }
         TextButton(
             onClick = {
                 syncPrefs.save(url, token)
                 appScope.launch { syncEngine.syncNow(force = true) }
             },
-        ) { Text("Sync now") }
+        ) { Text(stringResource(R.string.settings_sync_now)) }
         Text(
             text = status.ifBlank {
                 if (config.enabled) {
-                    "Last sync: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(config.lastSyncAt))}"
+                    context.getString(
+                        R.string.settings_sync_last,
+                        java.text.DateFormat.getDateTimeInstance()
+                            .format(java.util.Date(config.lastSyncAt)),
+                    )
                 } else {
-                    "Device: ${config.deviceId}"
+                    context.getString(R.string.settings_sync_device, config.deviceId)
                 }
             },
             style = MaterialTheme.typography.bodySmall,
@@ -715,7 +778,12 @@ private fun RemindersSection(
             Column(modifier = Modifier.weight(1f)) {
                 Text(reminder.title, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 Text(
-                    text = "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(reminder.fireAt))} · ${reminder.minutesBefore}m",
+                    text = stringResource(
+                        R.string.settings_reminder_item,
+                        java.text.DateFormat.getDateTimeInstance()
+                            .format(java.util.Date(reminder.fireAt)),
+                        reminder.minutesBefore,
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -882,7 +950,7 @@ private fun ParentalSection(
     val groups = state.channels.mapNotNull { it.groupName }.distinct().sorted()
 
     Text(
-        text = "Parental control",
+        text = stringResource(R.string.settings_parental_title),
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(top = 24.dp),
     )
@@ -891,16 +959,19 @@ private fun ParentalSection(
             TextButton(onClick = {
                 pinDialog = "set"; firstPin = ""; currentPin = ""; pinError = false
             }) {
-                Text("Set PIN")
+                Text(stringResource(R.string.settings_pin_set))
             }
         } else {
             TextButton(onClick = {
                 pinDialog = "confirm"; firstPin = ""; currentPin = ""; pinError = false
             }) {
-                Text("Change PIN")
+                Text(stringResource(R.string.settings_pin_change))
             }
             TextButton(onClick = { currentPin = ""; removeError = false; removeDialog = true }) {
-                Text("Remove PIN", color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.settings_pin_remove),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
@@ -908,13 +979,13 @@ private fun ParentalSection(
     if (parental.hasPin) {
         if (groups.isEmpty()) {
             Text(
-                text = "No groups in the active playlist.",
+                text = stringResource(R.string.settings_parental_no_groups),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(
-                text = "Locked groups (hidden until unlocked with the PIN):",
+                text = stringResource(R.string.settings_parental_locked_groups),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -932,7 +1003,7 @@ private fun ParentalSection(
 
     if (parental.hasPin) {
         Text(
-            text = "Require PIN for",
+            text = stringResource(R.string.settings_parental_require_pin),
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(top = 8.dp),
         )
@@ -963,7 +1034,7 @@ private fun ParentalSection(
         var confirm by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pinDialog = null },
-            title = { Text("Set parental PIN") },
+            title = { Text(stringResource(R.string.settings_pin_dialog_title)) },
             text = {
                 Column {
                     if (parental.hasPin) {
@@ -977,13 +1048,13 @@ private fun ParentalSection(
                     OutlinedTextField(
                         value = pin,
                         onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
-                        label = { Text("PIN (4+ digits)") },
+                        label = { Text(stringResource(R.string.settings_pin_hint)) },
                         singleLine = true,
                     )
                     OutlinedTextField(
                         value = confirm,
                         onValueChange = { confirm = it.filter { c -> c.isDigit() }.take(8) },
-                        label = { Text("Confirm PIN") },
+                        label = { Text(stringResource(R.string.settings_pin_confirm)) },
                         singleLine = true,
                     )
                     if (lockedOut) {
@@ -1003,7 +1074,7 @@ private fun ParentalSection(
                                     (MAX_PIN_ATTEMPTS - failedAttempts).coerceAtLeast(0),
                                 )
                             } else {
-                                "PINs must match and have 4+ digits"
+                                stringResource(R.string.settings_pin_mismatch)
                             },
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
@@ -1027,10 +1098,12 @@ private fun ParentalSection(
                             pinError = true
                         }
                     },
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.guide_remind_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { pinDialog = null }) { Text("Cancel") }
+                TextButton(onClick = { pinDialog = null }) {
+                    Text(stringResource(R.string.guide_remind_cancel))
+                }
             },
         )
     }
@@ -1038,10 +1111,10 @@ private fun ParentalSection(
     if (removeDialog) {
         AlertDialog(
             onDismissRequest = { removeDialog = false },
-            title = { Text("Remove parental PIN?") },
+            title = { Text(stringResource(R.string.settings_pin_remove_title)) },
             text = {
                 Column {
-                    Text("All groups unlock and the PIN is deleted.")
+                    Text(stringResource(R.string.settings_pin_remove_text))
                     OutlinedTextField(
                         value = currentPin,
                         onValueChange = { currentPin = it.filter { c -> c.isDigit() }.take(8) },
@@ -1081,10 +1154,12 @@ private fun ParentalSection(
                         parentalPrefs.resetFailures()
                         removeDialog = false
                     },
-                ) { Text("Remove") }
+                ) { Text(stringResource(R.string.settings_epg_remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { removeDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { removeDialog = false }) {
+                    Text(stringResource(R.string.guide_remind_cancel))
+                }
             },
         )
     }
@@ -1111,5 +1186,363 @@ private fun PaletteSwatch(
                 .clickable(onClick = onSelect),
         )
         Text(text = label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** Configuration-only JSON export/import; restore always asks before touching data. */
+@Composable
+private fun BackupSection(
+    backupManager: BackupManager,
+    appScope: kotlinx.coroutines.CoroutineScope,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var status by remember { mutableStateOf("") }
+    var pendingImport by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        appScope.launch {
+            val result = withContext(Dispatchers.IO) { backupManager.export() }
+            result.onSuccess { json ->
+                val written = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(json.toByteArray())
+                        } != null
+                    }.getOrDefault(false)
+                }
+                status = if (written) {
+                    context.getString(R.string.settings_backup_exported)
+                } else {
+                    context.getString(R.string.settings_backup_error, "output stream")
+                }
+            }.onFailure {
+                status = context.getString(R.string.settings_backup_error, it.message.orEmpty())
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        appScope.launch(Dispatchers.IO) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            withContext(Dispatchers.Main.immediate) {
+                if (text.isNullOrBlank()) {
+                    status = context.getString(
+                        R.string.settings_backup_error,
+                        context.getString(R.string.settings_backup_empty_file),
+                    )
+                } else {
+                    pendingImport = text
+                }
+            }
+        }
+    }
+
+    Text(
+        text = stringResource(R.string.settings_backup_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { exportLauncher.launch("greatest-backup.json") }) {
+            Text(stringResource(R.string.settings_backup_export))
+        }
+        TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
+            Text(stringResource(R.string.settings_backup_import))
+        }
+    }
+    if (status.isNotBlank()) {
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    pendingImport?.let { json ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(stringResource(R.string.settings_backup_confirm_title)) },
+            text = { Text(stringResource(R.string.settings_backup_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    appScope.launch(Dispatchers.IO) {
+                        val result = backupManager.import(json)
+                        withContext(Dispatchers.Main.immediate) {
+                            result.onSuccess { status = it }
+                                .onFailure {
+                                    status = context.getString(
+                                        R.string.settings_backup_error,
+                                        it.message.orEmpty(),
+                                    )
+                                }
+                        }
+                    }
+                }) { Text(stringResource(R.string.settings_backup_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) {
+                    Text(stringResource(R.string.guide_remind_cancel))
+                }
+            },
+        )
+    }
+}
+
+/** SAF folder pickers persisted through FilePrefs. */
+@Composable
+private fun FoldersSection(filePrefs: FilePrefs) {
+    val folders by filePrefs.folders.collectAsState()
+    val logosLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { filePrefs.setLogos(it.toString()) }
+    }
+    val recordingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { filePrefs.setRecordings(it.toString()) }
+    }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { filePrefs.setBackup(it.toString()) }
+    }
+
+    Text(
+        text = stringResource(R.string.settings_folders_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    FolderRow(stringResource(R.string.settings_folder_logos), folders.logos) {
+        logosLauncher.launch(null)
+    }
+    FolderRow(stringResource(R.string.settings_folder_recordings), folders.recordings) {
+        recordingsLauncher.launch(null)
+    }
+    FolderRow(stringResource(R.string.settings_folder_backup), folders.backup) {
+        backupLauncher.launch(null)
+    }
+}
+
+@Composable
+private fun FolderRow(label: String, path: String, onPick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = path.ifBlank { stringResource(R.string.settings_folder_empty) },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(onClick = onPick) {
+            Text(stringResource(R.string.settings_folder_pick))
+        }
+    }
+}
+
+/** Stores SMB settings only; no SMB client library is bundled. */
+@Composable
+private fun SmbSection(prefs: SmbPrefs) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val config by prefs.config.collectAsState()
+    var server by remember(config.server) { mutableStateOf(config.server) }
+    var share by remember(config.share) { mutableStateOf(config.share) }
+    var user by remember(config.username) { mutableStateOf(config.username) }
+    var pass by remember(config.password) { mutableStateOf(config.password) }
+    var mac by remember(config.mac) { mutableStateOf(config.mac) }
+    var status by remember { mutableStateOf("") }
+
+    Text(
+        text = stringResource(R.string.settings_smb_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Text(
+        text = stringResource(R.string.settings_smb_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        value = server,
+        onValueChange = { server = it },
+        label = { Text(stringResource(R.string.settings_smb_server)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = share,
+        onValueChange = { share = it },
+        label = { Text(stringResource(R.string.settings_smb_share)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = user,
+        onValueChange = { user = it },
+        label = { Text(stringResource(R.string.settings_smb_username)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    OutlinedTextField(
+        value = pass,
+        onValueChange = { pass = it },
+        label = { Text(stringResource(R.string.settings_smb_password)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+    )
+    OutlinedTextField(
+        value = mac,
+        onValueChange = { mac = it },
+        label = { Text(stringResource(R.string.settings_smb_mac)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            runCatching {
+                prefs.save(SmbConfig(server, share, user, pass, mac))
+            }.onSuccess {
+                status = context.getString(R.string.settings_smb_saved)
+            }.onFailure {
+                status = it.message ?: context.getString(R.string.settings_smb_note)
+            }
+        }) { Text(stringResource(R.string.settings_smb_save)) }
+        TextButton(onClick = {
+            prefs.clear()
+            status = context.getString(R.string.settings_smb_cleared)
+        }) { Text(stringResource(R.string.settings_smb_clear)) }
+    }
+    if (status.isNotBlank()) {
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Configures the version endpoint; checking never downloads or installs an APK. */
+@Composable
+private fun UpdateSection(
+    prefs: UpdatePrefs,
+    checker: UpdateChecker,
+    appScope: kotlinx.coroutines.CoroutineScope,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val config by prefs.config.collectAsState()
+    var url by remember(config.updateUrl) { mutableStateOf(config.updateUrl) }
+    var autoCheck by remember(config.autoCheck) { mutableStateOf(config.autoCheck) }
+    var status by remember { mutableStateOf("") }
+
+    Text(
+        text = stringResource(R.string.settings_update_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Text(
+        text = stringResource(R.string.settings_update_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text(stringResource(R.string.settings_update_url)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    FilterChip(
+        selected = autoCheck,
+        onClick = { autoCheck = !autoCheck },
+        label = { Text(stringResource(R.string.settings_update_auto)) },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            prefs.save(UpdateConfig(url, autoCheck))
+            status = context.getString(R.string.settings_update_saved)
+        }) { Text(stringResource(R.string.settings_update_save)) }
+        TextButton(onClick = {
+            prefs.save(UpdateConfig(url, autoCheck))
+            appScope.launch(Dispatchers.IO) {
+                val result = checker.check(url)
+                withContext(Dispatchers.Main.immediate) {
+                    result.onSuccess { version ->
+                        UpdateActivity.start(context, version.orEmpty())
+                    }.onFailure {
+                        status = context.getString(
+                            R.string.settings_update_error,
+                            it.message.orEmpty(),
+                        )
+                    }
+                }
+            }
+        }) { Text(stringResource(R.string.settings_update_check)) }
+    }
+    if (status.isNotBlank()) {
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AutostartSection(prefs: AutostartPrefs) {
+    val enabled by prefs.enabled.collectAsState()
+    Text(
+        text = stringResource(R.string.settings_autostart_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    FilterChip(
+        selected = enabled,
+        onClick = { prefs.set(!enabled) },
+        label = { Text(stringResource(R.string.settings_autostart)) },
+        leadingIcon = if (enabled) {
+            { Icon(Icons.Filled.Check, contentDescription = null) }
+        } else {
+            null
+        },
+    )
+    Text(
+        text = stringResource(R.string.settings_autostart_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun InformationSection() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val defaultUrl = stringResource(R.string.settings_webview_default_url)
+    var url by remember { mutableStateOf(defaultUrl) }
+    Text(
+        text = stringResource(R.string.settings_info_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    TextButton(onClick = { TermsActivity.start(context) }) {
+        Text(stringResource(R.string.settings_terms))
+    }
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text(stringResource(R.string.settings_webview_url)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+    )
+    TextButton(onClick = { WebViewActivity.start(context, url) }) {
+        Text(stringResource(R.string.settings_webview_open))
     }
 }

@@ -32,7 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.greatest.player.R
 import com.greatest.player.core.data.db.RecordingEntity
 import com.greatest.player.core.data.db.RecordingStatus
 import com.greatest.player.core.playlists.PlaylistViewModel
@@ -83,16 +85,16 @@ private fun RecordingsScreen(viewModel: PlaylistViewModel, onClose: () -> Unit) 
     ) {
         Row {
             Text(
-                text = "Recordings",
+                text = stringResource(R.string.recordings_title),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f).padding(bottom = 12.dp),
             )
-            TextButton(onClick = onClose) { Text("Close") }
+            TextButton(onClick = onClose) { Text(stringResource(R.string.common_close)) }
         }
 
         if (state.recordings.isEmpty()) {
             Text(
-                text = "No recordings yet. Long-press a channel to record it.",
+                text = stringResource(R.string.recordings_empty),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -126,13 +128,16 @@ private fun RecordingsScreen(viewModel: PlaylistViewModel, onClose: () -> Unit) 
                             recording.status == RecordingStatus.RECORDING
                         ) {
                             TextButton(onClick = { viewModel.cancelRecording(recording.id) }) {
-                                Text("Cancel")
+                                Text(stringResource(R.string.guide_remind_cancel))
                             }
                         }
                         IconButton(onClick = { pendingDelete = recording }) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
-                                contentDescription = "Delete ${recording.name}",
+                                contentDescription = stringResource(
+                                    R.string.recordings_delete_cd,
+                                    recording.name,
+                                ),
                                 tint = MaterialTheme.colorScheme.error,
                             )
                         }
@@ -145,16 +150,20 @@ private fun RecordingsScreen(viewModel: PlaylistViewModel, onClose: () -> Unit) 
     pendingDelete?.let { recording ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete recording entry?") },
-            text = { Text("\"${recording.name}\" will be removed from the list. The video file, if any, is kept.") },
+            title = { Text(stringResource(R.string.recordings_delete_title)) },
+            text = {
+                Text(stringResource(R.string.recordings_delete_text, recording.name))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteRecording(recording.id)
                     pendingDelete = null
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.common_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.guide_remind_cancel))
+                }
             },
         )
     }

@@ -242,11 +242,11 @@ private fun ReminderDialog(
                     OutlinedTextField(
                         value = pinInput,
                         onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(8) },
-                        label = { Text("PIN") },
+                        label = { Text(stringResource(R.string.pin_label)) },
                         singleLine = true,
                     )
                     if (pinError) {
-                        Text("Wrong PIN", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.pin_wrong_simple), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }

@@ -34,7 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.greatest.player.R
 import com.greatest.player.core.data.db.PlaylistEntity
 import com.greatest.player.core.playlists.PlaylistViewModel
 import com.greatest.player.ui.GreatestTheme
@@ -81,7 +83,7 @@ private fun PlaylistsScreen(viewModel: PlaylistViewModel, onSelected: () -> Unit
             .padding(16.dp),
     ) {
         Text(
-            text = "Playlists",
+            text = stringResource(R.string.playlists_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(bottom = 12.dp),
         )
@@ -115,8 +117,11 @@ private fun PlaylistsScreen(viewModel: PlaylistViewModel, onSelected: () -> Unit
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "${state.channelCounts[playlist.id] ?: 0} channels" +
-                                    if (isActive) " · Active" else "",
+                                text = stringResource(
+                                    if (isActive) R.string.playlist_channels_active
+                                    else R.string.playlist_channels,
+                                    state.channelCounts[playlist.id] ?: 0,
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -124,14 +129,17 @@ private fun PlaylistsScreen(viewModel: PlaylistViewModel, onSelected: () -> Unit
                         if (isActive) {
                             Icon(
                                 imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = "Active",
+                                contentDescription = stringResource(R.string.playlist_active),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                         IconButton(onClick = { pendingDelete = playlist }) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
-                                contentDescription = "Delete ${playlist.name}",
+                                contentDescription = stringResource(
+                                    R.string.playlists_delete_cd,
+                                    playlist.name,
+                                ),
                                 tint = MaterialTheme.colorScheme.error,
                             )
                         }
@@ -144,16 +152,20 @@ private fun PlaylistsScreen(viewModel: PlaylistViewModel, onSelected: () -> Unit
     pendingDelete?.let { playlist ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete playlist?") },
-            text = { Text("\"${playlist.name}\" and its channels and guide data will be removed.") },
+            title = { Text(stringResource(R.string.playlists_delete_title)) },
+            text = {
+                Text(stringResource(R.string.playlists_delete_text, playlist.name))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deletePlaylist(playlist.id)
                     pendingDelete = null
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.common_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.guide_remind_cancel))
+                }
             },
         )
     }
