@@ -2,6 +2,12 @@
 <resources>
     <style name="Theme.Greatest" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowAnimationStyle">@style/TvWindowAnimation</item>
+    </style>
+
+    <style name="TvWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
+        <item name="android:activityCloseEnterAnimation">@anim/fade_in</item>
     </style>
 
     <style name="Theme.Greatest.Player" parent="android:Theme.Material.NoActionBar">

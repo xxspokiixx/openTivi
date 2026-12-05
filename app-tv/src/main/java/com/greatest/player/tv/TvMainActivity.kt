@@ -360,7 +360,11 @@ class TvMainActivity : ComponentActivity() {
         }
         when (val link = com.greatest.player.core.domain.DeepLinks.parse(intent?.dataString)) {
             is com.greatest.player.core.domain.DeepLink.Play ->
-                PlayerActivity.start(this, link.url, name = link.name ?: "")
+                PlayerActivity.start(
+                    this, link.url, name = link.name ?: "",
+                    isVod = link.vod,
+                    title = link.name,
+                )
             is com.greatest.player.core.domain.DeepLink.Add ->
                 viewModel.addPlaylist(link.url, link.name)
             null -> Unit
