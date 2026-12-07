@@ -64,4 +64,14 @@ object EngineFallback {
         } else {
             listOf(override) + default.filter { it != override }
         }
+
+    /** Global default player; external playback falls back to mpv when unavailable. */
+    fun chain(override: PlaybackEngineId?, preferred: DefaultPlayer): List<PlaybackEngineId> =
+        chain(
+            override,
+            when (preferred) {
+                DefaultPlayer.EXOPLAYER -> listOf(PlaybackEngineId.EXOPLAYER, PlaybackEngineId.MPV)
+                else -> DEFAULT
+            },
+        )
 }

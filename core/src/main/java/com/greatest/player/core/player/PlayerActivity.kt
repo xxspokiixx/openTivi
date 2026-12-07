@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -119,6 +120,9 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     @Inject
     lateinit var sleepTimerPrefs: com.greatest.player.core.player.SleepTimerPrefs
 
+    @Inject
+    lateinit var playerPrefs: PlayerPrefs
+
     private var engine: EnginePlayer? = null
     private var pendingEngines: List<PlaybackEngineId> = emptyList()
     private var currentEngineId: PlaybackEngineId? = null
@@ -132,6 +136,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private var resumeMs = 0L
     private var started = false
     private var sessionStartedAt = 0L
+    private var externalLaunched = false
 
     private lateinit var root: FrameLayout
     private lateinit var panels: LinearLayout
@@ -305,7 +310,11 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             } else {
                 null
             }
-            pendingEngines = EngineFallback.chain(override)
+            val preferred = playerPrefs.default.value
+            if (override == null && preferred == DefaultPlayer.EXTERNAL && launchExternal()) {
+                return@launch
+            }
+            pendingEngines = EngineFallback.chain(override, preferred)
             loadResumePosition()
             startNextEngine()
         }
@@ -805,6 +814,24 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             runCatching { it.release() }
         }
         engine = null
+    }
+
+    /** External player owns the screen; coming back means the session is over. */
+    override fun onResume() {
+        super.onResume()
+        if (externalLaunched) finish()
+    }
+
+    /** Returns true when an external app accepted the stream. */
+    private fun launchExternal(): Boolean {
+        val target = url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return false
+        val intent = Intent(Intent.ACTION_VIEW, target)
+        if (runCatching { startActivity(intent) }.isFailure) {
+            Toast.makeText(this, "No external video player installed", Toast.LENGTH_LONG).show()
+            return false
+        }
+        externalLaunched = true
+        return true
     }
 
     override fun onStop() {

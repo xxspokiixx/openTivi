@@ -52,6 +52,11 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -197,6 +202,9 @@ class TvMainActivity : ComponentActivity() {
     lateinit var upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs
 
     @javax.inject.Inject
+    lateinit var playerPrefs: com.greatest.player.core.player.PlayerPrefs
+
+    @javax.inject.Inject
     lateinit var recordingPlanPrefs: RecordingPlanPrefs
 
     @javax.inject.Inject
@@ -258,6 +266,7 @@ class TvMainActivity : ComponentActivity() {
                     playbackRepository,
                     shaderPrefs,
                     upscalerPrefs,
+                    playerPrefs,
                     recordingPlanPrefs,
                     recordingRepository,
                     remoteButtonPrefs,
@@ -474,6 +483,7 @@ private fun TvHome(
     playbackRepository: com.greatest.player.core.playlists.PlaybackRepository,
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    playerPrefs: com.greatest.player.core.player.PlayerPrefs,
     recordingPlanPrefs: RecordingPlanPrefs,
     recordingRepository: RecordingRepository,
     remotePrefs: RemoteButtonPrefs,
@@ -641,6 +651,7 @@ private fun TvHome(
                     vodPrefs,
                     shaderPrefs,
                     upscalerPrefs,
+                    playerPrefs,
                     recordingPlanPrefs,
                     remotePrefs,
                     platform,
@@ -1303,6 +1314,7 @@ private fun TvSettings(
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    playerPrefs: com.greatest.player.core.player.PlayerPrefs,
     recordingPlanPrefs: RecordingPlanPrefs,
     remotePrefs: RemoteButtonPrefs,
     platform: PlatformDeps,
@@ -1485,7 +1497,7 @@ private fun TvSettings(
                     )
                 }
                 SettingsDestination.PLAYBACK -> TvSettingsPane {
-                    VideoFiltersSection(shaderPrefs, upscalerPrefs)
+                    VideoFiltersSection(shaderPrefs, upscalerPrefs, playerPrefs)
                 }
                 SettingsDestination.REMOTE -> TvSettingsPane { TvSettingsRemotePanel(remotePrefs) }
                 SettingsDestination.PARENTAL -> TvSettingsPane {
@@ -2220,12 +2232,63 @@ private fun TvSettingsAboutPanel() {
     }
 }
 
-/** mpv GLSL filters and the Anime4K fallback toggle; all filters default off. */
+@Composable
+private fun DefaultPlayerDropdown(playerPrefs: com.greatest.player.core.player.PlayerPrefs) {
+    val selected by playerPrefs.default.collectAsState()
+    val options = listOf(
+        com.greatest.player.core.player.DefaultPlayer.MPV to stringResource(R.string.player_default_mpv),
+        com.greatest.player.core.player.DefaultPlayer.EXOPLAYER to stringResource(R.string.player_default_exo),
+        com.greatest.player.core.player.DefaultPlayer.EXTERNAL to stringResource(R.string.player_default_external),
+    )
+    var expanded by remember { mutableStateOf(false) }
+    Text(
+        text = stringResource(R.string.settings_default_player),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = options.first { it.first == selected }.second,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(stringResource(R.string.settings_default_player)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        playerPrefs.set(value)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+    Text(
+        text = stringResource(R.string.settings_default_player_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Default player selection plus mpv GLSL filters and the Anime4K fallback toggle. */
 @Composable
 private fun VideoFiltersSection(
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    playerPrefs: com.greatest.player.core.player.PlayerPrefs,
 ) {
+    DefaultPlayerDropdown(playerPrefs)
     val filters by shaderPrefs.state.collectAsState()
     val anime4k by upscalerPrefs.enabled.collectAsState()
     val mpvPlan = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.MPV)

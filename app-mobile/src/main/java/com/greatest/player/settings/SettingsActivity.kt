@@ -30,6 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -120,6 +125,9 @@ class SettingsActivity : ComponentActivity() {
     lateinit var upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs
 
     @Inject
+    lateinit var playerPrefs: com.greatest.player.core.player.PlayerPrefs
+
+    @Inject
     lateinit var epgSourcePrefs: EpgSourcePrefs
 
     @Inject
@@ -177,6 +185,7 @@ class SettingsActivity : ComponentActivity() {
                     vodPrefs,
                     shaderPrefs,
                     upscalerPrefs,
+                    playerPrefs,
                     epgSourcePrefs,
                     epgImporter,
                     guidePrefs,
@@ -215,6 +224,7 @@ fun SettingsScreen(
     vodPrefs: com.greatest.player.core.vod.VodPrefs,
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    playerPrefs: com.greatest.player.core.player.PlayerPrefs,
     epgSourcePrefs: EpgSourcePrefs,
     epgImporter: EpgImporter,
     guidePrefs: GuidePrefs,
@@ -364,7 +374,7 @@ fun SettingsScreen(
             }
         }
 
-        VideoFiltersSection(shaderPrefs, upscalerPrefs)
+        VideoFiltersSection(shaderPrefs, upscalerPrefs, playerPrefs)
 
         RemoteButtonsSection(remoteButtonPrefs)
 
@@ -382,12 +392,64 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun DefaultPlayerDropdown(playerPrefs: com.greatest.player.core.player.PlayerPrefs) {
+    val selected by playerPrefs.default.collectAsState()
+    val options = listOf(
+        com.greatest.player.core.player.DefaultPlayer.MPV to stringResource(R.string.player_default_mpv),
+        com.greatest.player.core.player.DefaultPlayer.EXOPLAYER to stringResource(R.string.player_default_exo),
+        com.greatest.player.core.player.DefaultPlayer.EXTERNAL to stringResource(R.string.player_default_external),
+    )
+    var expanded by remember { mutableStateOf(false) }
+    Text(
+        text = stringResource(R.string.settings_default_player),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 16.dp),
+    )
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = options.first { it.first == selected }.second,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(stringResource(R.string.settings_default_player)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        playerPrefs.set(value)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+    Text(
+        text = stringResource(R.string.settings_default_player_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /** mpv GLSL filters and the Anime4K fallback toggle; all filters default off. */
 @Composable
 private fun VideoFiltersSection(
     shaderPrefs: com.greatest.player.core.player.MpvShaderPrefs,
     upscalerPrefs: com.greatest.player.core.player.UpscalerPrefs,
+    playerPrefs: com.greatest.player.core.player.PlayerPrefs,
 ) {
+    DefaultPlayerDropdown(playerPrefs)
     val filters by shaderPrefs.state.collectAsState()
     val anime4k by upscalerPrefs.enabled.collectAsState()
     val mpvPreview = PlayerFilters.resolve(filters, anime4k, PlaybackEngineId.MPV)

@@ -201,6 +201,11 @@
     <string name="settings_omdb_title">Detalles de IMDb (clave OMDb opcional)</string>
     <string name="settings_omdb_key">Clave API de OMDb</string>
     <string name="settings_filters_title">Filtros de video (mpv)</string>
+    <string name="settings_default_player">Reproductor predeterminado</string>
+    <string name="player_default_mpv">mpv</string>
+    <string name="player_default_exo">ExoPlayer</string>
+    <string name="player_default_external">Reproductor externo</string>
+    <string name="settings_default_player_note">La elección por canal tiene prioridad. El externo abre otra app de vídeo instalada; si no hay ninguna, se usa mpv.</string>
     <string name="settings_filters_fsrnnx_note">8-0-4-1: más ligero, recomendado para TV/tableta. 16-0-4-1: más nítido pero más pesado; puede perder fotogramas en GPU más débiles.</string>
     <string name="settings_filters_upscaler_conflict_note">Solo se aplica un upscaler: FSRCNNX tiene prioridad sobre SSim superres.</string>
     <string name="settings_sync_title">Sincronización (favoritos y reanudación entre dispositivos)</string>
