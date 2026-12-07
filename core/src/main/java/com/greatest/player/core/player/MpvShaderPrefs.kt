@@ -58,7 +58,12 @@ object MpvShaders {
             "16-0-4-1" -> assets += "FSRCNNX_x2_16-0-4-1.glsl"
         }
         if (MpvShaderPrefs.State.SSIM_DOWNSCALER in state.enabled) assets += "SSimDownscaler.glsl"
-        if (MpvShaderPrefs.State.SSIM_SUPERRES in state.enabled) assets += "SSimSuperRes.glsl"
+        // FSRCNNX already upscales x2; stacking SSimSuperRes overflows the GPU path on
+        // mid-range devices (observed black screen on Mali-G72). Only one upscaler.
+        val fsrcnnxSelected = state.fsrcnnx != MpvShaderPrefs.State.FSRCNNX_NONE
+        if (!fsrcnnxSelected && MpvShaderPrefs.State.SSIM_SUPERRES in state.enabled) {
+            assets += "SSimSuperRes.glsl"
+        }
         if (MpvShaderPrefs.State.ADAPTIVE_SHARPEN in state.enabled) assets += "adaptive-sharpen.glsl"
         if (MpvShaderPrefs.State.CAS in state.enabled) assets += "CAS-scaled.glsl"
         return assets

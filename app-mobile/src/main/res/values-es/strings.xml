@@ -202,6 +202,7 @@
     <string name="settings_omdb_key">Clave API de OMDb</string>
     <string name="settings_filters_title">Filtros de video (mpv)</string>
     <string name="settings_filters_fsrnnx_note">8-0-4-1: más ligero, recomendado para TV/tableta. 16-0-4-1: más nítido pero más pesado; puede perder fotogramas en GPU más débiles.</string>
+    <string name="settings_filters_upscaler_conflict_note">Solo se aplica un upscaler: FSRCNNX tiene prioridad sobre SSim superres.</string>
     <string name="settings_sync_title">Sincronización (favoritos y reanudación entre dispositivos)</string>
     <string name="settings_sync_url">URL del servidor (p. ej. http://192.168.1.10:8090)</string>
     <string name="settings_sync_token">Token</string>

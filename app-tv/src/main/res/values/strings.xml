@@ -235,6 +235,7 @@
     <string name="about_android">Android %1$s (API %2$d)</string>
     <string name="about_package">Package: %1$s</string>
     <string name="filters_fsrcnnx_note">8-0-4-1: lighter, recommended for TV/tablet. 16-0-4-1: sharper but heavier; may drop frames on weaker GPUs.</string>
+    <string name="filters_upscaler_conflict_note">Only one upscaler is applied: FSRCNNX takes precedence over SSim superres.</string>
 
     <string name="sync_title">Sync (favorites + resume across devices)</string>
     <string name="sync_server_url">Server URL</string>

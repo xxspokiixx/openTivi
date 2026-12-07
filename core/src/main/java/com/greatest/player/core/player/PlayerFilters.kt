@@ -20,8 +20,12 @@ object PlayerFilters {
     ): FilterPlan = when (engine) {
         PlaybackEngineId.MPV -> {
             val shaders = MpvShaders.resolve(state).toMutableList()
-            if (upscalerEnabled && shaders.none { it.startsWith("FSRCNNX") }) {
-                shaders += FSRCNNX_LIGHT
+            if (upscalerEnabled) {
+                // The 4K toggle selects the light FSRCNNX path; never stack two upscalers.
+                shaders.removeAll { it.contains("SSimSuperRes") }
+                if (shaders.none { it.startsWith("FSRCNNX") }) {
+                    shaders += FSRCNNX_LIGHT
+                }
             }
             FilterPlan(
                 shaders = shaders,

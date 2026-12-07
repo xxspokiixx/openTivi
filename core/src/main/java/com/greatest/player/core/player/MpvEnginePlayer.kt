@@ -36,22 +36,39 @@ class MpvEnginePlayer(
     private var shaderProblemListener: ((String) -> Unit)? = null
     private var shaderProblemHandled = false
     private var upscalerEnabled = false
+    private var lastShaderPaths: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val logObserver = object : MPVLib.LogObserver {
         override fun logMessage(prefix: String, level: Int, text: String) {
-            if (shaderProblemHandled || level < MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) return
-            if (!text.contains("Unrecognized PARAM TYPE") &&
-                !text.contains("no hooked textures")
-            ) return
+            if (shaderProblemHandled) return
+            val gpuFailure = text.contains("Failed initializing any suitable GPU context") ||
+                text.contains("Error opening/initializing the VO window") ||
+                text.contains("Missing surface pointer")
+            val shaderFailure = text.contains("Unrecognized PARAM TYPE") ||
+                text.contains("no hooked textures")
+            // mpv logs some fatal VO lines at verbose level; match by text first.
+            if (!gpuFailure && !shaderFailure && level < MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) {
+                return
+            }
             shaderProblemHandled = true
             main.post {
-                shaderPrefs.save(
-                    shaderPrefs.state.value.copy(
-                        enabled = shaderPrefs.state.value.enabled - MpvShaderPrefs.State.CAS,
-                    ),
+                val current = shaderPrefs.state.value
+                val cleaned = if (gpuFailure) {
+                    MpvShaderPrefs.State()
+                } else {
+                    current.copy(
+                        enabled = current.enabled - MpvShaderPrefs.State.CAS -
+                            MpvShaderPrefs.State.SSIM_SUPERRES,
+                        fsrcnnx = MpvShaderPrefs.State.FSRCNNX_NONE,
+                    )
+                }
+                shaderPrefs.save(cleaned)
+                shaderProblemListener?.invoke(
+                    if (gpuFailure) "GPU filters failed; filters disabled"
+                    else "Incompatible shader disabled",
                 )
-                shaderProblemListener?.invoke("Incompatible shader disabled (FidelityFX CAS)")
+                if (gpuFailure) onError?.invoke("mpv GPU context failed")
             }
         }
     }
@@ -71,6 +88,9 @@ class MpvEnginePlayer(
                         onReady?.invoke()
                     }
                 }
+                MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> main.post {
+                    attachedSurface?.let { MPVLib.attachSurface(it) }
+                }
                 MPVLib.MpvEvent.MPV_EVENT_END_FILE -> main.post {
                     if (!readyFired) {
                         errorCount++
@@ -86,6 +106,8 @@ class MpvEnginePlayer(
             if (!initialized) {
                 MPVLib.create(context.applicationContext)
                 MPVLib.setOptionString("config", "no")
+                // IPTV URLs are plain HLS; the youtube-dl hook only adds failed subprocesses.
+                MPVLib.setOptionString("ytdl", "no")
                 MPVLib.setOptionString("vo", "gpu")
                 MPVLib.setOptionString("hwdec", "mediacodec")
                 MPVLib.setOptionString("profile", "fast")
@@ -111,21 +133,42 @@ class MpvEnginePlayer(
     }
 
     /** Called from TextureView size changes; mpv needs the new output size. */
+    /** Mirror mpv-android's surface lifecycle: release the VO before the surface dies. */
+    fun onSurfaceDestroyed() {
+        MPVLib.setPropertyString("vo", "null")
+        MPVLib.setOptionString("force-window", "no")
+        MPVLib.detachSurface()
+        attachedSurface = null
+        lastShaderPaths = null
+    }
+
     fun onSurfaceSizeChanged(width: Int, height: Int) {
         MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+        // mpv reinitializes its VO on resize and needs a live surface pointer again.
+        // Always hand mpv a fresh Surface after a resize: the old one may be stale.
+        textureView.surfaceTexture?.let { texture ->
+            attachedSurface?.release()
+            attach(Surface(texture))
+        }
     }
 
     override fun start(uri: String) {
-        if (attachedSurface == null) {
-            textureView.surfaceTexture?.let { attach(Surface(it)) }
+        // A layout change can invalidate the old surface; always verify before loadfile.
+        if (attachedSurface == null || attachedSurface?.isValid != true) {
+            textureView.surfaceTexture?.let {
+                attachedSurface?.release()
+                attach(Surface(it))
+            }
         }
-        applyShaders()
+        // Stop first: changing glsl-shaders on a live VO can reinitialize GPU without
+        // a surface pointer and leave a black screen with no audio.
         MPVLib.command("stop")
+        applyShaders(force = true)
         MPVLib.command("loadfile", uri, "replace")
         MPVLib.setPropertyBoolean("pause", false)
     }
 
-    private fun applyShaders() {
+    private fun applyShaders(force: Boolean = false) {
         val names = PlayerFilters.resolve(
             shaderPrefs.state.value, upscalerEnabled, PlaybackEngineId.MPV,
         ).shaders
@@ -143,6 +186,8 @@ class MpvEnginePlayer(
                 target.absolutePath.takeIf { target.exists() }
             }.joinToString(":")
         }
+        if (!force && paths == lastShaderPaths) return
+        lastShaderPaths = paths
         MPVLib.setPropertyString("glsl-shaders", paths)
     }
 

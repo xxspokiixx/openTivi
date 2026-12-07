@@ -267,6 +267,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             override fun onSurfaceTextureDestroyed(
                 surfaceTexture: android.graphics.SurfaceTexture,
             ): Boolean {
+                (engine as? com.greatest.player.core.player.MpvEnginePlayer)?.onSurfaceDestroyed()
                 mpvSurface = null
                 return true
             }
@@ -554,7 +555,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         }
         created.onError = { message ->
             runOnUiThread {
-                Toast.makeText(this, "Second panel: $message", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Second panel stopped: $message", Toast.LENGTH_LONG).show()
+                // A failed second panel must not steal focus or silence the primary stream.
+                multiViewPrefs.clear()
+                releaseSecondPanel()
             }
         }
         created.setUpscalerEnabled(upscalerPrefs.enabled.value)
@@ -569,6 +573,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         runCatching { created.start(target) }
             .onFailure {
                 Toast.makeText(this, "Second panel could not start", Toast.LENGTH_LONG).show()
+                multiViewPrefs.clear()
                 releaseSecondPanel()
             }
     }
@@ -1113,6 +1118,25 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             }
             android.app.AlertDialog.Builder(this@PlayerActivity)
                 .setTitle("Tracks")
+                .setItems(options.map { it.first }.toTypedArray()) { _, which ->
+                    options[which].second?.let { engine?.selectTrack(it) }
+                }
+                .show()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        tools.addView(textButton(
+            "Subtitles",
+            com.greatest.player.core.R.drawable.ic_player_subtitles,
+        ) {
+            val subs = engine?.tracks().orEmpty().filter { it.type == TrackKind.SUBTITLE }
+            if (subs.isEmpty()) {
+                Toast.makeText(this, "No subtitles available", Toast.LENGTH_SHORT).show()
+                return@textButton
+            }
+            val options = mutableListOf<Pair<String, PlayerTrack?>>()
+            options += "Subtitles: Off" to PlayerTrack(0, TrackKind.SUBTITLE, "Off", false)
+            subs.forEach { options += it.label to it }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Subtitles")
                 .setItems(options.map { it.first }.toTypedArray()) { _, which ->
                     options[which].second?.let { engine?.selectTrack(it) }
                 }

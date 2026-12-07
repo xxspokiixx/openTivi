@@ -3,6 +3,7 @@ package com.greatest.player.core
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.greatest.player.core.player.MpvShaderPrefs
+import com.greatest.player.core.player.MpvShaders
 import com.greatest.player.core.player.PlaybackEngineId
 import com.greatest.player.core.player.PlayerFilters
 import com.greatest.player.core.recording.RecordingPlan
@@ -21,6 +22,43 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class PlayerFiltersTest {
+
+    @Test
+    fun `only one upscaler reaches mpv when FSRCNNX and SSim superres are both enabled`() {
+        val state = MpvShaderPrefs.State(
+            fsrcnnx = "8-0-4-1",
+            enabled = setOf(MpvShaderPrefs.State.SSIM_SUPERRES),
+        )
+        val shaders = PlayerFilters.resolve(state, true, PlaybackEngineId.MPV).shaders
+        assertEquals(
+            1,
+            shaders.count { it.startsWith("FSRCNNX") || it.contains("SSimSuperRes") },
+        )
+    }
+
+    @Test
+    fun `upscaler toggle never stacks FSRCNNX light on SSimSuperRes`() {
+        val state = MpvShaderPrefs.State(
+            fsrcnnx = MpvShaderPrefs.State.FSRCNNX_NONE,
+            enabled = setOf(MpvShaderPrefs.State.SSIM_SUPERRES),
+        )
+        val shaders = PlayerFilters.resolve(state, true, PlaybackEngineId.MPV).shaders
+        assertTrue(shaders.any { it.startsWith("FSRCNNX") })
+        assertFalse(shaders.any { it.contains("SSimSuperRes") })
+    }
+
+
+    @Test
+    fun `only one upscaler is applied when FSRCNNX and SSim superres are both enabled`() {
+        val state = MpvShaderPrefs.State(
+            fsrcnnx = "8-0-4-1",
+            enabled = setOf(MpvShaderPrefs.State.SSIM_SUPERRES),
+        )
+        val shaders = MpvShaders.resolve(state)
+        assertTrue(shaders.any { it.startsWith("FSRCNNX") })
+        assertFalse(shaders.any { it.contains("SSimSuperRes") })
+    }
+
 
     private lateinit var context: Context
     private lateinit var plans: RecordingPlanPrefs
