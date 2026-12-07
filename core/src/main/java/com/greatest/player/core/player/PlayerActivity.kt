@@ -77,6 +77,8 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private val hideOverlayRunnable = Runnable {
         liveTop?.visibility = View.GONE
         liveBottom?.visibility = View.GONE
+        centralControls?.visibility = View.GONE
+        topRightPanel?.visibility = View.GONE
     }
     private var overlayChannels: List<com.greatest.player.core.data.db.ChannelEntity> = emptyList()
     private var fxBadge: TextView? = null
@@ -85,6 +87,10 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     private var overlayNameText: TextView? = null
     private var overlayEpgTitle: TextView? = null
     private var sleepText: TextView? = null
+    private var centralControls: LinearLayout? = null
+    private var topRightPanel: LinearLayout? = null
+    private var centralPlayButton: ImageButton? = null
+    private var bottomPlayButton: ImageButton? = null
     private val sleepHandler = Handler(Looper.getMainLooper())
     private var sleepRunnable: Runnable? = null
     private var sleepDeadlineMs = 0L
@@ -428,6 +434,58 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun revealExtras() {
+        centralControls?.visibility = View.VISIBLE
+        topRightPanel?.visibility = View.VISIBLE
+        centralControls?.startAnimation(
+            android.view.animation.AnimationUtils.loadAnimation(
+                this, com.greatest.player.core.R.anim.player_fade_in,
+            ),
+        )
+        topRightPanel?.startAnimation(
+            android.view.animation.AnimationUtils.loadAnimation(
+                this, com.greatest.player.core.R.anim.player_slide_up,
+            ),
+        )
+    }
+
+    private fun togglePlayback() {
+        overlayPlaying = !overlayPlaying
+        engine?.setPlaying(overlayPlaying)
+        val icon = if (overlayPlaying) {
+            com.greatest.player.core.R.drawable.ic_player_pause
+        } else {
+            com.greatest.player.core.R.drawable.ic_player_play
+        }
+        bottomPlayButton?.setImageResource(icon)
+        centralPlayButton?.setImageResource(icon)
+    }
+
+    /** Real engine/video/filter/sleep state shown in the player info panel. */
+    private fun showProperties() {
+        val size = engine?.videoSize()
+        val plan = PlayerFilters.resolve(
+            shaderPrefs.state.value, upscalerPrefs.enabled.value, activeEngine(),
+        )
+        val sleep = if (sleepRunnable != null) {
+            "${sleepRemainingMs / 60_000L}m ${(sleepRemainingMs / 1_000L) % 60}s"
+        } else {
+            "off"
+        }
+        val text = listOf(
+            "Engine: ${activeEngine().name}",
+            "Video: ${size?.first ?: "?"} x ${size?.second ?: "?"}",
+            "Video filters: ${plan.badge}",
+            "Sleep timer: $sleep",
+            "Panels: ${if (secondEngine != null) "2" else "1"}",
+        ).joinToString("\n")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Playback properties")
+            .setMessage(text)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     /** Only the focused panel produces audio; the other is muted but keeps playing. */
@@ -983,45 +1041,64 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         fun iconButton(icon: Int, action: () -> Unit) = ImageButton(this).apply {
             setImageResource(icon)
             setColorFilter(Color.WHITE)
-            background = rounded("#1B517F", 20)
+            setBackgroundResource(com.greatest.player.core.R.drawable.player_control_bg)
             scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener { action() }
         }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        controls.addView(iconButton(android.R.drawable.ic_media_rew) {
-            engine?.let { engine?.seekTo((it.currentPositionMs() - 10_000).coerceAtLeast(0)) }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        lateinit var playButton: ImageButton
-        playButton = iconButton(
-            if (overlayPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-        ) {
-            overlayPlaying = !overlayPlaying
-            engine?.setPlaying(overlayPlaying)
-            playButton.setImageResource(
-                if (overlayPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-            )
+        fun seek(deltaMs: Long) {
+            engine?.let { it.seekTo((it.currentPositionMs() + deltaMs).coerceAtLeast(0)) }
         }
-        controls.addView(playButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        controls.addView(iconButton(android.R.drawable.ic_media_ff) {
-            engine?.let { engine?.seekTo(it.currentPositionMs() + 10_000) }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        controls.addView(iconButton(android.R.drawable.ic_media_next) {
+        fun nextChannel() {
             val next = overlayChannels.firstOrNull { it.id != channelId } ?: overlayChannels.firstOrNull()
             next?.let { PlayerActivity.start(this, it.url, it.id, it.name); finish() }
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_rew) { seek(-10_000L) },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        lateinit var playButton: ImageButton
+        playButton = iconButton(
+            if (overlayPlaying) com.greatest.player.core.R.drawable.ic_player_pause
+            else com.greatest.player.core.R.drawable.ic_player_play,
+        ) {
+            togglePlayback()
+        }
+        bottomPlayButton = playButton
+        controls.addView(playButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_ff) { seek(10_000L) },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_stop) { finish() },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_prev) {
+            overlayChannels.firstOrNull()?.let { PlayerActivity.start(this, it.url, it.id, it.name); finish() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_next) { nextChannel() },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_record) {
+            if (channelId > 0 && !url.isNullOrBlank()) {
+                lifecycleScope.launch {
+                    recordingRepository.schedule(
+                        channelId, channelName, url!!, System.currentTimeMillis(), 30 * 60_000L,
+                    )
+                }
+                Toast.makeText(this, "Recording scheduled", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Recording is available for live TV", Toast.LENGTH_SHORT).show()
+            }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         bottom.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
 
-        fun textButton(label: String, action: () -> Unit) = Button(this).apply {
+        fun textButton(label: String, icon: Int? = null, action: () -> Unit) = Button(this).apply {
             text = label
             textSize = 11f
-            setBackgroundColor(Color.parseColor("#1B517F"))
+            if (icon != null) setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0)
+            setBackgroundResource(com.greatest.player.core.R.drawable.player_control_bg)
             setTextColor(Color.WHITE)
             setOnClickListener { action() }
         }
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(textButton("Tracks") {
+        tools.addView(textButton("Tracks", com.greatest.player.core.R.drawable.ic_player_tracks) {
             val tracks = engine?.tracks().orEmpty()
             if (tracks.isEmpty()) {
                 Toast.makeText(this@PlayerActivity, "No tracks available", Toast.LENGTH_SHORT).show()
@@ -1041,7 +1118,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 }
                 .show()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        tools.addView(textButton("Aspect") {
+        tools.addView(textButton("Aspect", com.greatest.player.core.R.drawable.ic_player_aspect) {
             val modes = AspectMode.entries
             android.app.AlertDialog.Builder(this@PlayerActivity)
                 .setTitle("Aspect")
@@ -1051,20 +1128,30 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 .show()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         listOf(10L, 30L, 60L).forEach { minutes ->
-            tools.addView(textButton("Sleep ${minutes}m") { scheduleSleep(minutes) },
+            tools.addView(textButton(
+                "Sleep ${minutes}m",
+                com.greatest.player.core.R.drawable.ic_player_sleep,
+            ) { scheduleSleep(minutes) },
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
-        tools.addView(textButton("Sleep off") { cancelSleep() },
+        tools.addView(textButton("Sleep off", com.greatest.player.core.R.drawable.ic_player_sleep) { cancelSleep() },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        tools.addView(textButton("Multi-view") { showMultiViewDialog() },
+        tools.addView(textButton(
+            "Multi-view",
+            com.greatest.player.core.R.drawable.ic_player_multiview,
+        ) { showMultiViewDialog() },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        fourKButton = textButton(if (upscalerPrefs.enabled.value) "4K ON" else "4K OFF") {
+        fourKButton = textButton(
+            if (upscalerPrefs.enabled.value) "4K ON" else "4K OFF",
+            com.greatest.player.core.R.drawable.ic_player_aspect,
+        ) {
             upscalerPrefs.setEnabled(!upscalerPrefs.enabled.value)
         }
         tools.addView(fourKButton, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        bottom.addView(tools, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            topMargin = dp(6)
-        })
+        bottom.addView(
+            HorizontalScrollView(this).apply { addView(tools) },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) },
+        )
 
         fun sectionCard(label: String, icon: Int, section: String) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1125,16 +1212,87 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
         root.addView(bottom, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
             .apply { bottomMargin = dp(56) })
         liveBottom = bottom
+
+        // TiviMate-style central playback block: five icon buttons over the video.
+        centralControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded("#99000000", 20)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            visibility = View.GONE
+        }
+        centralControls?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_prev) {
+            overlayChannels.firstOrNull()?.let { PlayerActivity.start(this, it.url, it.id, it.name); finish() }
+        }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        centralControls?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_rew) { seek(-10_000L) },
+            LinearLayout.LayoutParams(dp(56), dp(56)))
+        centralPlayButton = iconButton(
+            if (overlayPlaying) com.greatest.player.core.R.drawable.ic_player_pause
+            else com.greatest.player.core.R.drawable.ic_player_play,
+        ) { togglePlayback() }
+        centralControls?.addView(centralPlayButton, LinearLayout.LayoutParams(dp(56), dp(56)))
+        centralControls?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_ff) { seek(10_000L) },
+            LinearLayout.LayoutParams(dp(56), dp(56)))
+        centralControls?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_stop) { finish() },
+            LinearLayout.LayoutParams(dp(56), dp(56)))
+        root.addView(
+            centralControls,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+
+        // Top-right utility panel: guide, properties, multi-view and PiP.
+        topRightPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded("#99000000", 20)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            visibility = View.GONE
+        }
+        topRightPanel?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_guide) {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            launch?.let {
+                it.putExtra("goto_section", "GUIDE")
+                it.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                startActivity(it)
+                finish()
+            }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        topRightPanel?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_info) { showProperties() },
+            LinearLayout.LayoutParams(dp(44), dp(44)))
+        topRightPanel?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_multiview) { showMultiViewDialog() },
+            LinearLayout.LayoutParams(dp(44), dp(44)))
+        topRightPanel?.addView(iconButton(com.greatest.player.core.R.drawable.ic_player_pip) {
+            if (android.os.Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(
+                    android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE,
+                )
+            ) {
+                enterPictureInPictureMode()
+            }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(
+            topRightPanel,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END,
+            ).apply { topMargin = dp(180) },
+        )
+
         playerView.setControllerVisibilityListener(
             androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
                 liveTop?.visibility = visibility
                 liveBottom?.visibility = visibility
+                if (visibility == View.VISIBLE) revealExtras()
             },
         )
         // Deterministic auto-hide: any touch reveals the overlay, then it hides after 4 s.
         root.setOnTouchListener { _, _ ->
             liveTop?.visibility = View.VISIBLE
             liveBottom?.visibility = View.VISIBLE
+            revealExtras()
             overlayHideHandler.removeCallbacks(hideOverlayRunnable)
             overlayHideHandler.postDelayed(hideOverlayRunnable, 4_000)
             false

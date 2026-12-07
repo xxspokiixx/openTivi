@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="player_accent">#2196F3</color>
+    <color name="player_surface">#333639</color>
+    <color name="player_container">#602196F3</color>
+</resources>
