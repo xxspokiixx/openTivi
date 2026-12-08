@@ -368,6 +368,13 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
     /** Remote actions are honored while playing; unmapped keys keep default handling. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val longOk = (
+                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    event.keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                ) && event.repeatCount > 0
+            if (!longOk && RemoteKeyGuard.shouldDelegate(event)) {
+                return super.dispatchKeyEvent(event)
+            }
             if (secondEngine != null &&
                 event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
             ) {
@@ -391,7 +398,7 @@ class PlayerActivity : androidx.fragment.app.FragmentActivity() {
                 else -> null
             }
             if (key != null) {
-                val lookup = if (key == "ok" && event.repeatCount > 0) "${key}_long" else key
+                val lookup = if (longOk) "${key}_long" else key
                 when (remoteButtonPrefs.actions.value[lookup]) {
                     "Select" -> Unit
                     "Rewind" -> {
