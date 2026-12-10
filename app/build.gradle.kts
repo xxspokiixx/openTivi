@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.tvplayer.k7m2vx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "0.1.5"
+    versionCode = 6
+    versionName = "0.1.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -31,7 +31,7 @@ android {
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
+      storeFile = file("${rootDir}/opentivi.jks")
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"

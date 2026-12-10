@@ -9,7 +9,9 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -111,6 +113,32 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
+private fun FocusableFilterChip(
+  selected: Boolean,
+  label: String,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
+  FilterChip(
+    selected = selected,
+    onClick = onClick,
+    label = { Text(label) },
+    colors = FilterChipDefaults.filterChipColors(
+      selectedContainerColor = palette.accent,
+      selectedLabelColor = Color.White,
+      containerColor = if (focused) palette.accent else Color.Transparent,
+      labelColor = if (focused || selected) Color.White else palette.textPrimary,
+    ),
+    modifier = Modifier
+      .onFocusChanged { focused = it.isFocused }
+      .border(if (focused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(18.dp))
+      .testTag(tag),
+  )
+}
+
+@Composable
 fun MoviesScreen(
   uiState: TvPlayerScreenState,
   viewModel: TvPlayerViewModel,
@@ -137,18 +165,18 @@ fun MoviesScreen(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      FilterChip(
+      FocusableFilterChip(
         selected = selectedCatId == null,
+        label = stringResource(R.string.all_movies),
+        tag = "movie_cat_all",
         onClick = { viewModel.selectMovieCategory(ALL_CATEGORIES_ID) },
-        label = { Text(stringResource(R.string.all_movies)) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
       )
       uiState.movieCategories.forEach { cat ->
-        FilterChip(
+        FocusableFilterChip(
           selected = selectedCatId == cat.id,
+          label = cat.name,
+          tag = "movie_cat_${cat.id}",
           onClick = { viewModel.selectMovieCategory(cat.id) },
-          label = { Text(cat.name) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
         )
       }
     }
@@ -163,17 +191,17 @@ fun MoviesScreen(
         modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
           if (event.type == KeyEventType.KeyDown &&
             event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
-            focusedIndex < filteredMovies.lastIndex
+            focusedIndex + 5 <= filteredMovies.lastIndex
           ) {
-            val next = focusedIndex + 1
+            val next = focusedIndex + 5
             focusedIndex = next
-            cardFocus.getOrNull(next)?.requestFocus()
+            cardFocus[next].requestFocus()
             true
           } else false
         },
       ) {
         LazyVerticalGrid(
-          columns = GridCells.Adaptive(148.dp),
+          columns = GridCells.Fixed(5),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier = Modifier.fillMaxSize(),
@@ -235,18 +263,18 @@ fun ShowsScreen(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      FilterChip(
+      FocusableFilterChip(
         selected = selectedCatId == null,
+        label = stringResource(R.string.all_shows),
+        tag = "show_cat_all",
         onClick = { viewModel.selectSeriesCategory(ALL_CATEGORIES_ID) },
-        label = { Text(stringResource(R.string.all_shows)) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
       )
       uiState.seriesCategories.forEach { cat ->
-        FilterChip(
+        FocusableFilterChip(
           selected = selectedCatId == cat.id,
+          label = cat.name,
+          tag = "show_cat_${cat.id}",
           onClick = { viewModel.selectSeriesCategory(cat.id) },
-          label = { Text(cat.name) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
         )
       }
     }
@@ -261,17 +289,17 @@ fun ShowsScreen(
         modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
           if (event.type == KeyEventType.KeyDown &&
             event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
-            focusedIndex < filteredSeries.lastIndex
+            focusedIndex + 5 <= filteredSeries.lastIndex
           ) {
-            val next = focusedIndex + 1
+            val next = focusedIndex + 5
             focusedIndex = next
-            cardFocus.getOrNull(next)?.requestFocus()
+            cardFocus[next].requestFocus()
             true
           } else false
         },
       ) {
         LazyVerticalGrid(
-          columns = GridCells.Adaptive(148.dp),
+          columns = GridCells.Fixed(5),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier = Modifier.fillMaxSize(),
@@ -360,11 +388,11 @@ fun RecordingsAndRemindersScreen(
         2 to stringResource(R.string.scheduled_recordings),
         3 to stringResource(R.string.my_reminders),
       ).forEach { (idx, title) ->
-        FilterChip(
+        FocusableFilterChip(
           selected = tab == idx,
+          label = title,
+          tag = "recording_tab_$idx",
           onClick = { tab = idx },
-          label = { Text(title) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
         )
       }
     }

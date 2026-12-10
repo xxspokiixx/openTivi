@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,11 +68,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -451,16 +456,23 @@ fun TvGuideScreen(
                 it.stopEpochSeconds > timelineStartSec && it.startEpochSeconds < timelineEndSec
               }
 
+              var rowFocused by remember { mutableStateOf(false) }
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
                   .background(
                     when {
+                      rowFocused -> palette.accent
                       isPlaying && prefs.highlightCurrentChannelInColor -> palette.accentTranslucent.copy(alpha = 0.25f)
                       isSelected -> palette.selectedItemBg.copy(alpha = 0.92f)
                       else -> Color.Transparent
                     },
                   )
+                  .border(
+                    if (rowFocused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent),
+                    RoundedCornerShape(4.dp),
+                  )
+                  .onFocusChanged { rowFocused = it.isFocused }
                   .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
@@ -488,7 +500,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNumbers && channel.tvgChNo > 0) {
                     Text(
                       text = channel.tvgChNo.toString(),
-                      color = if (isSelected) palette.selectedItemText else if (isPlaying) palette.accentLight else palette.textSecondary,
+                      color = if (rowFocused) Color.White else if (isSelected) palette.selectedItemText else if (isPlaying) palette.accentLight else palette.textSecondary,
                       style = MaterialTheme.typography.labelMedium,
                       modifier = Modifier.width(28.dp),
                     )
@@ -497,7 +509,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNames) {
                     Text(
                       text = channel.displayName,
-                      color = if (isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
+                      color = if (rowFocused) Color.White else if (isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
                       style = MaterialTheme.typography.bodyMedium,
                       maxLines = if (prefs.twoLineChannelTitles) 2 else 1,
                       overflow = TextOverflow.Ellipsis,

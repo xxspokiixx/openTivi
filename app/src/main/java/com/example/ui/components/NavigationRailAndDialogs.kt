@@ -1,8 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -299,9 +301,9 @@ fun TvSelectableRow(
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
   val highlighted = selected || focused
-  val bg = if (highlighted) palette.selectedItemBg else Color.Transparent
-  val primaryText = if (highlighted) palette.selectedItemText else palette.textPrimary
-  val secondaryText = if (highlighted) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.accent else if (selected) palette.selectedItemBg else Color.Transparent
+  val primaryText = if (focused) Color.White else if (selected) palette.selectedItemText else palette.textPrimary
+  val secondaryText = if (focused) Color.White.copy(alpha = 0.8f) else if (selected) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = Modifier
@@ -309,6 +311,7 @@ fun TvSelectableRow(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
+      .border(if (focused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(6.dp))
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onClick() }

@@ -5,7 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -85,6 +88,27 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+@Composable
+private fun PlaybackControlButton(
+  onClick: () -> Unit,
+  contentDescription: String,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
+  IconButton(
+    onClick = onClick,
+    modifier = modifier
+      .onFocusChanged { focused = it.isFocused }
+      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp))
+      .border(
+        if (focused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent),
+        RoundedCornerShape(8.dp),
+      ),
+  ) { content() }
+}
 
 @Composable
 fun FullscreenPlayerOverlay(
@@ -408,30 +432,43 @@ fun FullscreenPlayerOverlay(
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (!session.isVodFullscreen) {
-                IconButton(onClick = { viewModel.zapChannel(-1, visibleChannels); interactionNonce++ }) {
-                  Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous_channel), tint = Color.White)
+                PlaybackControlButton(
+                  onClick = { viewModel.zapChannel(-1, visibleChannels); interactionNonce++ },
+                  contentDescription = stringResource(R.string.previous_channel),
+                ) {
+                  Icon(Icons.Default.SkipPrevious, contentDescription = null, tint = Color.White)
                 }
               }
-              IconButton(onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ }) {
-                Icon(Icons.Default.FastRewind, contentDescription = "Rewind", tint = Color.White)
+              PlaybackControlButton(
+                onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ },
+                contentDescription = "Rewind",
+              ) {
+                Icon(Icons.Default.FastRewind, contentDescription = null, tint = Color.White)
               }
-              IconButton(
+              PlaybackControlButton(
                 onClick = { viewModel.playerController.togglePlayPause(); interactionNonce++ },
+                contentDescription = stringResource(if (playback.isPlaying) R.string.pause else R.string.play),
                 modifier = Modifier.testTag("player_play_pause_button").focusRequester(playerControlsFocus),
               ) {
                 Icon(
                   imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                  contentDescription = stringResource(if (playback.isPlaying) R.string.pause else R.string.play),
+                  contentDescription = null,
                   tint = Color.White,
                   modifier = Modifier.size(32.dp),
                 )
               }
-              IconButton(onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ }) {
-                Icon(Icons.Default.FastForward, contentDescription = "Fast forward", tint = Color.White)
+              PlaybackControlButton(
+                onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ },
+                contentDescription = "Fast forward",
+              ) {
+                Icon(Icons.Default.FastForward, contentDescription = null, tint = Color.White)
               }
               if (!session.isVodFullscreen) {
-                IconButton(onClick = { viewModel.zapChannel(1, visibleChannels); interactionNonce++ }) {
-                  Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_channel), tint = Color.White)
+                PlaybackControlButton(
+                  onClick = { viewModel.zapChannel(1, visibleChannels); interactionNonce++ },
+                  contentDescription = stringResource(R.string.next_channel),
+                ) {
+                  Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
                 }
               }
             }
