@@ -104,6 +104,10 @@ Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Unit te
 
 Kotlin, Jetpack Compose + Material 3, Room, WorkManager, OkHttp + Moshi, Media3 ExoPlayer, libmpv (mpvRx), Coil, Kotlin Coroutines/Flow.
 
+## Releases
+
+Pushing a version tag such as `v0.1.1` triggers the `Release` GitHub Actions workflow, which builds the debug APK and publishes a GitHub Release with generated notes for every significant change.
+
 ## License
 
 See [LICENSE](LICENSE).
