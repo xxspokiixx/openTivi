@@ -194,9 +194,13 @@ fun AddPlaylistWizardDialog(
         }
 
         if (uiState.session.isLoading) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = palette.accent)
-            Text(stringResource(R.string.processing), color = palette.textSecondary)
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            CircularProgressIndicator(modifier = Modifier.size(40.dp), color = palette.accent, strokeWidth = 4.dp)
+            Text(stringResource(R.string.processing), color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
           }
         }
 
