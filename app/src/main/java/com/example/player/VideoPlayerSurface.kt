@@ -1,0 +1,146 @@
+package com.example.player
+
+import android.view.SurfaceView
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.example.data.prefs.AppPreferences
+import com.example.data.prefs.DisplayMode
+import com.example.data.prefs.PlayerEngine
+import com.example.ui.theme.LocalTvPalette
+
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoPlayerSurface(
+  player: Player?,
+  displayMode: DisplayMode,
+  isBuffering: Boolean,
+  errorMessage: String?,
+  showBlackScreen: Boolean,
+  clockText: String?,
+  showClockOverlay: Boolean,
+  modifier: Modifier = Modifier,
+  engine: PlayerEngine = PlayerEngine.EXOPLAYER,
+  mpvController: MpvRxController? = null,
+  prefs: AppPreferences = AppPreferences(),
+) {
+  val palette = LocalTvPalette.current
+  val aspectModifier = when (displayMode) {
+    DisplayMode.RATIO_16_9 -> Modifier.aspectRatio(16f / 9f)
+    DisplayMode.RATIO_4_3 -> Modifier.aspectRatio(4f / 3f)
+    else -> Modifier.fillMaxSize()
+  }
+
+  Box(
+    modifier = modifier.background(palette.videoBlack),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (engine == PlayerEngine.MPVRX && mpvController != null) {
+      AndroidView(
+        factory = { ctx ->
+          SurfaceView(ctx).apply {
+            keepScreenOn = true
+            layoutParams = ViewGroup.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            mpvController.attachSurfaceView(this, prefs)
+          }
+        },
+        update = {
+          mpvController.updatePrefs(prefs)
+        },
+        modifier = aspectModifier,
+      )
+    } else if (player != null) {
+      AndroidView(
+        factory = { ctx ->
+          PlayerView(ctx).apply {
+            useController = false
+            keepScreenOn = true
+            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+            layoutParams = ViewGroup.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            this.player = player
+          }
+        },
+        update = { view ->
+          if (view.player !== player) {
+            view.player = player
+          }
+          view.resizeMode = when (displayMode) {
+            DisplayMode.FULL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            DisplayMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+          }
+        },
+        modifier = aspectModifier,
+      )
+    }
+
+    if (showBlackScreen && isBuffering) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(palette.videoBlack),
+      )
+    }
+
+    if (isBuffering) {
+      CircularProgressIndicator(
+        color = palette.accent,
+        strokeWidth = 3.dp,
+      )
+    }
+
+    if (!errorMessage.isNullOrBlank()) {
+      Box(
+        modifier = Modifier
+          .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+          .padding(horizontal = 16.dp, vertical = 10.dp),
+      ) {
+        Text(
+          text = errorMessage,
+          color = palette.danger,
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      }
+    }
+
+    if (showClockOverlay && !clockText.isNullOrBlank()) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(14.dp)
+          .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+          .padding(horizontal = 10.dp, vertical = 4.dp),
+      ) {
+        Text(
+          text = clockText,
+          color = palette.textPrimary,
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+    }
+  }
+}

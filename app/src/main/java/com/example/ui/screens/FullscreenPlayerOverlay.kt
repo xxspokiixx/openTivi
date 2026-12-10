@@ -1,0 +1,524 @@
+package com.example.ui.screens
+
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.db.ChannelEntity
+import com.example.data.prefs.PlayerEngine
+import com.example.player.VideoPlayerSurface
+import com.example.ui.TvPlayerScreenState
+import com.example.ui.TvPlayerViewModel
+import com.example.ui.components.FullscreenModal
+import com.example.ui.components.FullscreenModalHost
+import com.example.ui.components.MultiviewGrid
+import com.example.ui.theme.LocalTvPalette
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun FullscreenPlayerOverlay(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  visibleChannels: List<ChannelEntity>,
+  onEnterPip: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  val prefs = uiState.prefs
+  val session = uiState.session
+  val playback = uiState.playback
+
+  BackHandler {
+    when {
+      session.isMultiview -> viewModel.exitMultiview()
+      session.isVodFullscreen -> viewModel.exitVodPlayback()
+      else -> viewModel.setFullscreen(false)
+    }
+  }
+
+  var showOsd by remember { mutableStateOf(true) }
+  var modal by remember { mutableStateOf(FullscreenModal.NONE) }
+  var swapTargetSlot by remember { mutableIntStateOf(0) }
+  var interactionNonce by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(showOsd, interactionNonce, prefs.infoPanelTimeoutSec) {
+    if (showOsd && modal == FullscreenModal.NONE) {
+      delay(prefs.infoPanelTimeoutSec.coerceAtLeast(3) * 1000L)
+      showOsd = false
+    }
+  }
+
+  val playingChannel = uiState.channels.find { it.id == session.playingChannelId }
+  val channelsById = remember(uiState.channels) { uiState.channels.associateBy { it.id } }
+  val activeProgram = if (!session.isVodFullscreen && playingChannel != null) {
+    viewModel.currentProgramFor(playingChannel)
+  } else null
+  val groupName = playingChannel?.let { ch ->
+    uiState.groups.find { it.id == ch.groupId }?.let { it.customName ?: it.name }
+  }.orEmpty()
+  val playlistName = playingChannel?.let { ch ->
+    uiState.playlists.find { it.id == ch.playlistId }?.name
+  }.orEmpty()
+
+  val primaryPlayer = remember(prefs.bufferSize, prefs.videoDecoder) {
+    viewModel.playerController.getOrCreatePlayer(prefs)
+  }
+
+  val clockFmt = remember(prefs.showDateOnClockInInfoPanel) {
+    SimpleDateFormat(if (prefs.showDateOnClockInInfoPanel) "EEE, MMM d  HH:mm" else "HH:mm", Locale.getDefault())
+  }
+  val smallClockFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+  BoxWithConstraints(
+    modifier = modifier
+      .fillMaxSize()
+      .background(palette.videoBlack)
+      .focusable()
+      .onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
+        val code = keyEvent.nativeKeyEvent.keyCode
+        interactionNonce++
+        if (!showOsd && !session.isMultiview) {
+          when (code) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+              showOsd = true
+              true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+              if (prefs.useDownUpForVideoSeeking) {
+                viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L)
+              } else if (!session.isVodFullscreen) {
+                viewModel.zapChannel(1, visibleChannels)
+              }
+              true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+              if (prefs.useDownUpForVideoSeeking) {
+                viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L)
+              } else if (!session.isVodFullscreen) {
+                viewModel.zapChannel(-1, visibleChannels)
+              }
+              true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+              if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
+                viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L)
+              } else {
+                showOsd = true
+              }
+              true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+              if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
+                viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L)
+              } else {
+                showOsd = true
+              }
+              true
+            }
+            else -> false
+          }
+        } else {
+          false
+        }
+      }
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+      ) {
+        showOsd = !showOsd
+        interactionNonce++
+      },
+  ) {
+    val isLandscape = maxWidth >= maxHeight
+
+    if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
+      MultiviewGrid(
+        channelIds = session.multiviewChannelIds,
+        channelsById = channelsById,
+        activeSlot = session.activeMultiviewSlot,
+        enlargedSlot = session.enlargedMultiviewSlot,
+        isLandscape = isLandscape,
+        showControls = showOsd,
+        primaryPlayer = primaryPlayer,
+        primaryEngine = playback.activeEngine,
+        mpvController = viewModel.playerController.mpvController,
+        prefs = prefs,
+        primaryDisplayMode = playback.displayMode,
+        isPrimaryBuffering = playback.isBuffering,
+        primaryError = playback.errorMessage,
+        clockText = smallClockFmt.format(Date()),
+        slotPlayerProvider = { slot -> viewModel.playerController.getOrCreateMultiviewPlayer(slot, prefs) },
+        onSelectSlot = { viewModel.selectMultiviewSlot(it); interactionNonce++ },
+        onToggleEnlarge = { viewModel.toggleEnlargeMultiviewSlot(it); interactionNonce++ },
+        onRequestChangeChannel = { slot ->
+          swapTargetSlot = slot
+          modal = FullscreenModal.MULTIVIEW_SWAP_PICKER
+        },
+        onPromoteFullscreen = { viewModel.promoteMultiviewSlotToFullscreen(it, uiState.channels) },
+        onRemoveSlot = { viewModel.removeMultiviewScreen(it); interactionNonce++ },
+        onRequestAddScreen = { modal = FullscreenModal.MULTIVIEW_ADD_PICKER },
+        onExitMultiview = { viewModel.exitMultiview() },
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else {
+      VideoPlayerSurface(
+        player = primaryPlayer,
+        displayMode = playback.displayMode,
+        isBuffering = playback.isBuffering,
+        errorMessage = playback.errorMessage,
+        showBlackScreen = prefs.showBlackScreen,
+        clockText = smallClockFmt.format(Date()),
+        showClockOverlay = prefs.isPlayerClockEnabled,
+        engine = playback.activeEngine,
+        mpvController = viewModel.playerController.mpvController,
+        prefs = prefs,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    // OSD Info & Controls Overlay
+    AnimatedVisibility(
+      visible = showOsd,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      Box(modifier = Modifier.fillMaxSize()) {
+        // Top Header Bar
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.TopCenter)
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconButton(
+              onClick = {
+                when {
+                  session.isMultiview -> viewModel.exitMultiview()
+                  session.isVodFullscreen -> viewModel.exitVodPlayback()
+                  else -> viewModel.setFullscreen(false)
+                }
+              },
+              modifier = Modifier.testTag("fullscreen_back_button"),
+            ) {
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = Color.White)
+            }
+            Column {
+              Text(
+                text = if (session.isVodFullscreen) session.currentVodTitle
+                else "${playingChannel?.tvgChNo?.takeIf { it > 0 }?.let { "$it. " } ?: ""}${playingChannel?.displayName.orEmpty()}",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (prefs.showPlaylistAndGroupNameInInfoPanel && !session.isVodFullscreen && groupName.isNotBlank()) {
+                Text(
+                  text = listOf(playlistName, groupName).filter { it.isNotBlank() }.joinToString(" • "),
+                  color = palette.textSecondary,
+                  style = MaterialTheme.typography.labelSmall,
+                )
+              }
+            }
+          }
+
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OsDBadge(if (playback.activeEngine == PlayerEngine.MPVRX) "mpvRx" else "Exo")
+            if (prefs.showMediaPropertiesInInfoPanel) {
+              val resBadge = playback.resolutionBadge(prefs.showVideoResolution)
+              val audBadge = playback.audioBadge()
+              if (resBadge.isNotBlank()) OsDBadge(resBadge)
+              if (audBadge.isNotBlank()) OsDBadge(audBadge)
+            }
+            playback.sleepRemainingMinutes?.let { mins ->
+              OsDBadge(stringResource(R.string.sleep_timer_min_left, mins))
+            }
+            if (prefs.showClockInInfoPanel) {
+              Text(text = clockFmt.format(Date()), color = Color.White, style = MaterialTheme.typography.labelLarge)
+            }
+          }
+        }
+
+        // Info & Transport Card
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (activeProgram != null) {
+            Text(
+              text = activeProgram.title,
+              color = palette.accentLight,
+              style = MaterialTheme.typography.titleMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            val pct = if (activeProgram.stopEpochSeconds > activeProgram.startEpochSeconds) {
+              ((session.nowEpochSeconds - activeProgram.startEpochSeconds).toFloat() /
+                (activeProgram.stopEpochSeconds - activeProgram.startEpochSeconds).toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            LinearProgressIndicator(
+              progress = { pct },
+              modifier = Modifier.fillMaxWidth().height(3.dp),
+              color = palette.accent,
+              trackColor = palette.dividerStrong,
+            )
+            if (prefs.showProgramDescriptionInInfoPanel && activeProgram.description.isNotBlank()) {
+              Text(
+                text = activeProgram.description,
+                color = palette.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+
+          if (playback.durationMs > 0L) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(formatDurationMs(playback.positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+              Slider(
+                value = playback.positionMs.toFloat().coerceIn(0f, playback.durationMs.toFloat()),
+                onValueChange = { viewModel.playerController.seekTo(it.toLong()) },
+                valueRange = 0f..playback.durationMs.toFloat().coerceAtLeast(1f),
+                colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
+                modifier = Modifier.weight(1f),
+              )
+              Text(formatDurationMs(playback.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (!session.isVodFullscreen) {
+                IconButton(onClick = { viewModel.zapChannel(-1, visibleChannels); interactionNonce++ }) {
+                  Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous_channel), tint = Color.White)
+                }
+              }
+              IconButton(onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ }) {
+                Icon(Icons.Default.FastRewind, contentDescription = "Rewind", tint = Color.White)
+              }
+              IconButton(
+                onClick = { viewModel.playerController.togglePlayPause(); interactionNonce++ },
+                modifier = Modifier.testTag("player_play_pause_button"),
+              ) {
+                Icon(
+                  imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                  contentDescription = stringResource(if (playback.isPlaying) R.string.pause else R.string.play),
+                  tint = Color.White,
+                  modifier = Modifier.size(32.dp),
+                )
+              }
+              IconButton(onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ }) {
+                Icon(Icons.Default.FastForward, contentDescription = "Fast forward", tint = Color.White)
+              }
+              if (!session.isVodFullscreen) {
+                IconButton(onClick = { viewModel.zapChannel(1, visibleChannels); interactionNonce++ }) {
+                  Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_channel), tint = Color.White)
+                }
+              }
+            }
+
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+              IconButton(
+                onClick = { modal = FullscreenModal.MPVRX_FILTERS },
+                modifier = Modifier.testTag("player_mpvrx_filters_button"),
+              ) {
+                Icon(
+                  Icons.Default.Tune,
+                  contentDescription = stringResource(R.string.mpvrx_filters),
+                  tint = if (playback.activeEngine == PlayerEngine.MPVRX) palette.accentLight else Color.White,
+                )
+              }
+              IconButton(onClick = { modal = FullscreenModal.AUDIO_TRACKS }) {
+                Icon(Icons.Default.Audiotrack, contentDescription = stringResource(R.string.audio_tracks), tint = Color.White)
+              }
+              IconButton(onClick = { modal = FullscreenModal.VIDEO_TRACKS }) {
+                Icon(Icons.Default.Videocam, contentDescription = stringResource(R.string.video_tracks), tint = Color.White)
+              }
+              IconButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }) {
+                Icon(Icons.Default.ClosedCaption, contentDescription = stringResource(R.string.closed_captions), tint = Color.White)
+              }
+              IconButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }) {
+                Icon(Icons.Default.AspectRatio, contentDescription = stringResource(R.string.display_mode), tint = Color.White)
+              }
+              IconButton(onClick = { modal = FullscreenModal.SPEED }) {
+                Icon(Icons.Default.Speed, contentDescription = stringResource(R.string.playback_speed), tint = Color.White)
+              }
+              IconButton(onClick = { modal = FullscreenModal.SLEEP_TIMER }) {
+                Icon(Icons.Default.Bedtime, contentDescription = stringResource(R.string.sleep_timer), tint = Color.White)
+              }
+              if (!session.isVodFullscreen && playingChannel != null) {
+                IconButton(
+                  onClick = {
+                    viewModel.startRecording(
+                      channel = playingChannel,
+                      programTitle = activeProgram?.title ?: playingChannel.displayName,
+                      startSec = System.currentTimeMillis() / 1000L,
+                      stopSec = activeProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
+                    )
+                  },
+                ) {
+                  Icon(Icons.Default.FiberManualRecord, contentDescription = stringResource(R.string.record), tint = palette.danger)
+                }
+                IconButton(
+                  onClick = {
+                    if (session.isMultiview && session.multiviewChannelIds.size >= 4) {
+                      viewModel.exitMultiview()
+                    } else {
+                      modal = FullscreenModal.MULTIVIEW_ADD_PICKER
+                    }
+                  },
+                  modifier = Modifier.testTag("player_multiview_button"),
+                ) {
+                  Icon(
+                    Icons.Default.GridView,
+                    contentDescription = stringResource(R.string.multiview),
+                    tint = if (session.isMultiview) palette.accentLight else Color.White,
+                  )
+                }
+              }
+              IconButton(onClick = onEnterPip) {
+                Icon(Icons.Default.PictureInPictureAlt, contentDescription = stringResource(R.string.pip_mode), tint = Color.White)
+              }
+              IconButton(
+                onClick = {
+                  val url = if (session.isVodFullscreen) session.currentVodUrl else playingChannel?.url.orEmpty()
+                  val title = if (session.isVodFullscreen) session.currentVodTitle else playingChannel?.displayName.orEmpty()
+                  if (url.isNotBlank() && !viewModel.playerController.openInExternalPlayer(url, title)) {
+                    viewModel.showStatus("No external players found for this format")
+                  }
+                },
+              ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.open_in_external_player), tint = Color.White)
+              }
+              if (playingChannel != null && !session.isVodFullscreen) {
+                IconButton(onClick = { viewModel.openChannelOptions(playingChannel.id) }) {
+                  Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.channel_options), tint = Color.White)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    FullscreenModalHost(
+      modal = modal,
+      swapTargetSlot = swapTargetSlot,
+      uiState = uiState,
+      playback = playback,
+      visibleChannels = visibleChannels,
+      viewModel = viewModel,
+      onDismiss = { modal = FullscreenModal.NONE },
+    )
+  }
+}
+
+@Composable
+private fun OsDBadge(text: String) {
+  val palette = LocalTvPalette.current
+  Surface(
+    color = palette.panelHeaderBg.copy(alpha = 0.85f),
+    shape = RoundedCornerShape(4.dp),
+  ) {
+    Text(
+      text = text,
+      color = palette.accentLight,
+      style = MaterialTheme.typography.labelSmall,
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+  }
+}
+
+private fun formatDurationMs(ms: Long): String {
+  val totalSec = (ms / 1000L).coerceAtLeast(0L)
+  val h = totalSec / 3600
+  val m = (totalSec % 3600) / 60
+  val s = totalSec % 60
+  return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+  else String.format(Locale.US, "%02d:%02d", m, s)
+}

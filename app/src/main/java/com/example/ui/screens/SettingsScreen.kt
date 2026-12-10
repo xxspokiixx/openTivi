@@ -1,0 +1,602 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil.imageLoader
+import com.example.BuildConfig
+import com.example.R
+import com.example.data.prefs.BufferSizeOption
+import com.example.data.prefs.ChannelSortOrder
+import com.example.data.prefs.DecoderMode
+import com.example.data.prefs.PinInputMethod
+import com.example.data.prefs.PinUnlockDuration
+import com.example.data.prefs.PlayerEngine
+import com.example.ui.ActiveOverlay
+import com.example.ui.PendingPinAction
+import com.example.ui.PinDialogMode
+import com.example.ui.SettingsCategory
+import com.example.ui.TvPlayerScreenState
+import com.example.ui.TvPlayerViewModel
+import com.example.ui.components.MpvRxFiltersDialog
+import com.example.ui.components.TermsOfUseDialog
+import com.example.ui.components.ThemeColorPickerDialog
+import com.example.ui.components.TvSelectableRow
+import com.example.ui.components.TvSwitchRow
+import com.example.ui.theme.LocalTvPalette
+
+@Composable
+fun SettingsDrawerOverlay(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  onBackupData: () -> Unit,
+  onRestoreData: () -> Unit,
+  onPickRecordingsFolder: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  val category = uiState.session.settingsCategory
+  val prefs = uiState.prefs
+  val prefsRepo = viewModel.prefsRepo
+  val context = LocalContext.current
+
+  var showThemePicker by remember { mutableStateOf(false) }
+  var showTermsViewer by remember { mutableStateOf(false) }
+  var showMpvFilters by remember { mutableStateOf(false) }
+  var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
+  var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
+
+  BackHandler {
+    if (category == SettingsCategory.ROOT) {
+      viewModel.closeOverlay()
+    } else {
+      viewModel.navigateSettingsCategory(SettingsCategory.ROOT)
+    }
+  }
+
+  Box(
+    modifier = modifier
+      .fillMaxSize()
+      .background(Color.Black.copy(alpha = 0.52f))
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+      ) { viewModel.closeOverlay() },
+    contentAlignment = Alignment.CenterEnd,
+  ) {
+    Column(
+      modifier = Modifier
+        .widthIn(max = 440.dp)
+        .fillMaxWidth(0.9f)
+        .fillMaxHeight()
+        .background(palette.panelBg)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+        ) {},
+    ) {
+      // Header bar matching #333639 from runtime evidence
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(palette.panelHeaderBg)
+          .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(
+          onClick = {
+            if (category == SettingsCategory.ROOT) viewModel.closeOverlay()
+            else viewModel.navigateSettingsCategory(SettingsCategory.ROOT)
+          },
+          modifier = Modifier.testTag("settings_back_button"),
+        ) {
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = palette.textPrimary)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+          text = settingsCategoryTitle(category),
+          style = MaterialTheme.typography.titleLarge,
+          color = palette.textPrimary,
+        )
+      }
+      HorizontalDivider(color = palette.dividerStrong)
+
+      LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+        when (category) {
+          SettingsCategory.ROOT -> {
+            item {
+              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general") {
+                viewModel.navigateSettingsCategory(SettingsCategory.GENERAL)
+              }
+              TvSelectableRow(stringResource(R.string.settings_playlists), valueText = "${uiState.playlists.size}", leadingIcon = Icons.AutoMirrored.Filled.PlaylistPlay, tag = "set_playlists") {
+                viewModel.navigateSettingsCategory(SettingsCategory.PLAYLISTS)
+              }
+              TvSelectableRow(stringResource(R.string.settings_epg), valueText = "${uiState.epgSources.size}", leadingIcon = Icons.Default.CalendarMonth, tag = "set_epg") {
+                viewModel.navigateSettingsCategory(SettingsCategory.EPG)
+              }
+              TvSelectableRow(stringResource(R.string.settings_appearance), leadingIcon = Icons.Default.Palette, tag = "set_appearance") {
+                viewModel.navigateSettingsCategory(SettingsCategory.APPEARANCE)
+              }
+              TvSelectableRow(stringResource(R.string.settings_playback), leadingIcon = Icons.Default.PlayCircleOutline, tag = "set_playback") {
+                viewModel.navigateSettingsCategory(SettingsCategory.PLAYBACK)
+              }
+              TvSelectableRow(stringResource(R.string.settings_remote_control), leadingIcon = Icons.Default.Gamepad, tag = "set_remote") {
+                viewModel.navigateSettingsCategory(SettingsCategory.REMOTE_CONTROL)
+              }
+              TvSelectableRow(stringResource(R.string.settings_parental_controls), valueText = if (prefs.parentalEnabled) "ON" else "OFF", leadingIcon = Icons.Default.Lock, tag = "set_parental") {
+                viewModel.navigateSettingsCategory(SettingsCategory.PARENTAL_CONTROLS)
+              }
+              TvSelectableRow(stringResource(R.string.settings_other), leadingIcon = Icons.Default.Tune, tag = "set_other") {
+                viewModel.navigateSettingsCategory(SettingsCategory.OTHER)
+              }
+              TvSelectableRow(stringResource(R.string.settings_about), leadingIcon = Icons.Default.Info, tag = "set_about") {
+                viewModel.navigateSettingsCategory(SettingsCategory.ABOUT)
+              }
+            }
+          }
+
+          SettingsCategory.GENERAL -> {
+            item {
+              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch") {
+                prefsRepo.setBoolean("turnOnLastChannel", it)
+              }
+              TvSwitchRow(stringResource(R.string.switch_to_pip_on_home), checked = prefs.switchToPipOnHome, tag = "gen_pip") {
+                prefsRepo.setBoolean("switchToPipOnHome", it)
+              }
+              TvSwitchRow(stringResource(R.string.confirm_exit_back), checked = prefs.confirmExitBySecondBack, tag = "gen_confirm_exit") {
+                prefsRepo.setBoolean("confirmExitBySecondBack", it)
+              }
+              TvSelectableRow(
+                title = stringResource(R.string.user_agent),
+                valueText = prefs.userAgent.ifBlank { stringResource(R.string.not_set) },
+                tag = "gen_ua",
+              ) { editStringDialog = Triple("userAgent", context.getString(R.string.user_agent), prefs.userAgent) }
+              TvSelectableRow(
+                title = stringResource(R.string.udp_proxy),
+                valueText = prefs.udpProxy.ifBlank { stringResource(R.string.not_set) },
+                tag = "gen_udp",
+              ) { editStringDialog = Triple("udpProxy", context.getString(R.string.udp_proxy), prefs.udpProxy) }
+            }
+          }
+
+          SettingsCategory.PLAYLISTS -> {
+            item {
+              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add") {
+                viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard)
+              }
+              TvSelectableRow(stringResource(R.string.update_all_playlists), leadingIcon = Icons.Default.Refresh, tag = "pl_update_all") {
+                viewModel.updateAllPlaylists()
+              }
+              HorizontalDivider(color = palette.dividerStrong, modifier = Modifier.padding(vertical = 6.dp))
+            }
+            items(uiState.playlists, key = { it.id }) { pl ->
+              Card(
+                colors = CardDefaults.cardColors(containerColor = palette.panelHeaderBg),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(pl.name, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text("${pl.playlistType} • ${pl.channelCount} ch • ${pl.movieCount} VOD", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                  }
+                  Row {
+                    IconButton(onClick = { viewModel.updatePlaylist(pl) }, modifier = Modifier.testTag("pl_upd_${pl.id}")) {
+                      Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.update_playlist), tint = palette.accentLight)
+                    }
+                    IconButton(onClick = { viewModel.deletePlaylist(pl.id) }, modifier = Modifier.testTag("pl_del_${pl.id}")) {
+                      Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_playlist), tint = palette.danger)
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          SettingsCategory.EPG -> {
+            item {
+              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add") {
+                viewModel.openOverlay(ActiveOverlay.AddEpgSource)
+              }
+              TvSelectableRow(stringResource(R.string.update_epg), leadingIcon = Icons.Default.Refresh, tag = "epg_update") {
+                viewModel.updateAllEpg()
+              }
+              TvSelectableRow(stringResource(R.string.clear_epg), leadingIcon = Icons.Default.Delete, tag = "epg_clear") {
+                viewModel.clearAllEpg()
+              }
+              TvSelectableRow(
+                title = stringResource(R.string.update_interval_hours),
+                valueText = if (prefs.epgUpdateIntervalHours == 0) stringResource(R.string.none) else "${prefs.epgUpdateIntervalHours}h",
+                tag = "epg_interval",
+              ) {
+                val options = listOf(0, 2, 4, 8, 12, 24)
+                val next = options[(options.indexOf(prefs.epgUpdateIntervalHours) + 1) % options.size]
+                viewModel.setEpgUpdateInterval(next)
+              }
+              TvSwitchRow(stringResource(R.string.store_program_descriptions), checked = prefs.shouldStoreProgramDescriptions, tag = "epg_desc") {
+                prefsRepo.setBoolean("shouldStoreProgramDescriptions", it)
+              }
+              TvSwitchRow(stringResource(R.string.update_on_app_start), checked = prefs.shouldUpdateTvGuideOnAppStart, tag = "epg_start") {
+                prefsRepo.setBoolean("shouldUpdateTvGuideOnAppStart", it)
+              }
+              HorizontalDivider(color = palette.dividerStrong, modifier = Modifier.padding(vertical = 6.dp))
+            }
+            items(uiState.epgSources, key = { it.id }) { src ->
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(src.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                  Text(src.url, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+                IconButton(onClick = { viewModel.deleteEpgSource(src.id) }) {
+                  Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete), tint = palette.danger)
+                }
+              }
+            }
+          }
+
+          SettingsCategory.APPEARANCE -> {
+            item {
+              TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme") {
+                showThemePicker = true
+              }
+              TvSelectableRow(stringResource(R.string.font_size), valueText = prefs.fontSize, tag = "app_font") {
+                val opts = listOf("small", "medium", "large", "very_large")
+                val next = opts[(opts.indexOf(prefs.fontSize) + 1) % opts.size]
+                prefsRepo.setString("fontSize", next)
+              }
+              Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("${stringResource(R.string.ui_transparency)}: ${prefs.uiTransparencyPct}%", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                  value = prefs.uiTransparencyPct.toFloat(),
+                  onValueChange = { prefsRepo.setInt("uiTransparencyPct", it.toInt()) },
+                  valueRange = 0f..75f,
+                  colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
+                )
+              }
+              TvSwitchRow(stringResource(R.string.show_channel_numbers), checked = prefs.showChannelNumbers, tag = "app_ch_num") {
+                prefsRepo.setBoolean("showChannelNumbers", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_channel_names), checked = prefs.showChannelNames, tag = "app_ch_name") {
+                prefsRepo.setBoolean("showChannelNames", it)
+              }
+              TvSwitchRow(stringResource(R.string.two_line_channel_titles), checked = prefs.twoLineChannelTitles, tag = "app_2line_ch") {
+                prefsRepo.setBoolean("twoLineChannelTitles", it)
+              }
+              TvSwitchRow(stringResource(R.string.two_line_program_titles), checked = prefs.twoLineProgramTitles, tag = "app_2line_pr") {
+                prefsRepo.setBoolean("twoLineProgramTitles", it)
+              }
+              TvSwitchRow(stringResource(R.string.dim_past_programs), checked = prefs.dimPastProgramsInChannelsList, tag = "app_dim_past") {
+                prefsRepo.setBoolean("dimPastProgramsInChannelsList", it)
+              }
+              TvSwitchRow(stringResource(R.string.highlight_current_channel), checked = prefs.highlightCurrentChannelInColor, tag = "app_hl_ch") {
+                prefsRepo.setBoolean("highlightCurrentChannelInColor", it)
+              }
+              TvSwitchRow(stringResource(R.string.highlight_current_programs), checked = prefs.highlightCurrentPrograms, tag = "app_hl_pr") {
+                prefsRepo.setBoolean("highlightCurrentPrograms", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_clock_in_info_panel), checked = prefs.showClockInInfoPanel, tag = "app_clock") {
+                prefsRepo.setBoolean("showClockInInfoPanel", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_player_clock), checked = prefs.isPlayerClockEnabled, tag = "app_p_clock") {
+                prefsRepo.setBoolean("isPlayerClockEnabled", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_media_properties), checked = prefs.showMediaPropertiesInInfoPanel, tag = "app_media_props") {
+                prefsRepo.setBoolean("showMediaPropertiesInInfoPanel", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_all_channels_category), checked = prefs.showAllChannels, tag = "app_all_ch") {
+                prefsRepo.setBoolean("showAllChannels", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_favorites_category), checked = prefs.showFavorites, tag = "app_favs") {
+                prefsRepo.setBoolean("showFavorites", it)
+              }
+              TvSwitchRow(stringResource(R.string.show_favorite_channels_first), checked = prefs.showFavoriteChannelsFirst, tag = "app_fav_first") {
+                prefsRepo.setBoolean("showFavoriteChannelsFirst", it)
+              }
+              TvSelectableRow(stringResource(R.string.clear_logos_cache), tag = "app_clear_logos") {
+                context.imageLoader.memoryCache?.clear()
+                viewModel.showStatus("Logos cache cleared")
+              }
+            }
+          }
+
+          SettingsCategory.PLAYBACK -> {
+            item {
+              TvSelectableRow(
+                title = stringResource(R.string.player_engine),
+                valueText = stringResource(
+                  if (prefs.playerEngine == PlayerEngine.MPVRX) R.string.engine_mpvrx else R.string.engine_exoplayer,
+                ),
+                tag = "pb_engine",
+              ) {
+                val next = if (prefs.playerEngine == PlayerEngine.EXOPLAYER) PlayerEngine.MPVRX else PlayerEngine.EXOPLAYER
+                viewModel.setPlayerEngine(next)
+              }
+              TvSelectableRow(
+                title = stringResource(R.string.mpvrx_filters),
+                valueText = prefs.mpvPreset.name,
+                leadingIcon = Icons.Default.Tune,
+                tag = "pb_mpvrx_filters",
+              ) {
+                showMpvFilters = true
+              }
+              TvSelectableRow(stringResource(R.string.buffer_size), valueText = prefs.bufferSize.name, tag = "pb_buf") {
+                val opts = BufferSizeOption.entries
+                viewModel.setBufferSize(opts[(opts.indexOf(prefs.bufferSize) + 1) % opts.size])
+              }
+              TvSelectableRow(stringResource(R.string.audio_decoder), valueText = prefs.audioDecoder.name, tag = "pb_aud") {
+                viewModel.setAudioDecoder(if (prefs.audioDecoder == DecoderMode.HARDWARE) DecoderMode.SOFTWARE else DecoderMode.HARDWARE)
+              }
+              TvSelectableRow(stringResource(R.string.video_decoder), valueText = prefs.videoDecoder.name, tag = "pb_vid") {
+                viewModel.setVideoDecoder(if (prefs.videoDecoder == DecoderMode.HARDWARE) DecoderMode.SOFTWARE else DecoderMode.HARDWARE)
+              }
+              TvSwitchRow(stringResource(R.string.auto_frame_rate), checked = prefs.isAutoFrameRateEnabled, tag = "pb_afr") {
+                prefsRepo.setBoolean("isAutoFrameRateEnabled", it)
+              }
+              TvSwitchRow(stringResource(R.string.select_surround_default), checked = prefs.selectSurroundAudioTrackByDefault, tag = "pb_sur") {
+                prefsRepo.setBoolean("selectSurroundAudioTrackByDefault", it)
+              }
+              TvSwitchRow(stringResource(R.string.audio_passthrough), checked = prefs.isAudioPassthroughEnabled, tag = "pb_pass") {
+                prefsRepo.setBoolean("isAudioPassthroughEnabled", it)
+              }
+              TvSwitchRow(stringResource(R.string.tunneled_playback), checked = prefs.isTunneledPlaybackEnabled, tag = "pb_tun") {
+                prefsRepo.setBoolean("isTunneledPlaybackEnabled", it)
+              }
+              TvSwitchRow(stringResource(R.string.use_external_player), checked = prefs.useExternalPlayer, tag = "pb_ext") {
+                prefsRepo.setBoolean("useExternalPlayer", it)
+              }
+              TvSwitchRow(stringResource(R.string.autoplay_next_episode), checked = prefs.autoPlayNextEpisode, tag = "pb_next_ep") {
+                prefsRepo.setBoolean("autoPlayNextEpisode", it)
+              }
+            }
+          }
+
+          SettingsCategory.REMOTE_CONTROL -> {
+            item {
+              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff") {
+                prefsRepo.setBoolean("useRwFfPauseInCatchup", it)
+              }
+              TvSwitchRow(stringResource(R.string.use_left_right_seeking), checked = prefs.useLeftRightForVideoSeeking, tag = "rc_lr") {
+                prefsRepo.setBoolean("useLeftRightForVideoSeeking", it)
+              }
+              TvSwitchRow(stringResource(R.string.use_down_up_seeking), checked = prefs.useDownUpForVideoSeeking, tag = "rc_du") {
+                prefsRepo.setBoolean("useDownUpForVideoSeeking", it)
+              }
+              TvSwitchRow(stringResource(R.string.use_back_quick_return), checked = prefs.useBackForQuickProgramsReturn, tag = "rc_back") {
+                prefsRepo.setBoolean("useBackForQuickProgramsReturn", it)
+              }
+              TvSelectableRow(stringResource(R.string.skip_step_ff), valueText = "${prefs.skipStepFfSeconds}s", tag = "rc_ff_step") {
+                val opts = listOf(10, 15, 30, 60, 120)
+                prefsRepo.setInt("skipStepFfSeconds", opts[(opts.indexOf(prefs.skipStepFfSeconds) + 1) % opts.size])
+              }
+              TvSelectableRow(stringResource(R.string.skip_step_rw), valueText = "${prefs.skipStepRwSeconds}s", tag = "rc_rw_step") {
+                val opts = listOf(5, 10, 15, 30, 60)
+                prefsRepo.setInt("skipStepRwSeconds", opts[(opts.indexOf(prefs.skipStepRwSeconds) + 1) % opts.size])
+              }
+            }
+          }
+
+          SettingsCategory.PARENTAL_CONTROLS -> {
+            item {
+              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable") { enabled ->
+                if (enabled && prefs.pinHash.isBlank()) {
+                  viewModel.requestPinFor(PendingPinAction.SETUP_PIN, context.getString(R.string.create_pin), PinDialogMode.CREATE_NEW)
+                } else {
+                  prefsRepo.setBoolean("parentalEnabled", enabled)
+                }
+              }
+              TvSelectableRow(
+                title = stringResource(if (prefs.pinHash.isBlank()) R.string.create_pin else R.string.change_pin),
+                tag = "par_pin",
+              ) {
+                if (prefs.pinHash.isBlank()) {
+                  viewModel.requestPinFor(PendingPinAction.SETUP_PIN, context.getString(R.string.create_pin), PinDialogMode.CREATE_NEW)
+                } else {
+                  viewModel.requestPinFor(PendingPinAction.CHANGE_PIN, context.getString(R.string.enter_current_pin), PinDialogMode.VERIFY)
+                }
+              }
+              TvSelectableRow(stringResource(R.string.pin_input_method), valueText = prefs.pinInputMethod.name, tag = "par_method") {
+                val next = if (prefs.pinInputMethod == PinInputMethod.PICKER) PinInputMethod.KEYPAD else PinInputMethod.PICKER
+                prefsRepo.setString("pinInputMethod", next.id)
+              }
+              TvSelectableRow(stringResource(R.string.dont_require_pin_after_unlocking), valueText = prefs.pinUnlockDuration.name, tag = "par_dur") {
+                val opts = PinUnlockDuration.entries
+                prefsRepo.setString("pinUnlockDuration", opts[(opts.indexOf(prefs.pinUnlockDuration) + 1) % opts.size].id)
+              }
+              TvSwitchRow(stringResource(R.string.require_pin_settings), checked = prefs.requirePinForSettings, tag = "par_req_set") {
+                prefsRepo.setBoolean("requirePinForSettings", it)
+              }
+              TvSwitchRow(stringResource(R.string.require_pin_playlists), checked = prefs.requirePinForPlaylists, tag = "par_req_pl") {
+                prefsRepo.setBoolean("requirePinForPlaylists", it)
+              }
+              TvSwitchRow(stringResource(R.string.require_pin_tv_guide), checked = prefs.requirePinForTvGuide, tag = "par_req_tv") {
+                prefsRepo.setBoolean("requirePinForTvGuide", it)
+              }
+              TvSwitchRow(stringResource(R.string.require_pin_channel_options), checked = prefs.requirePinForChannelOptions, tag = "par_req_ch") {
+                prefsRepo.setBoolean("requirePinForChannelOptions", it)
+              }
+              TvSwitchRow(stringResource(R.string.require_pin_group_options), checked = prefs.requirePinForGroupOptions, tag = "par_req_grp") {
+                prefsRepo.setBoolean("requirePinForGroupOptions", it)
+              }
+            }
+          }
+
+          SettingsCategory.OTHER -> {
+            item {
+              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { "App private" }, tag = "oth_rec_folder") {
+                onPickRecordingsFolder()
+              }
+              TvSelectableRow(stringResource(R.string.channels_sorting), valueText = prefs.globalChannelSorting.name, tag = "oth_sort") {
+                val opts = ChannelSortOrder.entries
+                prefsRepo.setInt("globalChannelSorting", opts[(opts.indexOf(prefs.globalChannelSorting) + 1) % opts.size].id)
+              }
+              TvSwitchRow(stringResource(R.string.search_history), checked = prefs.showSearchHistory, tag = "oth_search_hist") {
+                prefsRepo.setBoolean("showSearchHistory", it)
+              }
+              TvSwitchRow("Prefer voice search", checked = prefs.preferVoiceSearch, tag = "oth_voice") {
+                prefsRepo.setBoolean("preferVoiceSearch", it)
+              }
+              TvSelectableRow(stringResource(R.string.backup_data), leadingIcon = Icons.Default.Backup, tag = "oth_backup") {
+                onBackupData()
+              }
+              TvSelectableRow(stringResource(R.string.restore_data), leadingIcon = Icons.Default.Restore, tag = "oth_restore") {
+                onRestoreData()
+              }
+              TvSelectableRow(stringResource(R.string.reset_watch_time), leadingIcon = Icons.Default.Delete, tag = "oth_reset_watch") {
+                showResetWatchTimeConfirm = true
+              }
+            }
+          }
+
+          SettingsCategory.ABOUT -> {
+            item {
+              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver") {}
+              TvSelectableRow(stringResource(R.string.terms_title), tag = "abt_terms") { showTermsViewer = true }
+              TvSelectableRow(stringResource(R.string.privacy_policy), tag = "abt_privacy") {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/tiviplayer/privacy"))) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showThemePicker) {
+    ThemeColorPickerDialog(
+      currentBgId = prefs.colorBackgroundId,
+      currentAccentId = prefs.colorAccentId,
+      onSelectBg = { prefsRepo.setString("colorBackgroundId", it) },
+      onSelectAccent = { prefsRepo.setString("colorAccentId", it) },
+      onDismiss = { showThemePicker = false },
+    )
+  }
+
+  if (showTermsViewer) {
+    TermsOfUseDialog(onAccept = { showTermsViewer = false }, onDecline = { showTermsViewer = false })
+  }
+
+  if (showMpvFilters) {
+    MpvRxFiltersDialog(
+      uiState = uiState,
+      viewModel = viewModel,
+      onDismiss = { showMpvFilters = false },
+    )
+  }
+
+  editStringDialog?.let { (key, label, current) ->
+    var value by remember(key) { mutableStateOf(current) }
+    Dialog(onDismissRequest = { editStringDialog = null }) {
+      Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(label, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+          OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { editStringDialog = null }) { Text(stringResource(R.string.cancel)) }
+            Button(
+              onClick = { prefsRepo.setString(key, value.trim()); editStringDialog = null },
+              colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+            ) { Text(stringResource(R.string.save), color = Color.White) }
+          }
+        }
+      }
+    }
+  }
+
+  if (showResetWatchTimeConfirm) {
+    AlertDialog(
+      onDismissRequest = { showResetWatchTimeConfirm = false },
+      title = { Text(stringResource(R.string.reset_watch_time)) },
+      text = { Text(stringResource(R.string.reset_watch_time_warning)) },
+      confirmButton = {
+        TextButton(onClick = { viewModel.resetWatchTime(); showResetWatchTimeConfirm = false }) {
+          Text(stringResource(R.string.yes), color = palette.accentLight)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showResetWatchTimeConfirm = false }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+  }
+}
+
+@Composable
+private fun settingsCategoryTitle(cat: SettingsCategory): String = when (cat) {
+  SettingsCategory.ROOT -> stringResource(R.string.nav_settings)
+  SettingsCategory.GENERAL -> stringResource(R.string.settings_general)
+  SettingsCategory.PLAYLISTS -> stringResource(R.string.settings_playlists)
+  SettingsCategory.EPG -> stringResource(R.string.settings_epg)
+  SettingsCategory.APPEARANCE -> stringResource(R.string.settings_appearance)
+  SettingsCategory.PLAYBACK -> stringResource(R.string.settings_playback)
+  SettingsCategory.REMOTE_CONTROL -> stringResource(R.string.settings_remote_control)
+  SettingsCategory.PARENTAL_CONTROLS -> stringResource(R.string.settings_parental_controls)
+  SettingsCategory.OTHER -> stringResource(R.string.settings_other)
+  SettingsCategory.ABOUT -> stringResource(R.string.settings_about)
+}

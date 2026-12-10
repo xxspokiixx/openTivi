@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">openTivi</string>
+
+    <!-- Navigation Rail -->
+    <string name="nav_search">Buscar</string>
+    <string name="nav_tv">TV</string>
+    <string name="nav_movies">Películas</string>
+    <string name="nav_shows">Series</string>
+    <string name="nav_recordings">Grabaciones</string>
+    <string name="nav_my_list">Mi lista</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="nav_expand">Expandir menú</string>
+    <string name="nav_collapse">Contraer menú</string>
+
+    <!-- Empty & Onboarding -->
+    <string name="empty_playlists_title">No hay listas añadidas</string>
+    <string name="empty_playlists_subtitle">Añade tu propia lista M3U, archivo local o portal Xtream Codes para empezar a ver TV en directo, películas y series.</string>
+    <string name="disclaimer_no_content">openTivi no proporciona fuentes de canales de TV ni contenido. Añade tu propia lista.</string>
+    <string name="add_playlist">Añadir lista</string>
+    <string name="terms_title">Términos de uso</string>
+    <string name="terms_body">Estos Términos de uso regulan el uso de openTivi. openTivi es únicamente un reproductor multimedia y no suministra, aloja ni respalda listas, canales, datos EPG ni transmisiones. Usted es el único responsable de las fuentes que configure y debe contar con autorización legal para acceder a ellas.</string>
+    <string name="terms_confirm">Al pulsar Aceptar, usted confirma que ha leído y acepta estos Términos.</string>
+    <string name="accept">Aceptar</string>
+    <string name="decline_and_exit">Rechazar y salir</string>
+
+    <!-- TV Guide / Channels / Player -->
+    <string name="tv_guide">Guía de TV</string>
+    <string name="all_channels">Todos los canales</string>
+    <string name="all_playlists">Todas las listas</string>
+    <string name="favorites">Favoritos</string>
+    <string name="history">Historial</string>
+    <string name="no_groups">Sin grupos</string>
+    <string name="no_channels">Sin canales</string>
+    <string name="no_information">Sin información</string>
+    <string name="no_catchup">La opción bajo demanda no está disponible</string>
+    <string name="catchup">Bajo demanda</string>
+    <string name="live">DIRECTO</string>
+    <string name="press_ok_to_play">Pulsar OK para reproducir un canal</string>
+    <string name="press_ok_for_menu">Pulsa OK para mostrar el menú</string>
+    <string name="channel_options">Opciones de canal</string>
+    <string name="group_options">Opciones de grupo</string>
+    <string name="toggle_fullscreen">Pantalla completa</string>
+    <string name="exit_fullscreen">Salir de pantalla completa</string>
+    <string name="back_to_current_programs">Volver a los programas actuales</string>
+    <string name="yesterday">Ayer</string>
+    <string name="today">Hoy</string>
+    <string name="tomorrow">Mañana</string>
+    <string name="now">ahora</string>
+    <string name="minutes_short">%d min</string>
+    <string name="watch">Ver</string>
+    <string name="add_to_favorites">Añadir a Favoritos</string>
+    <string name="remove_from_favorites">Quitar de Favoritos</string>
+    <string name="remind">Recordar</string>
+    <string name="remove_reminder">Eliminar recordatorio</string>
+    <string name="record">Grabar</string>
+    <string name="stop_recording">Parar de grabar</string>
+    <string name="schedule_recording">Programar grabación</string>
+    <string name="channels_sorting">Ordenación de canales</string>
+    <string name="reorder_channels">Reordenar canales</string>
+    <string name="copy_channels">Copiar canales</string>
+    <string name="move_channels">Mover</string>
+    <string name="create_group">Crear grupo</string>
+    <string name="manage_groups">Gestionar grupos</string>
+    <string name="hide_channel">Ocultar canal</string>
+    <string name="show_channel">Mostrar canal</string>
+    <string name="hide_group">Ocultar grupo</string>
+    <string name="show_group">Mostrar grupo</string>
+    <string name="block_channel">Bloquear canal</string>
+    <string name="unblock_channel">Desbloquear canal</string>
+    <string name="block_group">Bloquear grupo</string>
+    <string name="unblock_group">Desbloquear grupo</string>
+    <string name="show_hidden_groups_channels">Mostrar canales de grupos ocultos</string>
+    <string name="show_favorites_only">Mostrar solo favoritos</string>
+    <string name="reset_positions">Restablecer posiciones</string>
+    <string name="reset_positions_warning">Perderás las posiciones personalizadas de los canales para el grupo actual.</string>
+    <string name="reset_positions_question">¿Restablecer posiciones?</string>
+    <string name="open_in_external_player">Abrir en reproductor externo</string>
+    <string name="no_external_player">No se han encontrado reproductores externos para este formato</string>
+    <string name="assign_epg">Asignar EPG</string>
+    <string name="edit_channel_name">Renombrar canal</string>
+    <string name="edit_group_name">Renombrar grupo</string>
+    <string name="reset_channel_name">Restablecer nombre del canal</string>
+    <string name="reset_group_name">Restablecer nombre del grupo</string>
+
+    <!-- Player Controls -->
+    <string name="play">Reproducir</string>
+    <string name="pause">Pausar</string>
+    <string name="previous_channel">Canal anterior</string>
+    <string name="next_channel">Canal siguiente</string>
+    <string name="audio_tracks">Pistas de audio</string>
+    <string name="video_tracks">Pistas de vídeo</string>
+    <string name="closed_captions">Subtítulos cerrados</string>
+    <string name="audio_offset">Desplazamiento de audio (ms)</string>
+    <string name="display_mode">Modo de pantalla</string>
+    <string name="display_normal">Normal</string>
+    <string name="display_full">Completo</string>
+    <string name="display_zoom">Zoom</string>
+    <string name="display_16_9">16:9</string>
+    <string name="display_4_3">4:3</string>
+    <string name="playback_speed">Velocidad</string>
+    <string name="sleep_timer">Temporizador de sueño</string>
+    <string name="sleep_timer_off">Desactivado</string>
+    <string name="sleep_timer_10m">10 minutos</string>
+    <string name="sleep_timer_30m">30 minutos</string>
+    <string name="sleep_timer_1h">1 hora</string>
+    <string name="sleep_timer_2h">2 horas</string>
+    <string name="sleep_timer_min_left">%d min restantes</string>
+    <string name="pip_mode">Picture-in-picture</string>
+    <string name="multiview">Multi-vista</string>
+    <string name="auto">Automático</string>
+    <string name="none">Ninguno</string>
+
+    <!-- VOD -->
+    <string name="all_movies">Todas las películas</string>
+    <string name="all_shows">Todas las series</string>
+    <string name="my_movies">Mis películas</string>
+    <string name="my_shows">Mis series</string>
+    <string name="no_movies">Sin películas</string>
+    <string name="no_shows">Sin series</string>
+    <string name="play_from_beginning">Reproducir desde el inicio</string>
+    <string name="resume">Reanudar</string>
+    <string name="add_to_my_list">Añadir a Mi lista</string>
+    <string name="remove_from_my_list">Quitar de Mi lista</string>
+    <string name="season_label">Temporada %d</string>
+    <string name="episode_label">Episodio %d</string>
+    <string name="episodes">Episodios</string>
+    <string name="watch_history">Historial de reproducción</string>
+    <string name="clear_history">Borrar historial</string>
+    <string name="no_history">Sin historial</string>
+
+    <!-- Recordings & Reminders -->
+    <string name="all_recordings">Todas las grabaciones</string>
+    <string name="ongoing_recordings">Grabaciones en curso</string>
+    <string name="scheduled_recordings">Grabaciones programadas</string>
+    <string name="no_recordings">Sin grabaciones</string>
+    <string name="custom_recording">Grabación personalizada</string>
+    <string name="my_reminders">Mis recordatorios</string>
+    <string name="no_reminders">Sin recordatorios</string>
+    <string name="recording_ts_hint">La grabación soporta streams TS/HTTP y puede requerir más de una conexión al servidor.</string>
+    <string name="recordings_folder">Carpeta de grabaciones</string>
+    <string name="recording_scheduled_msg">Grabación programada</string>
+    <string name="recording_started_msg">Grabación iniciada</string>
+    <string name="recording_stopped_msg">Grabación detenida</string>
+    <string name="reminder_added_msg">Recordatorio añadido</string>
+    <string name="reminder_removed_msg">Recordatorio eliminado</string>
+    <string name="reminder_in_minutes">En %d minutos</string>
+
+    <!-- Search -->
+    <string name="search_hint">Buscar canales, programas, películas, series…</string>
+    <string name="clear_query">Borrar consulta</string>
+    <string name="voice_search">Búsqueda por voz</string>
+    <string name="nothing_found">No se encontraron resultados</string>
+    <string name="search_history">Historial de búsqueda</string>
+    <string name="channels_section">Canales</string>
+    <string name="programs_section">Programas</string>
+    <string name="movies_section">Películas</string>
+    <string name="shows_section">Series</string>
+
+    <!-- Settings -->
+    <string name="settings_general">General</string>
+    <string name="settings_playlists">Listas</string>
+    <string name="settings_epg">EPG</string>
+    <string name="settings_appearance">Apariencia</string>
+    <string name="settings_playback">Reproducción</string>
+    <string name="settings_remote_control">Mando a distancia</string>
+    <string name="settings_parental_controls">Control parental</string>
+    <string name="settings_other">Otro</string>
+    <string name="settings_about">Acerca de</string>
+
+    <!-- General Settings -->
+    <string name="turn_on_last_channel">Abrir el último canal al iniciar la app</string>
+    <string name="switch_to_pip_on_home">Cambiar a picture-in-picture al pulsar Home</string>
+    <string name="confirm_exit_back">Confirmar salida con segunda pulsación de Atrás</string>
+    <string name="press_again_to_exit">Vuelve a pulsar para salir</string>
+    <string name="user_agent">User-Agent</string>
+    <string name="udp_proxy">UDP proxy (dirección:puerto)</string>
+    <string name="not_set">Sin establecer</string>
+
+    <!-- Playlists Settings & Wizard -->
+    <string name="playlist_type">Tipo de lista</string>
+    <string name="playlist_type_m3u">Lista M3U</string>
+    <string name="playlist_type_local">Archivo local M3U / M3U8</string>
+    <string name="playlist_type_xtream">Xtream Codes</string>
+    <string name="playlist_url">URL de la lista</string>
+    <string name="playlist_name">Nombre de la lista</string>
+    <string name="server_address">Dirección del servidor</string>
+    <string name="username">Nombre de usuario</string>
+    <string name="password">Contraseña</string>
+    <string name="epg_url_optional">URL EPG (XMLTV, opcional)</string>
+    <string name="include_vod">Incluir VOD (Películas y Series)</string>
+    <string name="vod_only">Lista VOD (sin canales de TV)</string>
+    <string name="update_all_playlists">Actualizar todas las listas</string>
+    <string name="update_playlist">Actualizar lista</string>
+    <string name="delete_playlist">Borrar lista</string>
+    <string name="delete_playlist_question">¿Eliminar lista?</string>
+    <string name="delete_playlist_warning">Todos los canales de "%s" dejarán de estar disponibles.</string>
+    <string name="playlist_processed">La lista se ha procesado correctamente</string>
+    <string name="playlist_error">Error procesando la lista. Comprueba URL y conexión.</string>
+    <string name="processing">Procesando…</string>
+    <string name="updating">Actualizando…</string>
+    <string name="select_local_playlist">Seleccionar lista local</string>
+    <string name="enable_playlist">Habilitar lista de reproducción</string>
+
+    <!-- EPG Settings -->
+    <string name="epg_sources">Fuentes de EPG</string>
+    <string name="add_epg_source">Añadir fuente EPG</string>
+    <string name="epg_url">URL EPG (XMLTV)</string>
+    <string name="epg_source_name">Nombre de la fuente</string>
+    <string name="epg_time_offset">Desplazamiento horario EPG (horas)</string>
+    <string name="past_days_keep_epg">Últimos días para mantener EPG</string>
+    <string name="store_program_descriptions">Guardar descripciones de programas</string>
+    <string name="update_options">Opciones de actualización</string>
+    <string name="update_interval_hours">Intervalo de actualización, horas</string>
+    <string name="update_on_app_start">Actualizar al abrir la app</string>
+    <string name="update_on_playlists_change">Actualizar al cambiar listas</string>
+    <string name="update_epg">Actualizar EPG</string>
+    <string name="clear_epg">Limpiar EPG</string>
+
+    <!-- Appearance Settings -->
+    <string name="appearance_tv_guide">Guía de TV</string>
+    <string name="appearance_player">Reproductor</string>
+    <string name="appearance_groups">Grupos</string>
+    <string name="appearance_logos">Logos</string>
+    <string name="language">Idioma</string>
+    <string name="font_size">Tamaño de fuente</string>
+    <string name="color_theme">Color del tema</string>
+    <string name="ui_transparency">Transparencia de la interfaz, %</string>
+    <string name="show_channel_numbers">Mostrar número de canal</string>
+    <string name="show_channel_names">Mostrar nombres de canales</string>
+    <string name="two_line_channel_titles">Nombres de canales en 2 líneas</string>
+    <string name="two_line_program_titles">Títulos de programas en 2 líneas</string>
+    <string name="dim_past_programs">Atenuar programas pasados</string>
+    <string name="highlight_current_channel">Destacar el canal actual con color</string>
+    <string name="highlight_current_programs">Resaltar programas actuales</string>
+    <string name="show_clock_in_info_panel">Mostrar reloj en panel informativo</string>
+    <string name="show_player_clock">Mostrar reloj en reproductor</string>
+    <string name="show_media_properties">Mostrar propiedades de vídeo/audio</string>
+    <string name="show_all_channels_category">Mostrar categoría "Todos los canales"</string>
+    <string name="show_favorites_category">Mostrar categoría "Favoritos"</string>
+    <string name="show_favorite_channels_first">Mostrar canales favoritos al principio</string>
+    <string name="show_history_button">Mostrar botón "Historial"</string>
+    <string name="show_info_panel_at_bottom">Mostrar panel informativo abajo</string>
+    <string name="clear_logos_cache">Limpiar caché de logos</string>
+
+    <!-- Playback Settings -->
+    <string name="buffer_size">Tamaño del buffer</string>
+    <string name="audio_decoder">Descodificador de audio</string>
+    <string name="video_decoder">Descodificación de vídeo</string>
+    <string name="auto_frame_rate">Auto frame rate (AFR)</string>
+    <string name="select_surround_default">Seleccionar pista surround por defecto</string>
+    <string name="audio_passthrough">Audio passthrough</string>
+    <string name="tunneled_playback">Reproducción tunelizada</string>
+    <string name="use_external_player">Usar reproductor externo</string>
+    <string name="autoplay_next_episode">Reproducción automática del próximo episodio</string>
+
+    <!-- Remote Control -->
+    <string name="seeking_options">Opciones de búsqueda</string>
+    <string name="use_rw_ff_pause_catchup">Usar RW/FF/Pausa en bajo demanda</string>
+    <string name="use_left_right_seeking">Usar Izquierda/Derecha para avanzar/retroceder</string>
+    <string name="use_down_up_seeking">Usar Abajo/Arriba para avanzar/retroceder</string>
+    <string name="skip_step_ff">Salto adelante (seg)</string>
+    <string name="skip_step_rw">Salto atrás (seg)</string>
+    <string name="use_back_quick_return">Usar Atrás para volver a programas actuales</string>
+
+    <!-- Parental Controls -->
+    <string name="parental_controls_enable">Activar control parental</string>
+    <string name="create_pin">Crear PIN</string>
+    <string name="change_pin">Cambiar PIN</string>
+    <string name="enter_pin">Introducir PIN</string>
+    <string name="enter_current_pin">Introducir PIN actual</string>
+    <string name="enter_new_pin">Introducir nuevo PIN</string>
+    <string name="confirm_pin">Confirmar PIN</string>
+    <string name="pin_input_method">Tipo de introducción de PIN</string>
+    <string name="dont_require_pin_after_unlocking">No pedir PIN después de desbloquear</string>
+    <string name="dont_require_channels_only">No pedir solo para canales</string>
+    <string name="require_pin_for">Pedir el PIN para</string>
+    <string name="require_pin_settings">Ajustes</string>
+    <string name="require_pin_playlists">Listas</string>
+    <string name="require_pin_tv_guide">Guía de TV</string>
+    <string name="require_pin_channel_options">Opciones de canal</string>
+    <string name="require_pin_group_options">Opciones de grupo</string>
+    <string name="pin_incorrect">El PIN es incorrecto</string>
+    <string name="pin_mismatch">El PIN no coincide</string>
+    <string name="pin_locked_message">Has introducido un PIN incorrecto cinco veces. Vuelve a probar en %d segundos.</string>
+
+    <!-- Other & Backup -->
+    <string name="other_search">Búsqueda</string>
+    <string name="other_reminders">Recordatorios</string>
+    <string name="other_recording">Grabaciones</string>
+    <string name="other_vod">VOD</string>
+    <string name="backup_data">Respaldar datos</string>
+    <string name="restore_data">Restaurar datos</string>
+    <string name="backup_success">Se ha creado la copia de seguridad correctamente</string>
+    <string name="restore_success">Datos restablecidos correctamente</string>
+    <string name="backup_error">Error creando la copia de seguridad</string>
+    <string name="restore_error">Error restableciendo datos</string>
+    <string name="reset_watch_time">Reiniciar tiempo de visionado</string>
+    <string name="reset_watch_time_warning">Perderás las estadísticas de tiempo de reproducción para todos los canales.</string>
+
+    <!-- About -->
+    <string name="about_app">Sobre openTivi</string>
+    <string name="version_label">Versión</string>
+    <string name="privacy_policy">Política de privacidad</string>
+
+    <!-- Common Actions -->
+    <string name="ok">Aceptar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="save">Guardar</string>
+    <string name="delete">Borrar</string>
+    <string name="close">Cerrar</string>
+    <string name="back">Atrás</string>
+    <string name="yes">Sí</string>
+    <string name="no">No</string>
+    <string name="apply">Aplicar</string>
+    <string name="select_all">Seleccionar todo</string>
+    <string name="unselect_all">Deseleccionar todo</string>
+    <string name="select_folder">Seleccionar carpeta</string>
+    <string name="clear">Limpiar</string>
+    <string name="small">Pequeño</string>
+    <string name="medium">Mediano</string>
+    <string name="large">Grande</string>
+    <string name="very_large">Muy grande</string>
+    <string name="hardware">Hardware</string>
+    <string name="software">Software</string>
+    <string name="system_default">Sistema</string>
+
+    <!-- Multiview -->
+    <string name="add_screen">Añadir pantalla</string>
+    <string name="change_channel">Cambiar canal</string>
+    <string name="enlarge_screen">Agrandar pantalla</string>
+    <string name="reduce_screen">Reducir pantalla</string>
+    <string name="remove_screen">Eliminar pantalla</string>
+    <string name="full_screen">Pantalla completa</string>
+    <string name="exit_multiview">Salir de multi-vista</string>
+    <string name="multiview_max_reached">Máximo 4 pantallas activas</string>
+
+    <!-- mpvRx Engine & Filters -->
+    <string name="player_engine">Motor de reproducción</string>
+    <string name="engine_exoplayer">ExoPlayer (Por defecto)</string>
+    <string name="engine_mpvrx">mpvRx (libmpv)</string>
+    <string name="mpvrx_filters">Filtros y Shaders mpvRx</string>
+    <string name="mpvrx_presets">Preajustes de color</string>
+    <string name="mpv_preset_default">Predeterminado</string>
+    <string name="mpv_preset_vivid">Vívido</string>
+    <string name="mpv_preset_cinematic">Cinemático</string>
+    <string name="mpv_preset_dramatic">Dramático</string>
+    <string name="mpv_preset_ghibli">Estilo Ghibli</string>
+    <string name="mpv_preset_neon_pop">Neón Pop</string>
+    <string name="mpv_preset_deep_black">Negro Profundo</string>
+    <string name="mpv_brightness">Brillo</string>
+    <string name="mpv_contrast">Contraste</string>
+    <string name="mpv_saturation">Saturación</string>
+    <string name="mpv_gamma">Gamma</string>
+    <string name="mpv_hue">Matiz (Hue)</string>
+    <string name="mpv_sharpness">Nitidez (CAS)</string>
+    <string name="mpv_deband_mode">Eliminación de bandas</string>
+    <string name="mpv_deband_iterations">Iteraciones deband</string>
+    <string name="mpv_deband_threshold">Umbral deband</string>
+    <string name="mpv_deband_range">Rango deband</string>
+    <string name="mpv_deband_grain">Grano deband</string>
+    <string name="mpv_glsl_shaders">Shaders GLSL de escalado</string>
+    <string name="mpv_tone_mapping">Mapeo de tonos HDR</string>
+    <string name="mpv_deinterlace">Desentrelazado</string>
+    <string name="mpv_reset_filters">Restablecer filtros</string>
+    <string name="mpv_android_o_required">mpvRx requiere Android 8.0+</string>
+
+    <!-- Android Auto -->
+    <string name="auto_root_title">openTivi</string>
+    <string name="auto_groups_title">Grupos</string>
+</resources>

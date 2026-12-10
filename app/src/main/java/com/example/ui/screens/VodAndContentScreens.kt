@@ -1,0 +1,763 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.db.MovieEntity
+import com.example.data.db.SeriesEntity
+import com.example.ui.ActiveOverlay
+import com.example.ui.TvPlayerScreenState
+import com.example.ui.TvPlayerViewModel
+import com.example.ui.components.TvSelectableRow
+import com.example.ui.theme.LocalTvPalette
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun MoviesScreen(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  val selectedCatId = uiState.session.selectedMovieCategoryId
+  val filteredMovies = remember(uiState.movies, selectedCatId) {
+    if (selectedCatId == null) uiState.movies else uiState.movies.filter { it.categoryId == selectedCatId }
+  }
+
+  Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
+    Text(stringResource(R.string.nav_movies), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+    Spacer(Modifier.height(10.dp))
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilterChip(
+        selected = selectedCatId == null,
+        onClick = { viewModel.selectMovieCategory(null) },
+        label = { Text(stringResource(R.string.all_movies)) },
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+      )
+      uiState.movieCategories.forEach { cat ->
+        FilterChip(
+          selected = selectedCatId == cat.id,
+          onClick = { viewModel.selectMovieCategory(cat.id) },
+          label = { Text(cat.name) },
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+        )
+      }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    if (filteredMovies.isEmpty()) {
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(stringResource(R.string.no_movies), color = palette.textSecondary)
+      }
+    } else {
+      LazyVerticalGrid(
+        columns = GridCells.Adaptive(148.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+      ) {
+        items(filteredMovies, key = { it.id }) { movie ->
+          VodPosterCard(
+            title = movie.name,
+            subtitle = listOf(movie.year, movie.genre).filter { it.isNotBlank() }.joinToString(" • "),
+            imageUrl = movie.image,
+            progressFraction = if (movie.durationMs > 0L) (movie.lastPlayedPositionMs.toFloat() / movie.durationMs).coerceIn(0f, 1f) else 0f,
+            tag = "movie_card_${movie.id}",
+            onClick = { viewModel.inspectMovie(movie) },
+          )
+        }
+      }
+    }
+  }
+
+  uiState.session.inspectedMovie?.let { movie ->
+    MovieDetailDialog(
+      movie = movie,
+      onPlayFromStart = { viewModel.playMovie(movie, resume = false) },
+      onResume = { viewModel.playMovie(movie, resume = true) },
+      onToggleFavorite = { viewModel.toggleMovieFavorite(movie) },
+      onDismiss = { viewModel.inspectMovie(null) },
+    )
+  }
+}
+
+@Composable
+fun ShowsScreen(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  val selectedCatId = uiState.session.selectedSeriesCategoryId
+  val filteredSeries = remember(uiState.series, selectedCatId) {
+    if (selectedCatId == null) uiState.series else uiState.series.filter { it.categoryId == selectedCatId }
+  }
+
+  Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
+    Text(stringResource(R.string.nav_shows), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+    Spacer(Modifier.height(10.dp))
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilterChip(
+        selected = selectedCatId == null,
+        onClick = { viewModel.selectSeriesCategory(null) },
+        label = { Text(stringResource(R.string.all_shows)) },
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+      )
+      uiState.seriesCategories.forEach { cat ->
+        FilterChip(
+          selected = selectedCatId == cat.id,
+          onClick = { viewModel.selectSeriesCategory(cat.id) },
+          label = { Text(cat.name) },
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+        )
+      }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    if (filteredSeries.isEmpty()) {
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(stringResource(R.string.no_shows), color = palette.textSecondary)
+      }
+    } else {
+      LazyVerticalGrid(
+        columns = GridCells.Adaptive(148.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+      ) {
+        items(filteredSeries, key = { it.id }) { show ->
+          VodPosterCard(
+            title = show.name,
+            subtitle = listOf(show.year, show.genre).filter { it.isNotBlank() }.joinToString(" • "),
+            imageUrl = show.image,
+            progressFraction = 0f,
+            tag = "series_card_${show.id}",
+            onClick = { viewModel.inspectSeries(show) },
+          )
+        }
+      }
+    }
+  }
+
+  uiState.session.inspectedSeries?.let { show ->
+    SeriesDetailDialog(
+      series = show,
+      episodes = uiState.session.inspectedSeriesEpisodes,
+      onPlayEpisode = { ep, resume -> viewModel.playEpisode(show, ep, resume) },
+      onToggleFavorite = { viewModel.toggleSeriesFavorite(show) },
+      onDismiss = { viewModel.inspectSeries(null) },
+    )
+  }
+}
+
+@Composable
+fun RecordingsAndRemindersScreen(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  onPickRecordingsFolder: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  var tab by remember { mutableIntStateOf(0) } // 0=All, 1=Ongoing, 2=Scheduled, 3=Reminders
+  val dateFmt = remember { SimpleDateFormat("MMM d HH:mm", Locale.getDefault()) }
+
+  val filteredRecordings = remember(uiState.recordings, tab) {
+    when (tab) {
+      1 -> uiState.recordings.filter { it.status == "RECORDING" }
+      2 -> uiState.recordings.filter { it.status == "SCHEDULED" }
+      else -> uiState.recordings
+    }
+  }
+
+  Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(stringResource(R.string.nav_recordings), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onPickRecordingsFolder, modifier = Modifier.testTag("pick_recordings_folder")) {
+          Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(stringResource(R.string.recordings_folder))
+        }
+        Button(
+          onClick = { viewModel.openOverlay(ActiveOverlay.CustomRecording(uiState.channels.firstOrNull())) },
+          colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+          modifier = Modifier.testTag("custom_recording_button"),
+        ) {
+          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text(stringResource(R.string.custom_recording), color = Color.White)
+        }
+      }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(stringResource(R.string.recording_ts_hint), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+    Spacer(Modifier.height(10.dp))
+
+    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      listOf(
+        0 to stringResource(R.string.all_recordings),
+        1 to stringResource(R.string.ongoing_recordings),
+        2 to stringResource(R.string.scheduled_recordings),
+        3 to stringResource(R.string.my_reminders),
+      ).forEach { (idx, title) ->
+        FilterChip(
+          selected = tab == idx,
+          onClick = { tab = idx },
+          label = { Text(title) },
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+        )
+      }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    if (tab == 3) {
+      if (uiState.reminders.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Text(stringResource(R.string.no_reminders), color = palette.textSecondary)
+        }
+      } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(uiState.reminders, key = { it.id }) { rem ->
+            Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                  Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = palette.accentLight)
+                  Column {
+                    Text(rem.programTitle, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text("${rem.channelName} • ${dateFmt.format(Date(rem.programStartSeconds * 1000L))}", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                  }
+                }
+                IconButton(onClick = { viewModel.deleteReminder(rem.id) }) {
+                  Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete), tint = palette.danger)
+                }
+              }
+            }
+          }
+        }
+      }
+    } else if (filteredRecordings.isEmpty()) {
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(stringResource(R.string.no_recordings), color = palette.textSecondary)
+      }
+    } else {
+      LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(filteredRecordings, key = { it.id }) { rec ->
+          Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                Icon(
+                  Icons.Default.FiberManualRecord,
+                  contentDescription = null,
+                  tint = if (rec.status == "RECORDING") palette.danger else palette.accentLight,
+                )
+                Column {
+                  Text(rec.programTitle, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                  Text(
+                    "${rec.channelName} • ${rec.status} • ${dateFmt.format(Date(rec.startSeconds * 1000L))}",
+                    color = palette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                  )
+                }
+              }
+              Row {
+                if (rec.status == "COMPLETED" && rec.filePath.isNotBlank()) {
+                  IconButton(onClick = { viewModel.playRecording(rec) }) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play), tint = palette.accentLight)
+                  }
+                }
+                IconButton(onClick = { viewModel.stopOrDeleteRecording(rec) }) {
+                  Icon(
+                    imageVector = if (rec.status == "RECORDING") Icons.Default.Stop else Icons.Default.Delete,
+                    contentDescription = stringResource(R.string.delete),
+                    tint = palette.danger,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun MyListScreen(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  val favChannels = remember(uiState.channels) { uiState.channels.filter { it.isFavorite } }
+  val favMovies = remember(uiState.movies) { uiState.movies.filter { it.isFavorite } }
+  val favSeries = remember(uiState.series) { uiState.series.filter { it.isFavorite } }
+
+  LazyColumn(
+    modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    item {
+      Text(stringResource(R.string.nav_my_list), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+    }
+
+    item {
+      Text(stringResource(R.string.favorites), style = MaterialTheme.typography.titleMedium, color = palette.accentLight)
+    }
+    if (favChannels.isEmpty()) {
+      item { Text(stringResource(R.string.no_channels), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
+    } else {
+      items(favChannels, key = { "fav_ch_${it.id}" }) { ch ->
+        TvSelectableRow(
+          title = ch.displayName,
+          subtitle = stringResource(R.string.watch),
+          tag = "mylist_ch_${ch.id}",
+          onClick = { viewModel.playChannel(ch, goFullscreen = true) },
+        )
+      }
+    }
+
+    item { HorizontalDivider(color = palette.dividerStrong) }
+    item { Text(stringResource(R.string.my_movies), style = MaterialTheme.typography.titleMedium, color = palette.accentLight) }
+    if (favMovies.isEmpty()) {
+      item { Text(stringResource(R.string.no_movies), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
+    } else {
+      items(favMovies, key = { "fav_mv_${it.id}" }) { m ->
+        TvSelectableRow(title = m.name, subtitle = m.year, tag = "mylist_mv_${m.id}", onClick = { viewModel.inspectMovie(m) })
+      }
+    }
+
+    item { HorizontalDivider(color = palette.dividerStrong) }
+    item { Text(stringResource(R.string.my_shows), style = MaterialTheme.typography.titleMedium, color = palette.accentLight) }
+    if (favSeries.isEmpty()) {
+      item { Text(stringResource(R.string.no_shows), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
+    } else {
+      items(favSeries, key = { "fav_sr_${it.id}" }) { s ->
+        TvSelectableRow(title = s.name, subtitle = s.year, tag = "mylist_sr_${s.id}", onClick = { viewModel.inspectSeries(s) })
+      }
+    }
+
+    item { HorizontalDivider(color = palette.dividerStrong) }
+    item {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.watch_history), style = MaterialTheme.typography.titleMedium, color = palette.accentLight)
+        if (uiState.history.isNotEmpty()) {
+          TextButton(onClick = { viewModel.clearWatchHistory() }) {
+            Text(stringResource(R.string.clear_history), color = palette.danger)
+          }
+        }
+      }
+    }
+    if (uiState.history.isEmpty()) {
+      item { Text(stringResource(R.string.no_history), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
+    } else {
+      items(uiState.history, key = { "hist_${it.id}" }) { item ->
+        TvSelectableRow(
+          title = item.channelName,
+          subtitle = item.programTitle,
+          tag = "mylist_hist_${item.id}",
+          onClick = {
+            uiState.channels.find { it.id == item.channelId }?.let { viewModel.playChannel(it, goFullscreen = true) }
+          },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun SearchScreen(
+  uiState: TvPlayerScreenState,
+  viewModel: TvPlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  val context = LocalContext.current
+  val session = uiState.session
+  var queryText by remember(session.searchQuery) { mutableStateOf(session.searchQuery) }
+
+  val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+    if (res.resultCode == Activity.RESULT_OK) {
+      val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+      if (spoken.isNotBlank()) {
+        queryText = spoken
+        viewModel.search(spoken)
+      }
+    }
+  }
+
+  val launchVoiceIntent = {
+    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+      putExtra(RecognizerIntent.EXTRA_PROMPT, context.getString(R.string.voice_search))
+    }
+    runCatching { speechLauncher.launch(intent) }
+      .onFailure { viewModel.showStatus("Voice recognition unavailable on this device") }
+  }
+
+  val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) launchVoiceIntent() else viewModel.showStatus("Microphone permission denied")
+  }
+
+  Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      OutlinedTextField(
+        value = queryText,
+        onValueChange = {
+          queryText = it
+          viewModel.search(it)
+        },
+        placeholder = { Text(stringResource(R.string.search_hint)) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+          if (queryText.isNotEmpty()) {
+            IconButton(onClick = { queryText = ""; viewModel.search("") }) {
+              Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.clear_query))
+            }
+          }
+        },
+        singleLine = true,
+        modifier = Modifier.weight(1f).testTag("search_input"),
+      )
+      IconButton(
+        onClick = {
+          val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+          if (granted) launchVoiceIntent() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        },
+        modifier = Modifier.testTag("voice_search_button"),
+      ) {
+        Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.voice_search), tint = palette.accentLight)
+      }
+    }
+
+    Spacer(Modifier.height(10.dp))
+
+    if (uiState.prefs.showSearchHistory && queryText.isBlank() && uiState.searchQueries.isNotEmpty()) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.search_history), style = MaterialTheme.typography.titleSmall, color = palette.textSecondary)
+        TextButton(onClick = { viewModel.clearSearchQueryHistory() }) {
+          Text(stringResource(R.string.clear), color = palette.accentLight)
+        }
+      }
+      Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        uiState.searchQueries.forEach { sq ->
+          FilterChip(
+            selected = false,
+            onClick = { queryText = sq.query; viewModel.search(sq.query) },
+            label = { Text(sq.query) },
+          )
+        }
+      }
+    }
+
+    if (session.isSearching) {
+      Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = palette.accent)
+      }
+    } else {
+      val res = session.searchResults
+      val hasAny = res.channels.isNotEmpty() || res.programs.isNotEmpty() || res.movies.isNotEmpty() || res.series.isNotEmpty()
+      if (queryText.isNotBlank() && !hasAny) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Text(stringResource(R.string.nothing_found), color = palette.textSecondary)
+        }
+      } else {
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          if (res.channels.isNotEmpty()) {
+            item { Text(stringResource(R.string.channels_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
+            items(res.channels, key = { "sch_${it.id}" }) { ch ->
+              TvSelectableRow(title = ch.displayName, tag = "search_ch_${ch.id}", onClick = { viewModel.playChannel(ch, goFullscreen = true) })
+            }
+          }
+          if (res.programs.isNotEmpty()) {
+            item { Text(stringResource(R.string.programs_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
+            items(res.programs, key = { "spr_${it.id}" }) { prog ->
+              val matchingCh = uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }
+              TvSelectableRow(
+                title = prog.title,
+                subtitle = matchingCh?.displayName ?: prog.xmltvChannelId,
+                tag = "search_pr_${prog.id}",
+                onClick = {
+                  if (matchingCh != null) viewModel.playChannel(matchingCh, goFullscreen = true)
+                },
+              )
+            }
+          }
+          if (res.movies.isNotEmpty()) {
+            item { Text(stringResource(R.string.movies_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
+            items(res.movies, key = { "smv_${it.id}" }) { m ->
+              TvSelectableRow(title = m.name, subtitle = m.year, tag = "search_mv_${m.id}", onClick = { viewModel.inspectMovie(m) })
+            }
+          }
+          if (res.series.isNotEmpty()) {
+            item { Text(stringResource(R.string.shows_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
+            items(res.series, key = { "ssr_${it.id}" }) { s ->
+              TvSelectableRow(title = s.name, subtitle = s.year, tag = "search_sr_${s.id}", onClick = { viewModel.inspectSeries(s) })
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun VodPosterCard(
+  title: String,
+  subtitle: String,
+  imageUrl: String?,
+  progressFraction: Float,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  Card(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable { onClick() }
+      .testTag(tag),
+    colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+    shape = RoundedCornerShape(10.dp),
+  ) {
+    Column {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .aspectRatio(2f / 3f)
+          .background(palette.panelHeaderBg),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (!imageUrl.isNullOrBlank()) {
+          AsyncImage(
+            model = imageUrl,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        } else {
+          Icon(Icons.Default.Movie, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(36.dp))
+        }
+        if (progressFraction > 0.02f) {
+          LinearProgressIndicator(
+            progress = { progressFraction },
+            modifier = Modifier.fillMaxWidth().height(4.dp).align(Alignment.BottomCenter),
+            color = palette.accent,
+            trackColor = Color.Black.copy(alpha = 0.5f),
+          )
+        }
+      }
+      Column(modifier = Modifier.padding(10.dp)) {
+        Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) {
+          Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MovieDetailDialog(
+  movie: MovieEntity,
+  onPlayFromStart: () -> Unit,
+  onResume: () -> Unit,
+  onToggleFavorite: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  Dialog(onDismissRequest = onDismiss) {
+    Card(modifier = Modifier.widthIn(max = 520.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+      Column(modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(movie.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+        val meta = listOf(movie.year, movie.genre, if (movie.rating > 0) "★ ${movie.rating}" else "").filter { it.isNotBlank() }.joinToString(" • ")
+        if (meta.isNotBlank()) Text(meta, color = palette.accentLight, style = MaterialTheme.typography.labelMedium)
+        if (movie.plot.isNotBlank()) Text(movie.plot, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        if (movie.cast.isNotBlank()) Text("Cast: ${movie.cast}", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (movie.lastPlayedPositionMs > 5_000L) {
+            Button(onClick = onResume, colors = ButtonDefaults.buttonColors(containerColor = palette.accent)) {
+              Text(stringResource(R.string.resume), color = Color.White)
+            }
+          }
+          Button(onClick = onPlayFromStart, colors = ButtonDefaults.buttonColors(containerColor = palette.accent)) {
+            Text(stringResource(R.string.play_from_beginning), color = Color.White)
+          }
+          IconButton(onClick = onToggleFavorite) {
+            Icon(
+              imageVector = if (movie.isFavorite) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+              contentDescription = stringResource(R.string.add_to_my_list),
+              tint = palette.accentLight,
+            )
+          }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+          TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = palette.textSecondary) }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SeriesDetailDialog(
+  series: SeriesEntity,
+  episodes: List<com.example.data.db.EpisodeEntity>,
+  onPlayEpisode: (com.example.data.db.EpisodeEntity, Boolean) -> Unit,
+  onToggleFavorite: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  val seasons = remember(episodes) { episodes.map { it.seasonNumber }.distinct().sorted() }
+  var selectedSeason by remember(seasons) { mutableIntStateOf(seasons.firstOrNull() ?: 1) }
+
+  Dialog(onDismissRequest = onDismiss) {
+    Card(modifier = Modifier.widthIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+      Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Text(series.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary, modifier = Modifier.weight(1f))
+          IconButton(onClick = onToggleFavorite) {
+            Icon(
+              imageVector = if (series.isFavorite) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+              contentDescription = stringResource(R.string.add_to_my_list),
+              tint = palette.accentLight,
+            )
+          }
+        }
+        if (series.plot.isNotBlank()) {
+          Text(series.plot, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        if (seasons.isNotEmpty()) {
+          Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            seasons.forEach { sNum ->
+              FilterChip(
+                selected = selectedSeason == sNum,
+                onClick = { selectedSeason = sNum },
+                label = { Text(stringResource(R.string.season_label, sNum)) },
+              )
+            }
+          }
+        }
+        LazyColumn(modifier = Modifier.height(240.dp)) {
+          val seasonEps = episodes.filter { it.seasonNumber == selectedSeason }
+          items(seasonEps, key = { it.id }) { ep ->
+            TvSelectableRow(
+              title = "E${ep.episodeNumber} • ${ep.title}",
+              subtitle = if (ep.lastPlayedPositionMs > 5_000L) stringResource(R.string.resume) else null,
+              tag = "ep_${ep.id}",
+              onClick = { onPlayEpisode(ep, ep.lastPlayedPositionMs > 5_000L) },
+            )
+          }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+          TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = palette.textSecondary) }
+        }
+      }
+    }
+  }
+}
