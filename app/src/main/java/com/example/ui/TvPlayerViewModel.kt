@@ -627,6 +627,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     sessionState.update { it.copy(activeMultiviewSlot = slot) }
   }
 
+  fun toggleMultiviewSlotPlay(slot: Int) {
+    playerController.toggleMultiviewSlotPlay(slot)
+  }
+
   fun toggleEnlargeMultiviewSlot(slot: Int) {
     val current = sessionState.value
     if (slot !in current.multiviewChannelIds.indices) return

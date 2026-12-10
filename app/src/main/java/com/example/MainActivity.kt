@@ -379,6 +379,7 @@ private fun TiviPlayerRoot(
         uiState = uiState,
         viewModel = viewModel,
         visibleChannels = visibleChannels,
+        allChannels = uiState.channels,
         onEnterPip = onEnterPip,
         modifier = Modifier
           .fillMaxSize()

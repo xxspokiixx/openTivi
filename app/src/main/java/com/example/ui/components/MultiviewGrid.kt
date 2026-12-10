@@ -3,7 +3,9 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Icon
@@ -72,6 +76,8 @@ fun MultiviewGrid(
   clockText: String?,
   slotPlayerProvider: (Int) -> Player?,
   onSelectSlot: (Int) -> Unit,
+  slotIsPlaying: (Int) -> Boolean,
+  onToggleSlotPlay: (Int) -> Unit,
   onToggleEnlarge: (Int) -> Unit,
   onRequestChangeChannel: (Int) -> Unit,
   onPromoteFullscreen: (Int) -> Unit,
@@ -103,6 +109,8 @@ fun MultiviewGrid(
             errorMessage = if (enlargedSlot == 0) primaryError else null,
             clockText = if (enlargedSlot == 0) clockText else null,
             onSelect = { onSelectSlot(enlargedSlot) },
+            isPlaying = slotIsPlaying(enlargedSlot),
+            onTogglePlay = { onToggleSlotPlay(enlargedSlot) },
             onToggleEnlarge = { onToggleEnlarge(enlargedSlot) },
             onChangeChannel = { onRequestChangeChannel(enlargedSlot) },
             onPromoteFullscreen = { onPromoteFullscreen(enlargedSlot) },
@@ -129,6 +137,8 @@ fun MultiviewGrid(
                 errorMessage = if (s == 0) primaryError else null,
                 clockText = if (s == 0) clockText else null,
                 onSelect = { onSelectSlot(s) },
+                isPlaying = slotIsPlaying(s),
+                onTogglePlay = { onToggleSlotPlay(s) },
                 onToggleEnlarge = { onToggleEnlarge(s) },
                 onChangeChannel = { onRequestChangeChannel(s) },
                 onPromoteFullscreen = { onPromoteFullscreen(s) },
@@ -155,6 +165,8 @@ fun MultiviewGrid(
             errorMessage = if (enlargedSlot == 0) primaryError else null,
             clockText = if (enlargedSlot == 0) clockText else null,
             onSelect = { onSelectSlot(enlargedSlot) },
+            isPlaying = slotIsPlaying(enlargedSlot),
+            onTogglePlay = { onToggleSlotPlay(enlargedSlot) },
             onToggleEnlarge = { onToggleEnlarge(enlargedSlot) },
             onChangeChannel = { onRequestChangeChannel(enlargedSlot) },
             onPromoteFullscreen = { onPromoteFullscreen(enlargedSlot) },
@@ -181,6 +193,8 @@ fun MultiviewGrid(
                 errorMessage = if (s == 0) primaryError else null,
                 clockText = if (s == 0) clockText else null,
                 onSelect = { onSelectSlot(s) },
+                isPlaying = slotIsPlaying(s),
+                onTogglePlay = { onToggleSlotPlay(s) },
                 onToggleEnlarge = { onToggleEnlarge(s) },
                 onChangeChannel = { onRequestChangeChannel(s) },
                 onPromoteFullscreen = { onPromoteFullscreen(s) },
@@ -219,6 +233,8 @@ fun MultiviewGrid(
                 errorMessage = if (s == 0) primaryError else null,
                 clockText = if (s == 0) clockText else null,
                 onSelect = { onSelectSlot(s) },
+                isPlaying = slotIsPlaying(s),
+                onTogglePlay = { onToggleSlotPlay(s) },
                 onToggleEnlarge = { onToggleEnlarge(s) },
                 onChangeChannel = { onRequestChangeChannel(s) },
                 onPromoteFullscreen = { onPromoteFullscreen(s) },
@@ -301,11 +317,13 @@ fun MultiviewGrid(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MultiviewTile(
   slot: Int,
   channel: ChannelEntity?,
   isActive: Boolean,
+  isPlaying: Boolean,
   isEnlarged: Boolean,
   showControls: Boolean,
   player: Player?,
@@ -317,6 +335,7 @@ private fun MultiviewTile(
   errorMessage: String?,
   clockText: String?,
   onSelect: () -> Unit,
+  onTogglePlay: () -> Unit,
   onToggleEnlarge: () -> Unit,
   onChangeChannel: () -> Unit,
   onPromoteFullscreen: () -> Unit,
@@ -325,6 +344,7 @@ private fun MultiviewTile(
 ) {
   val palette = LocalTvPalette.current
   var isFocused by remember { mutableStateOf(false) }
+  var menuOpen by remember { mutableStateOf(false) }
   val borderColor = when {
     isFocused -> palette.selectedItemBg
     isActive -> palette.accentLight
@@ -339,7 +359,10 @@ private fun MultiviewTile(
         if (it.isFocused && !isActive) onSelect()
       }
       .focusable()
-      .clickable { onSelect() }
+      .combinedClickable(
+        onClick = { onSelect(); menuOpen = false },
+        onLongClick = { menuOpen = !menuOpen },
+      )
       .testTag("multiview_tile_$slot"),
   ) {
     VideoPlayerSurface(
@@ -381,7 +404,18 @@ private fun MultiviewTile(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        if (showControls) {
+        if (showControls || menuOpen) {
+          IconButton(
+            onClick = onTogglePlay,
+            modifier = Modifier.size(22.dp).testTag("multiview_tile_${slot}_play_pause"),
+          ) {
+            Icon(
+              if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+              contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+              tint = Color.White,
+              modifier = Modifier.size(13.dp),
+            )
+          }
           Spacer(Modifier.width(4.dp))
           IconButton(onClick = onToggleEnlarge, modifier = Modifier.size(22.dp)) {
             Icon(
