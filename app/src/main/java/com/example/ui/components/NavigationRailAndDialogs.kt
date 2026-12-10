@@ -1,11 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,7 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -88,15 +92,17 @@ fun TvNavigationRail(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  Column(
-    modifier = modifier
-      .fillMaxHeight()
-      .width(if (isExpanded) 216.dp else 64.dp)
-      .background(palette.panelBg)
-      .animateContentSize()
-      .padding(vertical = 12.dp, horizontal = 8.dp),
-    verticalArrangement = Arrangement.SpaceBetween,
-  ) {
+  BoxWithConstraints(modifier = modifier.fillMaxHeight()) {
+    val compact = maxHeight < 480.dp
+    Column(
+      modifier = Modifier
+        .fillMaxHeight()
+        .width(if (isExpanded) 216.dp else 64.dp)
+        .background(palette.panelBg)
+        .animateContentSize()
+        .padding(vertical = if (compact) 6.dp else 12.dp, horizontal = 8.dp),
+      verticalArrangement = if (compact) Arrangement.Top else Arrangement.SpaceBetween,
+    ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       // Brand monogram ("tv" / "tivimate") matching runtime observation
       var brandFocused by remember { mutableStateOf(false) }
@@ -109,7 +115,7 @@ fun TvNavigationRail(
           .onFocusChanged { brandFocused = it.isFocused }
           .focusable()
           .clickable { onToggleExpand() }
-          .padding(horizontal = 8.dp, vertical = 8.dp)
+          .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 8.dp)
           .testTag("nav_brand_toggle"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (isExpanded) Arrangement.SpaceBetween else Arrangement.Center,
@@ -117,10 +123,10 @@ fun TvNavigationRail(
         if (isExpanded) {
           Text(
             text = buildAnnotatedString {
-              withStyle(SpanStyle(color = palette.logoBlue, fontWeight = FontWeight.Bold)) { append("tivi") }
-              withStyle(SpanStyle(color = palette.brandLight, fontWeight = FontWeight.SemiBold)) { append("player") }
+              withStyle(SpanStyle(color = palette.logoBlue, fontWeight = FontWeight.Bold)) { append("open") }
+              withStyle(SpanStyle(color = palette.brandLight, fontWeight = FontWeight.SemiBold)) { append("TiVi") }
             },
-            fontSize = 20.sp,
+            fontSize = if (compact) 16.sp else 20.sp,
           )
           Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -128,11 +134,11 @@ fun TvNavigationRail(
             tint = palette.textSecondary,
           )
         } else {
-          Text(
-            text = "tv",
-            color = palette.logoBlue,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+          Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier.size(if (compact) 26.dp else 32.dp),
+            contentScale = ContentScale.Fit,
           )
         }
       }
@@ -144,7 +150,8 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_search),
         selected = !isSettingsOpen && currentSection == MainSection.SEARCH,
         expanded = isExpanded,
-        tag = "nav_search",
+        compact = compact,
+        tag ="nav_search",
         onClick = { onSelectSection(MainSection.SEARCH) },
       )
       NavRailItem(
@@ -152,7 +159,8 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_tv),
         selected = !isSettingsOpen && currentSection == MainSection.TV,
         expanded = isExpanded,
-        tag = "nav_tv",
+        compact = compact,
+        tag ="nav_tv",
         onClick = { onSelectSection(MainSection.TV) },
       )
       NavRailItem(
@@ -160,7 +168,8 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_movies),
         selected = !isSettingsOpen && currentSection == MainSection.MOVIES,
         expanded = isExpanded,
-        tag = "nav_movies",
+        compact = compact,
+        tag ="nav_movies",
         onClick = { onSelectSection(MainSection.MOVIES) },
       )
       NavRailItem(
@@ -168,7 +177,8 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_shows),
         selected = !isSettingsOpen && currentSection == MainSection.SHOWS,
         expanded = isExpanded,
-        tag = "nav_shows",
+        compact = compact,
+        tag ="nav_shows",
         onClick = { onSelectSection(MainSection.SHOWS) },
       )
       NavRailItem(
@@ -176,7 +186,8 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_recordings),
         selected = !isSettingsOpen && currentSection == MainSection.RECORDINGS,
         expanded = isExpanded,
-        tag = "nav_recordings",
+        compact = compact,
+        tag ="nav_recordings",
         onClick = { onSelectSection(MainSection.RECORDINGS) },
       )
       NavRailItem(
@@ -184,7 +195,8 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_my_list),
         selected = !isSettingsOpen && currentSection == MainSection.MY_LIST,
         expanded = isExpanded,
-        tag = "nav_my_list",
+        compact = compact,
+        tag ="nav_my_list",
         onClick = { onSelectSection(MainSection.MY_LIST) },
       )
     }
@@ -216,9 +228,11 @@ fun TvNavigationRail(
         label = stringResource(R.string.nav_settings),
         selected = isSettingsOpen,
         expanded = isExpanded,
-        tag = "nav_settings",
+        compact = compact,
+        tag ="nav_settings",
         onClick = onOpenSettings,
       )
+    }
     }
   }
 }
@@ -229,6 +243,7 @@ private fun NavRailItem(
   label: String,
   selected: Boolean,
   expanded: Boolean,
+  compact: Boolean,
   tag: String,
   onClick: () -> Unit,
 ) {
@@ -247,7 +262,7 @@ private fun NavRailItem(
       .onFocusChanged { isFocused = it.isFocused }
       .focusable()
       .clickable { onClick() }
-      .padding(horizontal = if (expanded) 12.dp else 0.dp, vertical = 10.dp)
+      .padding(horizontal = if (expanded) 12.dp else 0.dp, vertical = if (compact) 4.dp else 10.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
@@ -256,7 +271,7 @@ private fun NavRailItem(
       imageVector = icon,
       contentDescription = label,
       tint = fg,
-      modifier = Modifier.size(22.dp),
+      modifier = Modifier.size(if (compact) 20.dp else 22.dp),
     )
     if (expanded) {
       Spacer(Modifier.width(12.dp))
