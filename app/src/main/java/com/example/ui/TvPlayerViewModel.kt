@@ -50,6 +50,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** Explicit "All" selection; null means "not chosen yet" and resolves to the first category. */
+const val ALL_CATEGORIES_ID = -1L
+
 enum class MainSection {
   TV,
   MOVIES,
