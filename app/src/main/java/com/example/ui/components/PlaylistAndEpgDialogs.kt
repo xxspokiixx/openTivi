@@ -60,6 +60,7 @@ import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.TvAccentSchemes
 import com.example.ui.theme.TvBackgroundSchemes
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddPlaylistWizardDialog(
   uiState: TvPlayerScreenState,
@@ -94,7 +95,7 @@ fun AddPlaylistWizardDialog(
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Text(stringResource(R.string.add_playlist), style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           FilterChip(
             selected = playlistType == 0,
             onClick = { playlistType = 0 },

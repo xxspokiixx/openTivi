@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -122,6 +123,11 @@ fun FullscreenPlayerOverlay(
   val activeProgram = if (!session.isVodFullscreen && playingChannel != null) {
     viewModel.currentProgramFor(playingChannel)
   } else null
+  val activeRecording = uiState.recordings.find { rec ->
+    rec.channelId == playingChannel?.id &&
+      (rec.status == "RECORDING" || rec.status == "SCHEDULED") &&
+      (activeProgram == null || rec.programTitle == activeProgram.title)
+  }
   val groupName = playingChannel?.let { ch ->
     uiState.groups.find { it.id == ch.groupId }?.let { it.customName ?: it.name }
   }.orEmpty()
@@ -437,15 +443,24 @@ fun FullscreenPlayerOverlay(
               if (!session.isVodFullscreen && playingChannel != null) {
                 IconButton(
                   onClick = {
-                    viewModel.startRecording(
-                      channel = playingChannel,
-                      programTitle = activeProgram?.title ?: playingChannel.displayName,
-                      startSec = System.currentTimeMillis() / 1000L,
-                      stopSec = activeProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
-                    )
+                    val running = activeRecording
+                    if (running != null) {
+                      viewModel.stopOrDeleteRecording(running)
+                    } else {
+                      viewModel.startRecording(
+                        channel = playingChannel,
+                        programTitle = activeProgram?.title ?: playingChannel.displayName,
+                        startSec = System.currentTimeMillis() / 1000L,
+                        stopSec = activeProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
+                      )
+                    }
                   },
                 ) {
-                  Icon(Icons.Default.FiberManualRecord, contentDescription = stringResource(R.string.record), tint = palette.danger)
+                  Icon(
+                    imageVector = if (activeRecording != null) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                    contentDescription = stringResource(if (activeRecording != null) R.string.stop_recording else R.string.record),
+                    tint = palette.danger,
+                  )
                 }
                 IconButton(
                   onClick = {
