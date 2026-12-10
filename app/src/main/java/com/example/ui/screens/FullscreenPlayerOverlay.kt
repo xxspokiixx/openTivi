@@ -62,6 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -110,6 +112,12 @@ fun FullscreenPlayerOverlay(
   var modal by remember { mutableStateOf(FullscreenModal.NONE) }
   var swapTargetSlot by remember { mutableIntStateOf(0) }
   var interactionNonce by remember { mutableIntStateOf(0) }
+  val playerControlsFocus = remember { FocusRequester() }
+  LaunchedEffect(showOsd, modal) {
+    if (showOsd && modal == FullscreenModal.NONE && !session.isMultiview) {
+      runCatching { playerControlsFocus.requestFocus() }
+    }
+  }
 
   LaunchedEffect(showOsd, interactionNonce, prefs.infoPanelTimeoutSec) {
     if (showOsd && modal == FullscreenModal.NONE) {
@@ -194,7 +202,27 @@ fun FullscreenPlayerOverlay(
             else -> false
           }
         } else {
-          false
+          when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            -> {
+              viewModel.playerController.togglePlayPause()
+              showOsd = true
+              true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+              viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L)
+              showOsd = true
+              true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+              viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L)
+              showOsd = true
+              true
+            }
+            else -> false
+          }
         }
       }
       .clickable(
@@ -389,7 +417,7 @@ fun FullscreenPlayerOverlay(
               }
               IconButton(
                 onClick = { viewModel.playerController.togglePlayPause(); interactionNonce++ },
-                modifier = Modifier.testTag("player_play_pause_button"),
+                modifier = Modifier.testTag("player_play_pause_button").focusRequester(playerControlsFocus),
               ) {
                 Icon(
                   imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,

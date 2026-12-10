@@ -477,8 +477,18 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         db.vodDao().updateEpisodeProgress(state.currentEpisodeId, pb.positionMs, pb.durationMs)
       }
     }
+    playerController.stop()
     sessionState.update {
-      it.copy(isVodFullscreen = false, isFullscreen = false, currentMovieId = -1L, currentEpisodeId = -1L)
+      it.copy(
+        isVodFullscreen = false,
+        isFullscreen = false,
+        currentMovieId = -1L,
+        currentEpisodeId = -1L,
+        currentSeriesId = -1L,
+        currentVodTitle = "",
+        currentVodUrl = "",
+        playingChannelId = -1L,
+      )
     }
   }
 

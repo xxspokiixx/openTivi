@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,12 +55,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -84,6 +90,7 @@ import com.example.ui.components.TermsOfUseDialog
 import com.example.ui.components.ThemeColorPickerDialog
 import com.example.ui.components.TvSelectableRow
 import com.example.ui.components.TvSwitchRow
+import kotlinx.coroutines.delay
 import com.example.ui.theme.LocalTvPalette
 
 @Composable
@@ -107,6 +114,13 @@ fun SettingsDrawerOverlay(
   var showMpvFilters by remember { mutableStateOf(false) }
   var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
+  val drawerFocus = remember { FocusRequester() }
+  val focusManager: FocusManager = LocalFocusManager.current
+  LaunchedEffect(category) {
+    delay(200)
+    focusManager.clearFocus()
+    runCatching { drawerFocus.requestFocus() }
+  }
 
   BackHandler {
     if (category == SettingsCategory.ROOT) {
@@ -132,6 +146,8 @@ fun SettingsDrawerOverlay(
         .fillMaxWidth(0.9f)
         .fillMaxHeight()
         .background(palette.panelBg)
+        .focusable()
+        .focusRequester(drawerFocus)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
