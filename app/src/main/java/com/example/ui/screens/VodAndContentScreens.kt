@@ -568,39 +568,141 @@ fun SearchScreen(
           Text(stringResource(R.string.nothing_found), color = palette.textSecondary)
         }
       } else {
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          if (res.channels.isNotEmpty()) {
-            item { Text(stringResource(R.string.channels_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
-            items(res.channels, key = { "sch_${it.id}" }) { ch ->
-              TvSelectableRow(title = ch.displayName, tag = "search_ch_${ch.id}", onClick = { viewModel.playChannel(ch, goFullscreen = true) })
-            }
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          item {
+            SearchResultSection(
+              title = stringResource(R.string.channels_section),
+              items = res.channels,
+              id = { it.id },
+              tagPrefix = "search_ch",
+              imageUrl = { it.logo },
+              label = { it.displayName },
+              onClick = { viewModel.playChannel(it, goFullscreen = true) },
+            )
           }
-          if (res.programs.isNotEmpty()) {
-            item { Text(stringResource(R.string.programs_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
-            items(res.programs, key = { "spr_${it.id}" }) { prog ->
-              val matchingCh = uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }
-              TvSelectableRow(
-                title = prog.title,
-                subtitle = matchingCh?.displayName ?: prog.xmltvChannelId,
-                tag = "search_pr_${prog.id}",
-                onClick = {
-                  if (matchingCh != null) viewModel.playChannel(matchingCh, goFullscreen = true)
-                },
-              )
-            }
+          item {
+            SearchResultSection(
+              title = stringResource(R.string.programs_section),
+              items = res.programs,
+              id = { it.id },
+              tagPrefix = "search_pr",
+              imageUrl = { prog -> uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }?.logo },
+              label = { it.title },
+              subtitle = { prog ->
+                uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }?.displayName ?: prog.xmltvChannelId
+              },
+              onClick = { prog ->
+                uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }?.let {
+                  viewModel.playChannel(it, goFullscreen = true)
+                }
+              },
+            )
           }
-          if (res.movies.isNotEmpty()) {
-            item { Text(stringResource(R.string.movies_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
-            items(res.movies, key = { "smv_${it.id}" }) { m ->
-              TvSelectableRow(title = m.name, subtitle = m.year, tag = "search_mv_${m.id}", onClick = { viewModel.inspectMovie(m) })
-            }
+          item {
+            SearchResultSection(
+              title = stringResource(R.string.movies_section),
+              items = res.movies,
+              id = { it.id },
+              tagPrefix = "search_mv",
+              imageUrl = { it.image },
+              label = { it.name },
+              subtitle = { it.year },
+              onClick = { viewModel.inspectMovie(it) },
+            )
           }
-          if (res.series.isNotEmpty()) {
-            item { Text(stringResource(R.string.shows_section), color = palette.accentLight, style = MaterialTheme.typography.titleSmall) }
-            items(res.series, key = { "ssr_${it.id}" }) { s ->
-              TvSelectableRow(title = s.name, subtitle = s.year, tag = "search_sr_${s.id}", onClick = { viewModel.inspectSeries(s) })
-            }
+          item {
+            SearchResultSection(
+              title = stringResource(R.string.shows_section),
+              items = res.series,
+              id = { it.id },
+              tagPrefix = "search_sr",
+              imageUrl = { it.image },
+              label = { it.name },
+              subtitle = { it.year },
+              onClick = { viewModel.inspectSeries(it) },
+            )
           }
+        }
+      }
+    }
+  }
+}
+
+internal fun <T> splitSearchColumns(items: List<T>, perColumn: Int = 5): List<List<T>> =
+  if (items.size <= perColumn) listOf(items) else listOf(items.take(perColumn), items.drop(perColumn))
+
+@Composable
+private fun <T> SearchResultSection(
+  title: String,
+  items: List<T>,
+  id: (T) -> Long,
+  tagPrefix: String,
+  imageUrl: (T) -> String?,
+  label: (T) -> String,
+  subtitle: (T) -> String? = { null },
+  onClick: (T) -> Unit,
+) {
+  if (items.isEmpty()) return
+  val palette = LocalTvPalette.current
+  Text(title, color = palette.accentLight, style = MaterialTheme.typography.titleSmall)
+  Spacer(Modifier.height(6.dp))
+  val columns = splitSearchColumns(items)
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    columns.forEach { part ->
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        part.forEach { item ->
+          SearchResultRow(
+            imageUrl = imageUrl(item),
+            title = label(item),
+            subtitle = subtitle(item),
+            tag = "${tagPrefix}_${id(item)}",
+            onClick = { onClick(item) },
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SearchResultRow(
+  imageUrl: String?,
+  title: String,
+  subtitle: String?,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  Card(
+    modifier = Modifier.fillMaxWidth().clickable { onClick() }.testTag(tag),
+    colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+    shape = RoundedCornerShape(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      if (!imageUrl.isNullOrBlank()) {
+        AsyncImage(
+          model = imageUrl,
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)),
+        )
+      } else {
+        Icon(Icons.Default.Movie, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(40.dp))
+      }
+      Column(modifier = Modifier.weight(1f)) {
+        Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!subtitle.isNullOrBlank()) {
+          Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }

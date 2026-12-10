@@ -88,6 +88,7 @@ fun FullscreenPlayerOverlay(
   uiState: TvPlayerScreenState,
   viewModel: TvPlayerViewModel,
   visibleChannels: List<ChannelEntity>,
+  allChannels: List<ChannelEntity>,
   onEnterPip: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -218,6 +219,8 @@ fun FullscreenPlayerOverlay(
         clockText = smallClockFmt.format(Date()),
         slotPlayerProvider = { slot -> viewModel.playerController.getOrCreateMultiviewPlayer(slot, prefs) },
         onSelectSlot = { viewModel.selectMultiviewSlot(it); interactionNonce++ },
+        slotIsPlaying = { viewModel.playerController.isMultiviewSlotPlaying(it) },
+        onToggleSlotPlay = { viewModel.toggleMultiviewSlotPlay(it); interactionNonce++ },
         onToggleEnlarge = { viewModel.toggleEnlargeMultiviewSlot(it); interactionNonce++ },
         onRequestChangeChannel = { slot ->
           swapTargetSlot = slot
@@ -491,7 +494,7 @@ fun FullscreenPlayerOverlay(
       swapTargetSlot = swapTargetSlot,
       uiState = uiState,
       playback = playback,
-      visibleChannels = visibleChannels,
+      allChannels = allChannels,
       viewModel = viewModel,
       onDismiss = { modal = FullscreenModal.NONE },
     )

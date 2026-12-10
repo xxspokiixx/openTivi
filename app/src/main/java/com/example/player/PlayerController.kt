@@ -158,7 +158,8 @@ class PlayerController(private val context: Context) {
   }
 
   fun getOrCreateMultiviewPlayer(slot: Int, prefs: AppPreferences): ExoPlayer {
-    return multiviewPlayers[slot] ?: buildExoPlayer(prefs, attachListener = false).also {
+    // Secondary tiles must not request audio focus: Media3 would pause the other tiles.
+    return multiviewPlayers[slot] ?: buildExoPlayer(prefs, attachListener = false, handleAudioFocus = false).also {
       it.volume = 0f
       multiviewPlayers[slot] = it
     }
@@ -171,6 +172,18 @@ class PlayerController(private val context: Context) {
     player.prepare()
     player.playWhenReady = true
     updateMultiviewAudioFocus(activeAudioSlot)
+  }
+
+  fun isMultiviewSlotPlaying(slot: Int): Boolean =
+    if (slot == 0) _uiState.value.isPlaying else multiviewPlayers[slot]?.isPlaying == true
+
+  fun toggleMultiviewSlotPlay(slot: Int) {
+    if (slot == 0) {
+      togglePlayPause()
+      return
+    }
+    val player = multiviewPlayers[slot] ?: return
+    if (player.isPlaying) player.pause() else player.play()
   }
 
   fun updateMultiviewAudioFocus(activeAudioSlot: Int) {
@@ -196,7 +209,11 @@ class PlayerController(private val context: Context) {
     _exoPlayer?.volume = 1f
   }
 
-  private fun buildExoPlayer(prefs: AppPreferences, attachListener: Boolean): ExoPlayer {
+  private fun buildExoPlayer(
+    prefs: AppPreferences,
+    attachListener: Boolean,
+    handleAudioFocus: Boolean = true,
+  ): ExoPlayer {
     val ua = prefs.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" }
     val httpFactory = DefaultHttpDataSource.Factory()
       .setUserAgent(ua)
@@ -243,7 +260,7 @@ class PlayerController(private val context: Context) {
           .setUsage(C.USAGE_MEDIA)
           .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
           .build(),
-        true,
+        handleAudioFocus,
       )
       .build()
 

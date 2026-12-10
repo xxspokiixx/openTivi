@@ -1,4 +1,4 @@
-# openTivi
+# openTivi v0.1.1
 
 A full-featured IPTV player for Android TV and Android Auto. Bring your own M3U playlist, local playlist file, or Xtream Codes portal: openTivi organizes live channels, EPG, movies and shows into one fast, keyboard/remote-first interface.
 
@@ -10,8 +10,8 @@ A full-featured IPTV player for Android TV and Android Auto. Bring your own M3U 
 - **Live TV with EPG**: channel groups, favorites, catch-up, reminders, and TS recording.
 - **Real VOD libraries**: movies and series with categories, posters, progress tracking, favorites, and on-demand episode lists.
 - **Two playback engines**: ExoPlayer (Media3) and mpvRx (libmpv) with hardware decoding, track selection, filters and shaders.
-- **Search across everything**: channels, programs, movies and shows, with voice input.
-- **Built for the TV remote**: D-pad navigation, fullscreen overlays, multiview, sleep timer, parental PIN.
+- **Search across everything**: channels, programs, movies and shows with artwork, grouped sections and a second column when a section has more than five results; voice input included.
+- **Built for the TV remote**: D-pad navigation, fullscreen overlays, multiview with per-tile play/pause and a long-press options menu, sleep timer, parental PIN.
 
 ## Screenshots
 
@@ -64,7 +64,7 @@ All screenshots are real captures from an Android TV device using a live Xtream 
 - mpvRx (libmpv) with GPU output, hardware decode modes, debanding, deinterlacing, HDR tone mapping, brightness/contrast/saturation/gamma/hue controls, and user-provided GLSL shader chains.
 - Audio, video and subtitle track selection, playback speed, seek by remote keys, sleep timer, auto frame rate, audio passthrough, and external player handoff.
 - Fullscreen player overlay with resolution/codec/FPS badges, progress and quick controls.
-- **Multiview** with up to three additional synchronized tiles and per-tile audio focus.
+- **Multiview** with up to three additional synchronized tiles: all tiles keep playing, audio focus follows the selected tile, each tile has play/pause and a long-press options menu, and the channel picker searches all channels across every category.
 
 ### Platform
 

@@ -14,9 +14,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -50,11 +55,16 @@ fun FullscreenModalHost(
   swapTargetSlot: Int,
   uiState: TvPlayerScreenState,
   playback: PlaybackUiState,
-  visibleChannels: List<ChannelEntity>,
+  allChannels: List<ChannelEntity>,
   viewModel: TvPlayerViewModel,
   onDismiss: () -> Unit,
 ) {
   if (modal == FullscreenModal.NONE) return
+  var pickerQuery by remember { mutableStateOf("") }
+  val pickerChannels = remember(pickerQuery, allChannels) {
+    if (pickerQuery.isBlank()) allChannels
+    else allChannels.filter { it.displayName.contains(pickerQuery.trim(), ignoreCase = true) }
+  }
   if (modal == FullscreenModal.MPVRX_FILTERS) {
     MpvRxFiltersDialog(
       uiState = uiState,
@@ -176,24 +186,25 @@ fun FullscreenModalHost(
               )
             }
           }
-          FullscreenModal.MULTIVIEW_ADD_PICKER -> {
+          FullscreenModal.MULTIVIEW_ADD_PICKER, FullscreenModal.MULTIVIEW_SWAP_PICKER -> {
+            OutlinedTextField(
+              value = pickerQuery,
+              onValueChange = { pickerQuery = it },
+              label = { Text(stringResource(R.string.search_hint)) },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("multiview_picker_search"),
+            )
             LazyColumn(modifier = Modifier.height(280.dp)) {
-              items(visibleChannels, key = { it.id }) { ch ->
+              items(pickerChannels, key = { it.id }) { ch ->
                 TvSelectableRow(
                   title = ch.displayName,
-                  tag = "multiview_add_ch_${ch.id}",
-                  onClick = { viewModel.addMultiviewScreen(ch); onDismiss() },
-                )
-              }
-            }
-          }
-          FullscreenModal.MULTIVIEW_SWAP_PICKER -> {
-            LazyColumn(modifier = Modifier.height(280.dp)) {
-              items(visibleChannels, key = { it.id }) { ch ->
-                TvSelectableRow(
-                  title = ch.displayName,
-                  tag = "multiview_swap_ch_${ch.id}",
-                  onClick = { viewModel.changeMultiviewSlotChannel(swapTargetSlot, ch); onDismiss() },
+                  subtitle = uiState.groups.find { it.id == ch.groupId }?.name,
+                  tag = if (modal == FullscreenModal.MULTIVIEW_ADD_PICKER) "multiview_add_ch_${ch.id}" else "multiview_swap_ch_${ch.id}",
+                  onClick = {
+                    if (modal == FullscreenModal.MULTIVIEW_ADD_PICKER) viewModel.addMultiviewScreen(ch)
+                    else viewModel.changeMultiviewSlotChannel(swapTargetSlot, ch)
+                    onDismiss()
+                  },
                 )
               }
             }
