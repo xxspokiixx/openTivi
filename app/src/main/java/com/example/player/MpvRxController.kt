@@ -1,0 +1,402 @@
+package com.example.player
+
+import android.content.Context
+import android.os.Build
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import com.example.data.prefs.AppPreferences
+import com.example.data.prefs.DecoderMode
+import com.example.data.prefs.MpvDebandMode
+import dev.jdtech.mpv.MPVLib
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class MpvRxSnapshot(
+  val isAvailable: Boolean = false,
+  val isPlaying: Boolean = false,
+  val isBuffering: Boolean = false,
+  val positionMs: Long = 0L,
+  val durationMs: Long = 0L,
+  val videoWidth: Int = 0,
+  val videoHeight: Int = 0,
+  val fps: Float = 0f,
+  val errorMessage: String? = null,
+  val audioTracks: List<TrackOption> = emptyList(),
+  val videoTracks: List<TrackOption> = emptyList(),
+  val subtitleTracks: List<TrackOption> = emptyList(),
+)
+
+/**
+ * Wraps dev.jdtech.mpv.MPVLib for the optional mpvRx playback engine with equalizer,
+ * debanding, HDR tone-mapping, deinterlacing, and custom GLSL shader filters.
+ *
+ * Ensures loadfile & vo=gpu are deferred until a valid SurfaceView Surface + size
+ * are attached, preventing native SIGSEGV crashes on null/unconfigured ANativeWindow.
+ */
+class MpvRxController(private val context: Context) : MPVLib.EventObserver {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val _snapshot = MutableStateFlow(MpvRxSnapshot())
+  val snapshot: StateFlow<MpvRxSnapshot> = _snapshot.asStateFlow()
+
+  private var mpv: MPVLib? = null
+  private var attachedSurface: Surface? = null
+  private var hasValidSurface = false
+  private var lastPrefs: AppPreferences = AppPreferences()
+  private var pendingUrl: String? = null
+  private var currentLoadedUrl: String? = null
+  private var userPaused = false
+  private var pendingSeekOnLoadedSec: Double = 0.0
+  private var isPausedByEof = false
+
+  fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+
+  @Synchronized
+  fun ensureInitialized(prefs: AppPreferences): Boolean {
+    lastPrefs = prefs
+    if (mpv != null) return true
+    if (!isSupportedOnDevice()) {
+      _snapshot.update { it.copy(isAvailable = false, errorMessage = "mpvRx requires Android 8.0+") }
+      return false
+    }
+    return try {
+      val instance = MPVLib.create(context.applicationContext) ?: run {
+        _snapshot.update { it.copy(isAvailable = false, errorMessage = "libmpv unavailable") }
+        return false
+      }
+      val hwdecMode = when {
+        prefs.videoDecoder == DecoderMode.SOFTWARE -> "no"
+        prefs.mpvHwDec == "mediacodec-copy" -> "auto-copy-safe"
+        else -> prefs.mpvHwDec
+      }
+      instance.setOptionString("config", "no")
+      instance.setOptionString("vo", "null")
+      instance.setOptionString("gpu-context", "android")
+      instance.setOptionString("gpu-api", "opengl")
+      instance.setOptionString("opengl-es", "yes")
+      instance.setOptionString("hwdec", hwdecMode)
+      instance.setOptionString("ao", "audiotrack,opensles")
+      instance.setOptionString("tls-verify", "no")
+      instance.setOptionString("cache", "yes")
+      instance.setOptionString("demuxer-max-bytes", "${prefs.bufferSize.maxBufferMs * 1024}")
+      instance.setOptionString("keep-open", "yes")
+      instance.setOptionString("user-agent", prefs.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
+      instance.init()
+
+      instance.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+      instance.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+      instance.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+      instance.observeProperty("video-params/w", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+      instance.observeProperty("video-params/h", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+      instance.observeProperty("container-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+      instance.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+      instance.observeProperty("track-list/count", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+      instance.addObserver(this)
+
+      mpv = instance
+      _snapshot.update { it.copy(isAvailable = true, errorMessage = null) }
+      true
+    } catch (t: Throwable) {
+      _snapshot.update {
+        it.copy(
+          isAvailable = false,
+          errorMessage = t.localizedMessage ?: "libmpv unavailable",
+        )
+      }
+      false
+    }
+  }
+
+  fun updatePrefs(prefs: AppPreferences) {
+    lastPrefs = prefs
+  }
+
+  fun attachSurfaceView(surfaceView: SurfaceView, prefs: AppPreferences) {
+    lastPrefs = prefs
+    surfaceView.holder.addCallback(
+      object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) {
+          val surf = holder.surface
+          if (surf == null || !surf.isValid) return
+          attachedSurface = surf
+          if (ensureInitialized(lastPrefs)) {
+            runCatching { mpv?.attachSurface(surf) }
+          }
+        }
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+          activateSurface(holder.surface, width, height)
+        }
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+          if (attachedSurface !== holder.surface) return
+          hasValidSurface = false
+          attachedSurface = null
+          runCatching {
+            mpv?.setPropertyBoolean("pause", true)
+            mpv?.setPropertyString("vo", "null")
+            mpv?.detachSurface()
+          }
+        }
+      },
+    )
+    val existing = surfaceView.holder.surface
+    if (existing != null && existing.isValid && surfaceView.width > 0 && surfaceView.height > 0) {
+      attachedSurface = existing
+      if (ensureInitialized(lastPrefs)) {
+        runCatching { mpv?.attachSurface(existing) }
+        activateSurface(existing, surfaceView.width, surfaceView.height)
+      }
+    }
+  }
+
+  private fun activateSurface(surf: Surface?, width: Int, height: Int) {
+    if (width <= 0 || height <= 0 || surf == null || !surf.isValid) return
+    if (attachedSurface !== surf) {
+      attachedSurface = surf
+      if (ensureInitialized(lastPrefs)) {
+        runCatching { mpv?.attachSurface(surf) }
+      }
+    }
+    if (ensureInitialized(lastPrefs)) {
+      runCatching {
+        mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+        mpv?.setPropertyString("vo", "gpu")
+        hasValidSurface = true
+        applyFilters(lastPrefs)
+        val nextPending = pendingUrl
+        if (nextPending != null) {
+          pendingUrl = null
+          loadInternal(nextPending, pendingSeekOnLoadedSec)
+        } else if (currentLoadedUrl != null && !userPaused) {
+          mpv?.setPropertyBoolean("pause", false)
+        }
+      }
+    }
+  }
+
+  fun play(url: String, prefs: AppPreferences, startPositionMs: Long = 0L) {
+    if (url.isBlank()) return
+    lastPrefs = prefs
+    pendingSeekOnLoadedSec = (startPositionMs / 1000.0).coerceAtLeast(0.0)
+    if (!ensureInitialized(prefs) || !hasValidSurface || attachedSurface?.isValid != true) {
+      pendingUrl = url
+      _snapshot.update { it.copy(isBuffering = true, errorMessage = null) }
+      return
+    }
+    applyFilters(prefs)
+    loadInternal(url, pendingSeekOnLoadedSec)
+  }
+
+  private fun loadInternal(url: String, startSec: Double) {
+    val instance = mpv ?: return
+    if (!hasValidSurface || attachedSurface?.isValid != true) {
+      pendingUrl = url
+      pendingSeekOnLoadedSec = startSec
+      return
+    }
+    isPausedByEof = false
+    userPaused = false
+    currentLoadedUrl = url
+    pendingSeekOnLoadedSec = startSec
+    _snapshot.update { it.copy(isBuffering = true, errorMessage = null) }
+    runCatching {
+      instance.command(arrayOf("loadfile", url, "replace"))
+      instance.setPropertyBoolean("pause", false)
+    }.onFailure { err ->
+      _snapshot.update { it.copy(isBuffering = false, errorMessage = err.localizedMessage) }
+    }
+  }
+
+  fun applyFilters(prefs: AppPreferences) {
+    lastPrefs = prefs
+    val instance = mpv ?: return
+    if (!hasValidSurface) return
+    runCatching {
+      instance.setPropertyInt("brightness", prefs.mpvBrightness)
+      instance.setPropertyInt("contrast", prefs.mpvContrast)
+      instance.setPropertyInt("saturation", prefs.mpvSaturation)
+      instance.setPropertyInt("gamma", prefs.mpvGamma)
+      instance.setPropertyInt("hue", prefs.mpvHue)
+      instance.setPropertyBoolean("deinterlace", prefs.mpvDeinterlace)
+      instance.setPropertyString("tone-mapping", prefs.mpvToneMapping.id)
+
+      val gpuDeband = prefs.mpvDebandMode == MpvDebandMode.GPU
+      instance.setPropertyBoolean("deband", gpuDeband)
+      if (gpuDeband) {
+        instance.setPropertyInt("deband-iterations", prefs.mpvDebandIterations)
+        instance.setPropertyInt("deband-threshold", prefs.mpvDebandThreshold)
+        instance.setPropertyInt("deband-range", prefs.mpvDebandRange)
+        instance.setPropertyInt("deband-grain", prefs.mpvDebandGrain)
+      }
+
+      val vfChain = MpvRxShaders.computeVfChain(prefs)
+      if (vfChain.isBlank()) {
+        instance.command(arrayOf("vf", "clr", ""))
+      } else {
+        instance.command(arrayOf("vf", "set", vfChain))
+      }
+
+      val shaderPaths = MpvRxShaders.resolveShaderPaths(context, prefs)
+      if (shaderPaths.isEmpty()) {
+        instance.command(arrayOf("change-list", "glsl-shaders", "clr", ""))
+      } else {
+        instance.command(arrayOf("change-list", "glsl-shaders", "set", shaderPaths.joinToString(":")))
+      }
+    }
+  }
+
+  fun togglePlayPause() {
+    val instance = mpv ?: return
+    runCatching {
+      val paused = instance.getPropertyBoolean("pause") ?: false
+      userPaused = !paused
+      instance.setPropertyBoolean("pause", !paused)
+    }
+  }
+
+  fun pause() {
+    userPaused = true
+    runCatching { mpv?.setPropertyBoolean("pause", true) }
+  }
+
+  fun stop() {
+    pendingUrl = null
+    currentLoadedUrl = null
+    userPaused = false
+    runCatching { mpv?.command(arrayOf("stop")) }
+    _snapshot.update { it.copy(isPlaying = false, isBuffering = false) }
+  }
+
+  fun seekBy(deltaMs: Long) {
+    val sec = deltaMs / 1000.0
+    runCatching { mpv?.command(arrayOf("seek", sec.toString(), "relative")) }
+  }
+
+  fun seekTo(positionMs: Long) {
+    val sec = (positionMs / 1000.0).coerceAtLeast(0.0)
+    runCatching { mpv?.command(arrayOf("seek", sec.toString(), "absolute")) }
+  }
+
+  fun setSpeed(speed: Float) {
+    runCatching { mpv?.setPropertyDouble("speed", speed.toDouble()) }
+  }
+
+  fun selectTrack(trackType: String, mpvTrackId: Int?) {
+    val prop = when (trackType) {
+      "audio" -> "aid"
+      "video" -> "vid"
+      "sub" -> "sid"
+      else -> return
+    }
+    val value = mpvTrackId?.toString() ?: if (trackType == "sub") "no" else "auto"
+    runCatching {
+      mpv?.setPropertyString(prop, value)
+      refreshTrackList()
+    }
+  }
+
+  private fun refreshTrackList() {
+    val instance = mpv ?: return
+    val count = runCatching { instance.getPropertyInt("track-list/count") ?: 0 }.getOrDefault(0)
+    val audios = mutableListOf<TrackOption>()
+    val videos = mutableListOf<TrackOption>()
+    val subs = mutableListOf<TrackOption>()
+    for (i in 0 until count) {
+      val type = instance.getPropertyString("track-list/$i/type").orEmpty()
+      val id = instance.getPropertyInt("track-list/$i/id") ?: continue
+      val title = instance.getPropertyString("track-list/$i/title").orEmpty()
+      val lang = instance.getPropertyString("track-list/$i/lang")?.uppercase().orEmpty()
+      val codec = instance.getPropertyString("track-list/$i/codec")?.uppercase().orEmpty()
+      val selected = instance.getPropertyBoolean("track-list/$i/selected") ?: false
+      val label = listOf(title, lang, codec).filter { it.isNotBlank() }.distinct().joinToString(" • ")
+        .ifBlank { "${type.replaceFirstChar { it.uppercase() }} #$id" }
+      val opt = TrackOption(group = null, trackIndex = i, label = label, isSelected = selected, mpvId = id)
+      when (type) {
+        "audio" -> audios.add(opt)
+        "video" -> videos.add(opt)
+        "sub" -> subs.add(opt)
+      }
+    }
+    _snapshot.update { it.copy(audioTracks = audios, videoTracks = videos, subtitleTracks = subs) }
+  }
+
+  fun release() {
+    hasValidSurface = false
+    pendingUrl = null
+    val instance = mpv ?: return
+    mpv = null
+    runCatching {
+      instance.removeObserver(this)
+      instance.setPropertyString("vo", "null")
+      instance.detachSurface()
+      instance.destroy()
+    }
+    attachedSurface = null
+  }
+
+  override fun eventProperty(property: String) = Unit
+
+  override fun eventProperty(property: String, value: Long) {
+    scope.launch {
+      when (property) {
+        "time-pos" -> _snapshot.update { it.copy(positionMs = (value * 1000L).coerceAtLeast(0L)) }
+        "duration" -> _snapshot.update { it.copy(durationMs = (value * 1000L).coerceAtLeast(0L)) }
+        "video-params/w" -> _snapshot.update { it.copy(videoWidth = value.toInt().coerceAtLeast(0)) }
+        "video-params/h" -> _snapshot.update { it.copy(videoHeight = value.toInt().coerceAtLeast(0)) }
+        "track-list/count" -> refreshTrackList()
+      }
+    }
+  }
+
+  override fun eventProperty(property: String, value: Double) {
+    scope.launch {
+      if (property == "container-fps") {
+        _snapshot.update { it.copy(fps = value.toFloat()) }
+      }
+    }
+  }
+
+  override fun eventProperty(property: String, value: Boolean) {
+    scope.launch {
+      when (property) {
+        "pause" -> _snapshot.update { it.copy(isPlaying = !value) }
+        "paused-for-cache" -> _snapshot.update { it.copy(isBuffering = value) }
+      }
+    }
+  }
+
+  override fun eventProperty(property: String, value: String) = Unit
+
+  override fun event(eventId: Int) {
+    scope.launch {
+      when (eventId) {
+        MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
+          val seekSec = pendingSeekOnLoadedSec
+          pendingSeekOnLoadedSec = 0.0
+          if (seekSec > 0.5) {
+            runCatching { mpv?.command(arrayOf("seek", seekSec.toString(), "absolute")) }
+          }
+          _snapshot.update { it.copy(isBuffering = false, isPlaying = true, errorMessage = null) }
+          refreshTrackList()
+        }
+        MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+          _snapshot.update { it.copy(isBuffering = false, isPlaying = true, errorMessage = null) }
+          refreshTrackList()
+        }
+        MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
+          if (!isPausedByEof) {
+            isPausedByEof = true
+            _snapshot.update { it.copy(isBuffering = false, isPlaying = false) }
+          }
+        }
+      }
+    }
+  }
+}

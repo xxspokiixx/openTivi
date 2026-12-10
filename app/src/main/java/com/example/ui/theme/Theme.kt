@@ -1,0 +1,108 @@
+package com.example.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+@Immutable
+data class TvPalette(
+  val windowBg: Color = WindowBgDefault,
+  val panelBg: Color = PanelBgDefault,
+  val panelHeaderBg: Color = PanelHeaderBgDefault,
+  val accent: Color = AccentBlue,
+  val accentLight: Color = AccentBlueLight,
+  val accentTranslucent: Color = Color(0x602196F3),
+  val logoBlue: Color = LogoBlue,
+  val brandLight: Color = BrandBlueLight,
+  val brandDark: Color = BrandBlueDark,
+  val selectedItemBg: Color = SelectedHighlight,
+  val selectedItemText: Color = Color(0xFF131619),
+  val activeProgramBg: Color = ActiveProgramBg,
+  val activeDateText: Color = ActiveEpgDate,
+  val textPrimary: Color = TextPrimary,
+  val textSecondary: Color = TextSecondary,
+  val textDisabled: Color = TextDisabled,
+  val toggleOff: Color = ToggleOffGrey,
+  val divider: Color = DividerWhite10,
+  val dividerStrong: Color = DividerWhite18,
+  val videoBlack: Color = VideoBlack,
+  val danger: Color = DangerRed,
+  val warning: Color = WarningAmber,
+  val brandGreen: Color = BrandGreen,
+  val panelAlpha: Float = 1.0f,
+)
+
+val LocalTvPalette = staticCompositionLocalOf { TvPalette() }
+
+private val TvShapes = Shapes(
+  extraSmall = RoundedCornerShape(4.dp),
+  small = RoundedCornerShape(6.dp),
+  medium = RoundedCornerShape(8.dp),
+  large = RoundedCornerShape(12.dp),
+  extraLarge = RoundedCornerShape(16.dp),
+)
+
+@Composable
+fun TiviPlayerTheme(
+  backgroundSchemeId: String = "dark",
+  accentSchemeId: String = "blue",
+  fontSizeOption: String = "medium",
+  uiTransparencyPct: Int = 0,
+  content: @Composable () -> Unit,
+) {
+  val bg = TvBackgroundSchemes.find { it.id == backgroundSchemeId } ?: TvBackgroundSchemes.first()
+  val accent = TvAccentSchemes.find { it.id == accentSchemeId } ?: TvAccentSchemes.first()
+
+  val alpha = ((100 - uiTransparencyPct.coerceIn(0, 75)) / 100f).coerceIn(0.25f, 1f)
+  val scale = when (fontSizeOption) {
+    "small" -> 0.88f
+    "large" -> 1.14f
+    "very_large" -> 1.28f
+    else -> 1.0f
+  }
+
+  val palette = TvPalette(
+    windowBg = bg.windowBg,
+    panelBg = bg.primaryDark.copy(alpha = alpha),
+    panelHeaderBg = bg.surfaceHeader,
+    accent = accent.primary,
+    accentLight = accent.light,
+    accentTranslucent = accent.translucent,
+    activeDateText = accent.light,
+    panelAlpha = alpha,
+  )
+
+  val colorScheme = darkColorScheme(
+    primary = accent.primary,
+    onPrimary = Color.White,
+    primaryContainer = bg.surfaceHeader,
+    onPrimaryContainer = accent.light,
+    secondary = accent.light,
+    onSecondary = Color.Black,
+    background = VideoBlack,
+    onBackground = TextPrimary,
+    surface = bg.primaryDark,
+    onSurface = TextPrimary,
+    surfaceVariant = bg.surfaceHeader,
+    onSurfaceVariant = TextSecondary,
+    error = DangerRed,
+    onError = Color.White,
+    outline = DividerWhite18,
+  )
+
+  CompositionLocalProvider(LocalTvPalette provides palette) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      typography = buildTvTypography(scale),
+      shapes = TvShapes,
+      content = content,
+    )
+  }
+}

@@ -1,0 +1,109 @@
+# openTivi
+
+A full-featured IPTV player for Android TV and Android Auto. Bring your own M3U playlist, local playlist file, or Xtream Codes portal: openTivi organizes live channels, EPG, movies and shows into one fast, keyboard/remote-first interface.
+
+> openTivi is a player, not a content provider. It does not ship, host, or endorse any streams, playlists, or EPG data.
+
+## Highlights
+
+- **Xtream Codes + M3U + local files** with full catalog sync, auto-refresh, and category mapping.
+- **Live TV with EPG**: channel groups, favorites, catch-up, reminders, and TS recording.
+- **Real VOD libraries**: movies and series with categories, posters, progress tracking, favorites, and on-demand episode lists.
+- **Two playback engines**: ExoPlayer (Media3) and mpvRx (libmpv) with hardware decoding, track selection, filters and shaders.
+- **Search across everything**: channels, programs, movies and shows, with voice input.
+- **Built for the TV remote**: D-pad navigation, fullscreen overlays, multiview, sleep timer, parental PIN.
+
+## Screenshots
+
+All screenshots are real captures from an Android TV device using a live Xtream portal.
+
+| | |
+|---|---|
+| ![TV guide and EPG](docs/screenshots/01-tv-guide.png) | ![Movie library](docs/screenshots/02-movies.png) |
+| *TV guide with live channels and EPG* | *Movie library with provider categories* |
+| ![Movie details](docs/screenshots/03-movie-detail.png) | ![Shows library](docs/screenshots/04-shows.png) |
+| *Movie details, resume and favorites* | *Series library filtered by category* |
+| ![Episode list](docs/screenshots/05-series-detail.png) | ![Fullscreen playback](docs/screenshots/06-player.png) |
+| *Season and episode list from `get_series_info`* | *Fullscreen playback overlay* |
+| ![Playback settings](docs/screenshots/07-playback-settings.png) | ![Playlists](docs/screenshots/08-playlists.png) |
+| *Engine, decoders, buffer and AFR settings* | *Synced portal: channels and VOD counts* |
+| ![Search](docs/screenshots/09-search.png) | ![My list](docs/screenshots/10-my-list.png) |
+| *Unified search: channels, programs, movies, shows* | *Favorites, watchlist and history* |
+| ![Add playlist](docs/screenshots/11-add-playlist.png) | |
+| *Add M3U, local file, or Xtream portal* | |
+
+## Features
+
+### Sources and EPG
+
+- Add playlists from an M3U URL, a local M3U/M3U8 file, or an Xtream Codes portal (server, user, password).
+- Choose whether a playlist contributes TV channels and/or VOD; update everything at once or a single playlist.
+- XMLTV EPG sources with time offset, past-days retention, description storage, and scheduled synchronization via WorkManager.
+- Channel groups (including custom groups), reordering, copy/move, visibility, blocklists, manual TVG ID override, and UDP/RTP proxy rewriting.
+- Backup and restore of preferences, playlists and EPG sources as JSON.
+
+### Live TV
+
+- Channel zapping with previous-channel recall, number/position ordering and per-channel custom names.
+- EPG grid by day with "now" marker, program details, reminders and one-tap recording.
+- Catch-up support (default, append, flussonic, shift) with configurable catch-up window.
+- TS/HTTP recording into a user-selected folder, with scheduled, ongoing, completed and failed states.
+- Parental PIN with configurable unlock duration and blocked channels.
+
+### Movies and shows
+
+- Full Xtream VOD catalog: categories, posters, ratings, year, genre, plot and cast.
+- Movies with **resume playback**, progress bars, favorites and "My list" integration.
+- Series with lazily loaded seasons/episodes, last-episode memory and per-episode resume.
+- VOD detection in M3U playlists by URL pattern or media extension, plus VOD-only playlists.
+- Unified search over channels, EPG programs, movies and shows, with mic input.
+
+### Playback
+
+- ExoPlayer (Media3) with HLS/DASH support, configurable buffer sizes, hardware/software decoders, tunneling, surround preference, decoder fallback, and HTTP 404 stream fallback (`.ts` ↔ `.m3u8`).
+- mpvRx (libmpv) with GPU output, hardware decode modes, debanding, deinterlacing, HDR tone mapping, brightness/contrast/saturation/gamma/hue controls, and user-provided GLSL shader chains.
+- Audio, video and subtitle track selection, playback speed, seek by remote keys, sleep timer, auto frame rate, audio passthrough, and external player handoff.
+- Fullscreen player overlay with resolution/codec/FPS badges, progress and quick controls.
+- **Multiview** with up to three additional synchronized tiles and per-tile audio focus.
+
+### Platform
+
+- Android TV Leanback launcher banner and D-pad-first Compose UI (also usable on touch devices).
+- Android Auto media browser service with playlists, groups, favorites and browsable folders.
+- English and Spanish UI strings, material palette with multiple accent/background schemes.
+- Terms of use gate, clear "no content provided" disclaimer, no account or telemetry required.
+
+## Verified catalog
+
+Against a real Xtream portal, openTivi synced **22,674 movies**, **45 VOD categories**, **2,688 series**, and **7,861 live channels**. Both engines were exercised on a real device with VOD (`.mkv`) and live (`.ts`) streams, with no source or stream-unavailable errors.
+
+## Build
+
+Requirements: Android SDK 36, JDK 21, Android Studio (optional).
+
+```bash
+# local.properties
+sdk.dir=/path/to/Android/Sdk
+
+# debug keystore expected by the build (never commit it)
+keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey \
+  -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=Android Debug,O=Android,C=US"
+```
+
+The Gradle wrapper in this repository is the POSIX script. On Windows, invoke it through Java:
+
+```bash
+java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain assembleDebug
+java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain testDebugUnitTest
+```
+
+Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Unit tests need JDK 21 because Robolectric validates SDK 36 against Java 21.
+
+## Stack
+
+Kotlin, Jetpack Compose + Material 3, Room, WorkManager, OkHttp + Moshi, Media3 ExoPlayer, libmpv (mpvRx), Coil, Kotlin Coroutines/Flow.
+
+## License
+
+See [LICENSE](LICENSE).

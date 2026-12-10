@@ -1,0 +1,659 @@
+package com.example.data.repo
+
+import android.content.Context
+import android.net.Uri
+import com.example.data.db.ChannelEntity
+import com.example.data.db.ChannelGroupEntity
+import com.example.data.db.EpisodeEntity
+import com.example.data.db.HistoryProgramEntity
+import com.example.data.db.MovieCategoryEntity
+import com.example.data.db.MovieEntity
+import com.example.data.db.PlaylistEntity
+import com.example.data.db.RecordingEntity
+import com.example.data.db.ReminderEntity
+import com.example.data.db.SearchQueryEntity
+import com.example.data.db.SeriesCategoryEntity
+import com.example.data.db.SeriesEntity
+import com.example.data.db.TvPlayerDatabase
+import com.example.data.db.TvgChannelEntity
+import com.example.data.db.TvgProgramEntity
+import com.example.data.db.TvgSourceEntity
+import com.example.data.network.XtreamApiClient
+import com.example.data.parser.M3uParser
+import com.example.data.parser.XmltvParser
+import com.example.data.prefs.PreferencesRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+class PlaylistRepository(
+  private val context: Context,
+  private val db: TvPlayerDatabase,
+  private val prefs: PreferencesRepository,
+  private val apiClient: XtreamApiClient = XtreamApiClient(),
+) {
+  val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().observeAll()
+  val groups: Flow<List<ChannelGroupEntity>> = db.channelGroupDao().observeAll()
+  val channels: Flow<List<ChannelEntity>> = db.channelDao().observeAll()
+  val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
+  val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
+  val movies: Flow<List<MovieEntity>> = db.vodDao().observeMovies()
+  val seriesCategories: Flow<List<SeriesCategoryEntity>> = db.vodDao().observeSeriesCategories()
+  val series: Flow<List<SeriesEntity>> = db.vodDao().observeSeries()
+  val recordings: Flow<List<RecordingEntity>> = db.userActivityDao().observeRecordings()
+  val reminders: Flow<List<ReminderEntity>> = db.userActivityDao().observeReminders()
+  val history: Flow<List<HistoryProgramEntity>> = db.userActivityDao().observeHistory()
+  val searchQueries: Flow<List<SearchQueryEntity>> = db.userActivityDao().observeSearchQueries()
+
+  fun observeEpgProgramsWindow(startSec: Long, endSec: Long): Flow<List<TvgProgramEntity>> =
+    db.epgDao().observeProgramsInWindow(startSec, endSec)
+
+  suspend fun addM3uPlaylist(
+    name: String,
+    urlOrUri: String,
+    epgUrl: String,
+    isLocal: Boolean,
+    vodOnly: Boolean = false,
+    includeVod: Boolean = true,
+  ): Result<PlaylistEntity> = withContext(Dispatchers.IO) {
+    runCatching {
+      val playlist = PlaylistEntity(
+        name = name.ifBlank { "Playlist" },
+        url = urlOrUri.trim(),
+        playlistType = if (isLocal) "LOCAL" else "M3U",
+        isVodOnly = vodOnly,
+        includeTvChannels = !vodOnly,
+        includeVod = includeVod || vodOnly,
+        tvgUrl = epgUrl.trim(),
+      )
+      val id = db.playlistDao().insert(playlist)
+      val inserted = playlist.copy(id = id)
+      syncM3uPlaylist(inserted)
+      val finalPlaylist = db.playlistDao().getById(id) ?: inserted
+      finalPlaylist
+    }
+  }
+
+  suspend fun addXtreamPlaylist(
+    name: String,
+    server: String,
+    username: String,
+    password: String,
+    includeVod: Boolean = true,
+    epgUrl: String = "",
+  ): Result<PlaylistEntity> = withContext(Dispatchers.IO) {
+    runCatching {
+      val normalizedServer = XtreamApiClient.normalizeServer(server)
+      val effectiveEpg = epgUrl.trim().ifBlank {
+        "$normalizedServer/xmltv.php?username=$username&password=$password"
+      }
+      val playlist = PlaylistEntity(
+        name = name.ifBlank { "Xtream Playlist" },
+        url = normalizedServer,
+        playlistType = "XTREAM",
+        xtreamServer = normalizedServer,
+        xtreamUsername = username.trim(),
+        xtreamPassword = password.trim(),
+        includeTvChannels = true,
+        includeVod = includeVod,
+        tvgUrl = effectiveEpg,
+      )
+      val id = db.playlistDao().insert(playlist)
+      val inserted = playlist.copy(id = id)
+      syncXtreamPlaylist(inserted)
+      db.playlistDao().getById(id) ?: inserted
+    }
+  }
+
+  suspend fun updatePlaylist(playlist: PlaylistEntity): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+      if (playlist.playlistType == "XTREAM") {
+        syncXtreamPlaylist(playlist)
+      } else {
+        syncM3uPlaylist(playlist)
+      }
+    }
+  }
+
+  suspend fun updateAllPlaylists(): Result<Int> = withContext(Dispatchers.IO) {
+    runCatching {
+      val list = db.playlistDao().getAll().filter { it.isEnabled }
+      list.forEach { playlist ->
+        if (playlist.playlistType == "XTREAM") {
+          syncXtreamPlaylist(playlist)
+        } else {
+          syncM3uPlaylist(playlist)
+        }
+      }
+      list.size
+    }
+  }
+
+  private suspend fun syncM3uPlaylist(playlist: PlaylistEntity) {
+    val currentPrefs = prefs.current
+    val ua = playlist.userAgent.ifBlank { currentPrefs.userAgent }
+    val stream = if (playlist.playlistType == "LOCAL") {
+      val uri = Uri.parse(playlist.url)
+      context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("Unable to open local playlist file")
+    } else {
+      apiClient.openStream(playlist.url, ua)
+    }
+
+    val parsed = stream.use {
+      M3uParser.parse(
+        inputStream = it,
+        prefixesToRemove = currentPrefs.channelPrefixesToRemove,
+        suffixesToRemove = currentPrefs.channelSuffixesToRemove,
+        forceVodOnly = playlist.isVodOnly,
+      )
+    }
+
+    db.channelDao().deleteByPlaylist(playlist.id)
+    db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
+    db.vodDao().deleteMoviesByPlaylist(playlist.id)
+    db.vodDao().deleteMovieCategoriesByPlaylist(playlist.id)
+
+    var chCount = 0
+    if (playlist.includeTvChannels && parsed.channels.isNotEmpty()) {
+      val groupNames = parsed.channels.map { it.groupTitle }.distinct()
+      val groupEntities = groupNames.mapIndexed { idx, gName ->
+        ChannelGroupEntity(playlistId = playlist.id, name = gName, positionInPlaylist = idx)
+      }
+      val groupIds = db.channelGroupDao().insertAll(groupEntities)
+      val groupIdMap = groupNames.zip(groupIds).toMap()
+
+      val channels = parsed.channels.mapIndexed { idx, ch ->
+        val resolvedUrl = rewriteUdpProxy(ch.url, currentPrefs.udpProxy)
+        ChannelEntity(
+          playlistId = playlist.id,
+          groupId = groupIdMap[ch.groupTitle] ?: 0L,
+          name = ch.name,
+          url = resolvedUrl,
+          logo = ch.tvgLogo,
+          tvgId = ch.tvgId,
+          tvgName = ch.tvgName,
+          tvgChNo = if (ch.tvgChNo > 0) ch.tvgChNo else idx + 1,
+          tvgShift = ch.tvgShift,
+          catchupType = ch.catchupType,
+          catchupHours = ch.catchupHours,
+          catchupSource = ch.catchupSource,
+          positionInPlaylist = idx + 1,
+          positionInGroup = idx + 1,
+        )
+      }
+      db.channelDao().insertAll(channels)
+      chCount = channels.size
+    }
+
+    var vodCount = 0
+    if (playlist.includeVod && parsed.vodItems.isNotEmpty()) {
+      val cats = parsed.vodItems.map { it.groupTitle }.distinct()
+      val catEntities = cats.mapIndexed { idx, c ->
+        MovieCategoryEntity(playlistId = playlist.id, name = c, positionInPlaylist = idx)
+      }
+      val catIds = db.vodDao().insertMovieCategories(catEntities)
+      val catMap = cats.zip(catIds).toMap()
+      val movies = parsed.vodItems.map { m ->
+        MovieEntity(
+          playlistId = playlist.id,
+          categoryId = catMap[m.groupTitle] ?: 0L,
+          name = m.name,
+          url = m.url,
+          image = m.tvgLogo,
+        )
+      }
+      db.vodDao().insertMovies(movies)
+      vodCount = movies.size
+    }
+
+    val effectiveTvgUrl = playlist.tvgUrl.ifBlank { parsed.headerTvgUrls.firstOrNull().orEmpty() }
+    db.playlistDao().update(
+      playlist.copy(
+        tvgUrl = effectiveTvgUrl,
+        channelCount = chCount,
+        movieCount = vodCount,
+        seriesCount = 0,
+        lastUpdateTime = System.currentTimeMillis(),
+        lastUpdateSuccess = true,
+      ),
+    )
+
+    if (effectiveTvgUrl.isNotBlank()) {
+      ensureAndSyncEpgSource(playlist.id, playlist.name, effectiveTvgUrl)
+    }
+  }
+
+  private suspend fun syncXtreamPlaylist(playlist: PlaylistEntity) {
+    val ua = playlist.userAgent.ifBlank { prefs.current.userAgent }
+    val server = playlist.xtreamServer
+    val user = playlist.xtreamUsername
+    val pass = playlist.xtreamPassword
+
+    db.channelDao().deleteByPlaylist(playlist.id)
+    db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
+    db.vodDao().deleteMoviesByPlaylist(playlist.id)
+    db.vodDao().deleteMovieCategoriesByPlaylist(playlist.id)
+    db.vodDao().deleteSeriesByPlaylist(playlist.id)
+    db.vodDao().deleteSeriesCategoriesByPlaylist(playlist.id)
+
+    var chCount = 0
+    if (playlist.includeTvChannels) {
+      val categories = apiClient.fetchLiveCategories(server, user, pass, ua)
+      val groupEntities = categories.mapIndexed { idx, cat ->
+        ChannelGroupEntity(playlistId = playlist.id, name = cat.categoryName, positionInPlaylist = idx)
+      }
+      val groupIds = db.channelGroupDao().insertAll(groupEntities)
+      val catMap = categories.map { it.categoryId }.zip(groupIds).toMap().toMutableMap()
+
+      val streams = apiClient.fetchLiveStreams(server, user, pass, ua)
+      val uncategorizedId by lazy { -1L }
+      var fallbackGroupId: Long? = null
+      val channelEntities = mutableListOf<ChannelEntity>()
+      for ((idx, s) in streams.withIndex()) {
+        val mappedGroup = catMap[s.categoryId.orEmpty()] ?: fallbackGroupId ?: run {
+          val gid = db.channelGroupDao().insert(
+            ChannelGroupEntity(playlistId = playlist.id, name = "Live TV", positionInPlaylist = groupEntities.size),
+          )
+          fallbackGroupId = gid
+          gid
+        }
+        val streamUrl = "$server/live/$user/$pass/${s.streamId}.ts"
+        channelEntities.add(
+          ChannelEntity(
+            playlistId = playlist.id,
+            groupId = mappedGroup,
+            xcId = s.streamId,
+            name = s.name,
+            url = streamUrl,
+            logo = s.streamIcon,
+            tvgId = s.epgChannelId,
+            tvgChNo = idx + 1,
+            catchupType = if (s.tvArchive == 1) 1 else 0,
+            catchupHours = s.tvArchiveDuration * 24,
+            positionInPlaylist = idx + 1,
+            positionInGroup = idx + 1,
+          ),
+        )
+      }
+      db.channelDao().insertAll(channelEntities)
+      chCount = channelEntities.size
+    }
+
+    var movieCount = 0
+    var seriesCount = 0
+    if (playlist.includeVod) {
+      val mCats = runCatching { apiClient.fetchVodCategories(server, user, pass, ua) }.getOrDefault(emptyList())
+      val mCatEntities = mCats.mapIndexed { idx, c ->
+        MovieCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
+      }
+      val mCatIds = db.vodDao().insertMovieCategories(mCatEntities)
+      val mCatMap = mCats.map { it.categoryId }.zip(mCatIds).toMap()
+      val vods = runCatching { apiClient.fetchVodStreams(server, user, pass, ua) }.getOrDefault(emptyList())
+      val movieEntities = vods.map { m ->
+        val ext = m.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
+        MovieEntity(
+          playlistId = playlist.id,
+          categoryId = mCatMap[m.categoryId.orEmpty()] ?: 0L,
+          xcId = m.streamId,
+          name = m.name.orEmpty().ifBlank { "Movie ${m.streamId}" },
+          url = "$server/movie/$user/$pass/${m.streamId}.$ext",
+          image = m.streamIcon,
+          rating = m.rating?.toDoubleOrNull() ?: 0.0,
+        )
+      }
+      db.vodDao().insertMovies(movieEntities)
+      movieCount = movieEntities.size
+
+      val sCats = runCatching { apiClient.fetchSeriesCategories(server, user, pass, ua) }.getOrDefault(emptyList())
+      val sCatEntities = sCats.mapIndexed { idx, c ->
+        SeriesCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
+      }
+      val sCatIds = db.vodDao().insertSeriesCategories(sCatEntities)
+      val sCatMap = sCats.map { it.categoryId }.zip(sCatIds).toMap()
+      val seriesList = runCatching { apiClient.fetchSeries(server, user, pass, ua) }.getOrDefault(emptyList())
+      val seriesEntities = seriesList.map { s ->
+        SeriesEntity(
+          playlistId = playlist.id,
+          categoryId = sCatMap[s.categoryId.orEmpty()] ?: 0L,
+          xcId = s.seriesId,
+          name = s.name,
+          image = s.cover,
+          plot = s.plot.orEmpty(),
+          genre = s.genre.orEmpty(),
+          cast = s.cast.orEmpty(),
+          year = s.releaseDate.orEmpty(),
+          rating = s.rating?.toDoubleOrNull() ?: 0.0,
+        )
+      }
+      db.vodDao().insertSeries(seriesEntities)
+      seriesCount = seriesEntities.size
+    }
+
+    db.playlistDao().update(
+      playlist.copy(
+        channelCount = chCount,
+        movieCount = movieCount,
+        seriesCount = seriesCount,
+        lastUpdateTime = System.currentTimeMillis(),
+        lastUpdateSuccess = true,
+      ),
+    )
+
+    if (playlist.tvgUrl.isNotBlank()) {
+      ensureAndSyncEpgSource(playlist.id, "${playlist.name} EPG", playlist.tvgUrl)
+    }
+  }
+
+  private suspend fun ensureAndSyncEpgSource(playlistId: Long, name: String, url: String) {
+    val existing = db.epgDao().getSources().find { it.url == url }
+    val source = existing ?: run {
+      val entity = TvgSourceEntity(playlistId = playlistId, name = name, url = url)
+      val id = db.epgDao().insertSource(entity)
+      entity.copy(id = id)
+    }
+    syncEpgSource(source)
+  }
+
+  suspend fun addEpgSource(name: String, url: String, offsetHours: Int = 0): Result<TvgSourceEntity> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val cleanUrl = url.trim()
+        require(cleanUrl.isNotBlank()) { "EPG URL is empty" }
+        val existing = db.epgDao().getSources().find { it.url == cleanUrl }
+        require(existing == null) { "EPG source with the same URL already exists" }
+        val src = TvgSourceEntity(name = name.ifBlank { "XMLTV EPG" }, url = cleanUrl, timeOffsetHours = offsetHours)
+        val id = db.epgDao().insertSource(src)
+        val inserted = src.copy(id = id)
+        syncEpgSource(inserted)
+        inserted
+      }
+    }
+
+  suspend fun updateAllEpg(): Result<Int> = withContext(Dispatchers.IO) {
+    runCatching {
+      val sources = db.epgDao().getSources()
+      var count = 0
+      sources.forEach { src ->
+        count += syncEpgSource(src)
+      }
+      prefs.update {
+        putLong("lastTvGuideUpdateTime", System.currentTimeMillis())
+        putInt("lastTvGuideUpdateChannelCount", count)
+      }
+      count
+    }
+  }
+
+  suspend fun syncEpgSource(source: TvgSourceEntity): Int = withContext(Dispatchers.IO) {
+    val currentPrefs = prefs.current
+    val nowSec = System.currentTimeMillis() / 1000L
+    val minStop = nowSec - (currentPrefs.epgPastDaysToKeep.coerceAtLeast(1) * 86400L)
+    val maxStart = nowSec + (7 * 86400L)
+    val stream = apiClient.openStream(source.url, currentPrefs.userAgent)
+    val result = stream.use {
+      XmltvParser.parse(
+        rawInputStream = it,
+        minStopEpochSeconds = minStop,
+        maxStartEpochSeconds = maxStart,
+        storeDescriptions = currentPrefs.shouldStoreProgramDescriptions,
+      )
+    }
+
+    val shiftSec = source.timeOffsetHours * 3600L
+    db.epgDao().deleteTvgChannelsBySource(source.id)
+    db.epgDao().deleteProgramsBySource(source.id)
+
+    db.epgDao().insertTvgChannels(
+      result.channels.map { c ->
+        TvgChannelEntity(
+          tvgSourceId = source.id,
+          xmltvChannelId = c.xmltvId,
+          displayName = c.displayName,
+          iconUrl = c.iconUrl,
+        )
+      },
+    )
+
+    result.programs.chunked(500).forEach { batch ->
+      db.epgDao().insertPrograms(
+        batch.map { p ->
+          TvgProgramEntity(
+            tvgSourceId = source.id,
+            xmltvChannelId = p.xmltvChannelId,
+            startEpochSeconds = p.startEpochSeconds + shiftSec,
+            stopEpochSeconds = p.stopEpochSeconds + shiftSec,
+            title = p.title,
+            description = p.description,
+            category = p.category,
+          )
+        },
+      )
+    }
+
+    db.epgDao().updateSource(
+      source.copy(
+        lastUpdateTime = System.currentTimeMillis(),
+        channelCount = result.channels.size,
+      ),
+    )
+    result.channels.size
+  }
+
+  suspend fun loadEpisodesForSeries(series: SeriesEntity): List<EpisodeEntity> =
+    withContext(Dispatchers.IO) {
+      val cached = db.vodDao().getEpisodesForSeries(series.id)
+      if (cached.isNotEmpty() || series.xcId <= 0L) return@withContext cached
+      val playlist = db.playlistDao().getById(series.playlistId) ?: return@withContext emptyList()
+      if (playlist.playlistType != "XTREAM") return@withContext emptyList()
+      val info = apiClient.fetchSeriesInfo(
+        playlist.xtreamServer,
+        playlist.xtreamUsername,
+        playlist.xtreamPassword,
+        series.xcId,
+        prefs.current.userAgent,
+      ) ?: return@withContext emptyList()
+
+      val entities = mutableListOf<EpisodeEntity>()
+      info.episodes?.forEach { (seasonKey, epList) ->
+        val seasonNum = seasonKey.toIntOrNull() ?: 1
+        epList.forEach { ep ->
+          val ext = ep.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
+          entities.add(
+            EpisodeEntity(
+              seriesId = series.id,
+              seasonNumber = seasonNum,
+              episodeNumber = ep.episodeNum,
+              title = ep.title.ifBlank { "Episode ${ep.episodeNum}" },
+              url = "${playlist.xtreamServer}/series/${playlist.xtreamUsername}/${playlist.xtreamPassword}/${ep.id}.$ext",
+            ),
+          )
+        }
+      }
+      if (entities.isNotEmpty()) {
+        val ids = db.vodDao().insertEpisodes(entities)
+        return@withContext entities.zip(ids).map { (e, id) -> e.copy(id = id) }
+      }
+      emptyList()
+    }
+
+  suspend fun deletePlaylist(playlistId: Long) = withContext(Dispatchers.IO) {
+    db.channelDao().deleteByPlaylist(playlistId)
+    db.channelGroupDao().deleteSyncedByPlaylist(playlistId)
+    db.vodDao().deleteMoviesByPlaylist(playlistId)
+    db.vodDao().deleteMovieCategoriesByPlaylist(playlistId)
+    db.vodDao().deleteSeriesByPlaylist(playlistId)
+    db.vodDao().deleteSeriesCategoriesByPlaylist(playlistId)
+    db.playlistDao().deleteById(playlistId)
+  }
+
+  suspend fun createCustomGroup(name: String): Long = withContext(Dispatchers.IO) {
+    val firstPlaylistId = db.playlistDao().getAll().firstOrNull()?.id ?: 0L
+    db.channelGroupDao().insert(
+      ChannelGroupEntity(
+        playlistId = firstPlaylistId,
+        name = name.trim(),
+        isCustom = true,
+        positionInPlaylist = 999,
+      ),
+    )
+  }
+
+  suspend fun copyOrMoveChannels(
+    channelIds: Set<Long>,
+    targetGroupId: Long,
+    move: Boolean,
+  ) = withContext(Dispatchers.IO) {
+    val all = db.channelDao().getAll().filter { it.id in channelIds }
+    all.forEachIndexed { idx, ch ->
+      if (move) {
+        db.channelDao().update(ch.copy(groupId = targetGroupId, positionInGroup = 1000 + idx))
+      } else {
+        db.channelDao().insert(ch.copy(id = 0, groupId = targetGroupId, positionInGroup = 1000 + idx))
+      }
+    }
+  }
+
+  suspend fun swapChannelOrder(first: ChannelEntity, second: ChannelEntity) = withContext(Dispatchers.IO) {
+    db.channelDao().setPositionInGroup(first.id, second.positionInGroup)
+    db.channelDao().setPositionInGroup(second.id, first.positionInGroup)
+  }
+
+  suspend fun searchAll(query: String): SearchResults = withContext(Dispatchers.IO) {
+    val clean = query.trim()
+    if (clean.isEmpty()) return@withContext SearchResults()
+    db.userActivityDao().insertSearchQuery(SearchQueryEntity(query = clean, time = System.currentTimeMillis()))
+    val minStop = if (prefs.current.showPastProgramsWithoutCatchupOnSearch) 0L else System.currentTimeMillis() / 1000L
+    SearchResults(
+      channels = db.channelDao().search(clean),
+      programs = db.epgDao().searchPrograms(clean, minStop),
+      movies = db.vodDao().searchMovies(clean),
+      series = db.vodDao().searchSeries(clean),
+    )
+  }
+
+  suspend fun exportBackupJson(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+      val root = buildBackupJson()
+      context.contentResolver.openOutputStream(uri)?.use { out ->
+        out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+      } ?: error("Cannot open destination")
+    }
+  }
+
+  suspend fun restoreBackupJson(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+      val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        ?: error("Cannot read backup file")
+      applyBackupJson(JSONObject(text))
+    }
+  }
+
+  fun buildBackupJson(): JSONObject {
+    val root = JSONObject()
+    val prefsObj = JSONObject()
+    prefs.exportPrefsMap().forEach { (k, v) -> prefsObj.put(k, v) }
+    root.put("preferences", prefsObj)
+
+    val plArr = JSONArray()
+    val plList = kotlinx.coroutines.runBlocking { db.playlistDao().getAll() }
+    plList.forEach { pl ->
+      plArr.put(
+        JSONObject().apply {
+          put("name", pl.name)
+          put("url", pl.url)
+          put("type", pl.playlistType)
+          put("xtreamServer", pl.xtreamServer)
+          put("xtreamUsername", pl.xtreamUsername)
+          put("xtreamPassword", pl.xtreamPassword)
+          put("tvgUrl", pl.tvgUrl)
+          put("isVodOnly", pl.isVodOnly)
+        },
+      )
+    }
+    root.put("playlists", plArr)
+
+    val epgArr = JSONArray()
+    val sources = kotlinx.coroutines.runBlocking { db.epgDao().getSources() }
+    sources.forEach { src ->
+      epgArr.put(
+        JSONObject().apply {
+          put("name", src.name)
+          put("url", src.url)
+          put("timeOffsetHours", src.timeOffsetHours)
+        },
+      )
+    }
+    root.put("epgSources", epgArr)
+    return root
+  }
+
+  suspend fun applyBackupJson(root: JSONObject) = withContext(Dispatchers.IO) {
+    root.optJSONObject("preferences")?.let { pObj ->
+      val map = mutableMapOf<String, Any?>()
+      pObj.keys().forEach { key -> map[key] = pObj.get(key) }
+      prefs.importPrefsMap(map)
+    }
+    root.optJSONArray("playlists")?.let { arr ->
+      db.playlistDao().deleteAll()
+      for (i in 0 until arr.length()) {
+        val item = arr.getJSONObject(i)
+        val type = item.optString("type", "M3U")
+        if (type == "XTREAM") {
+          addXtreamPlaylist(
+            name = item.optString("name"),
+            server = item.optString("xtreamServer"),
+            username = item.optString("xtreamUsername"),
+            password = item.optString("xtreamPassword"),
+            epgUrl = item.optString("tvgUrl"),
+          )
+        } else if (type == "M3U") {
+          addM3uPlaylist(
+            name = item.optString("name"),
+            urlOrUri = item.optString("url"),
+            epgUrl = item.optString("tvgUrl"),
+            isLocal = false,
+            vodOnly = item.optBoolean("isVodOnly", false),
+          )
+        }
+      }
+    }
+    root.optJSONArray("epgSources")?.let { arr ->
+      for (i in 0 until arr.length()) {
+        val item = arr.getJSONObject(i)
+        addEpgSource(
+          name = item.optString("name"),
+          url = item.optString("url"),
+          offsetHours = item.optInt("timeOffsetHours", 0),
+        )
+      }
+    }
+    Unit
+  }
+
+  fun rewriteUdpProxy(url: String, udpProxy: String): String {
+    val cleanProxy = udpProxy.trim()
+    if (cleanProxy.isBlank()) return url
+    return if (url.startsWith("udp://@", true) || url.startsWith("rtp://@", true)) {
+      val scheme = url.substringBefore("://@").lowercase()
+      val addr = url.substringAfter("://@")
+      "http://$cleanProxy/$scheme/$addr"
+    } else {
+      url
+    }
+  }
+
+  suspend fun getAutoBackupFolder(): File = withContext(Dispatchers.IO) {
+    File(context.filesDir, "backups").apply { mkdirs() }
+  }
+}
+
+data class SearchResults(
+  val channels: List<ChannelEntity> = emptyList(),
+  val programs: List<TvgProgramEntity> = emptyList(),
+  val movies: List<MovieEntity> = emptyList(),
+  val series: List<SeriesEntity> = emptyList(),
+)

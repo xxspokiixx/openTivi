@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">openTivi</string>
+
+    <!-- Navigation Rail -->
+    <string name="nav_search">Search</string>
+    <string name="nav_tv">TV</string>
+    <string name="nav_movies">Movies</string>
+    <string name="nav_shows">Shows</string>
+    <string name="nav_recordings">Recordings</string>
+    <string name="nav_my_list">My list</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_expand">Expand menu</string>
+    <string name="nav_collapse">Collapse menu</string>
+
+    <!-- Empty & Onboarding -->
+    <string name="empty_playlists_title">No playlists added</string>
+    <string name="empty_playlists_subtitle">Add your own M3U playlist, local file, or Xtream Codes portal to start watching live TV, movies, and shows.</string>
+    <string name="disclaimer_no_content">openTivi does not provide any TV sources or content. Add your own playlist.</string>
+    <string name="add_playlist">Add playlist</string>
+    <string name="terms_title">Terms of Use</string>
+    <string name="terms_body">These Terms of Use govern your use of openTivi. openTivi is a media player only and does not supply, host, or endorse any playlists, channels, EPG data, or streams. You are solely responsible for the content sources you configure and must ensure you have legal authorization to access them.</string>
+    <string name="terms_confirm">By tapping Accept, you confirm that you have read and agree to these Terms.</string>
+    <string name="accept">Accept</string>
+    <string name="decline_and_exit">Decline and exit</string>
+
+    <!-- TV Guide / Channels / Player -->
+    <string name="tv_guide">TV guide</string>
+    <string name="all_channels">All channels</string>
+    <string name="all_playlists">All playlists</string>
+    <string name="favorites">Favorites</string>
+    <string name="history">History</string>
+    <string name="no_groups">No groups</string>
+    <string name="no_channels">No channels</string>
+    <string name="no_information">No information</string>
+    <string name="no_catchup">No catch-up available</string>
+    <string name="catchup">Catch-up</string>
+    <string name="live">LIVE</string>
+    <string name="press_ok_to_play">Press OK to play a channel</string>
+    <string name="press_ok_for_menu">Press OK to show menu</string>
+    <string name="channel_options">Channel options</string>
+    <string name="group_options">Group options</string>
+    <string name="toggle_fullscreen">Toggle fullscreen</string>
+    <string name="exit_fullscreen">Exit fullscreen</string>
+    <string name="back_to_current_programs">Back to current programs</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="now">now</string>
+    <string name="minutes_short">%d min</string>
+    <string name="watch">Watch</string>
+    <string name="add_to_favorites">Add to Favorites</string>
+    <string name="remove_from_favorites">Remove from Favorites</string>
+    <string name="remind">Remind</string>
+    <string name="remove_reminder">Remove reminder</string>
+    <string name="record">Record</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="schedule_recording">Schedule recording</string>
+    <string name="channels_sorting">Channels sorting</string>
+    <string name="reorder_channels">Reorder channels</string>
+    <string name="copy_channels">Copy channels</string>
+    <string name="move_channels">Move</string>
+    <string name="create_group">Create group</string>
+    <string name="manage_groups">Manage groups</string>
+    <string name="hide_channel">Hide channel</string>
+    <string name="show_channel">Show channel</string>
+    <string name="hide_group">Hide group</string>
+    <string name="show_group">Show group</string>
+    <string name="block_channel">Block channel</string>
+    <string name="unblock_channel">Unblock channel</string>
+    <string name="block_group">Block group</string>
+    <string name="unblock_group">Unblock group</string>
+    <string name="show_hidden_groups_channels">Show channels from hidden groups</string>
+    <string name="show_favorites_only">Show favorites only</string>
+    <string name="reset_positions">Reset positions</string>
+    <string name="reset_positions_warning">You will lose custom channel positions for the current group.</string>
+    <string name="reset_positions_question">Reset positions?</string>
+    <string name="open_in_external_player">Open in external player</string>
+    <string name="no_external_player">No external players found for this format</string>
+    <string name="assign_epg">Assign EPG</string>
+    <string name="edit_channel_name">Rename channel</string>
+    <string name="edit_group_name">Rename group</string>
+    <string name="reset_channel_name">Reset channel name</string>
+    <string name="reset_group_name">Reset group name</string>
+
+    <!-- Player Controls -->
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous_channel">Previous channel</string>
+    <string name="next_channel">Next channel</string>
+    <string name="audio_tracks">Audio tracks</string>
+    <string name="video_tracks">Video tracks</string>
+    <string name="closed_captions">Closed captions</string>
+    <string name="audio_offset">Audio offset (ms)</string>
+    <string name="display_mode">Display mode</string>
+    <string name="display_normal">Normal</string>
+    <string name="display_full">Full</string>
+    <string name="display_zoom">Zoom</string>
+    <string name="display_16_9">16:9</string>
+    <string name="display_4_3">4:3</string>
+    <string name="playback_speed">Playback speed</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_10m">10 minutes</string>
+    <string name="sleep_timer_30m">30 minutes</string>
+    <string name="sleep_timer_1h">1 hour</string>
+    <string name="sleep_timer_2h">2 hours</string>
+    <string name="sleep_timer_min_left">%d min left</string>
+    <string name="pip_mode">Picture-in-picture</string>
+    <string name="multiview">Multiview</string>
+    <string name="auto">Auto</string>
+    <string name="none">None</string>
+
+    <!-- VOD -->
+    <string name="all_movies">All movies</string>
+    <string name="all_shows">All shows</string>
+    <string name="my_movies">My movies</string>
+    <string name="my_shows">My shows</string>
+    <string name="no_movies">No movies</string>
+    <string name="no_shows">No shows</string>
+    <string name="play_from_beginning">Play from beginning</string>
+    <string name="resume">Resume</string>
+    <string name="add_to_my_list">Add to My list</string>
+    <string name="remove_from_my_list">Remove from My list</string>
+    <string name="season_label">Season %d</string>
+    <string name="episode_label">Episode %d</string>
+    <string name="episodes">Episodes</string>
+    <string name="watch_history">Watch history</string>
+    <string name="clear_history">Clear history</string>
+    <string name="no_history">No history</string>
+
+    <!-- Recordings & Reminders -->
+    <string name="all_recordings">All recordings</string>
+    <string name="ongoing_recordings">Ongoing recordings</string>
+    <string name="scheduled_recordings">Scheduled recordings</string>
+    <string name="no_recordings">No recordings</string>
+    <string name="custom_recording">Custom recording</string>
+    <string name="my_reminders">My reminders</string>
+    <string name="no_reminders">No reminders</string>
+    <string name="recording_ts_hint">Recording supports TS/HTTP streams and may require an additional provider connection.</string>
+    <string name="recordings_folder">Recordings folder</string>
+    <string name="recording_scheduled_msg">Recording scheduled</string>
+    <string name="recording_started_msg">Recording started</string>
+    <string name="recording_stopped_msg">Recording stopped</string>
+    <string name="reminder_added_msg">Reminder added</string>
+    <string name="reminder_removed_msg">Reminder removed</string>
+    <string name="reminder_in_minutes">Starts in %d min</string>
+
+    <!-- Search -->
+    <string name="search_hint">Search channels, programs, movies, shows…</string>
+    <string name="clear_query">Clear query</string>
+    <string name="voice_search">Voice search</string>
+    <string name="nothing_found">Nothing found</string>
+    <string name="search_history">Search history</string>
+    <string name="channels_section">Channels</string>
+    <string name="programs_section">Programs</string>
+    <string name="movies_section">Movies</string>
+    <string name="shows_section">Shows</string>
+
+    <!-- Settings -->
+    <string name="settings_general">General</string>
+    <string name="settings_playlists">Playlists</string>
+    <string name="settings_epg">EPG</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_remote_control">Remote control</string>
+    <string name="settings_parental_controls">Parental controls</string>
+    <string name="settings_other">Other</string>
+    <string name="settings_about">About</string>
+
+    <!-- General Settings -->
+    <string name="turn_on_last_channel">Turn on last channel on app start</string>
+    <string name="switch_to_pip_on_home">Switch to picture-in-picture mode on press Home</string>
+    <string name="confirm_exit_back">Confirm exit by second press Back</string>
+    <string name="press_again_to_exit">Press again to exit</string>
+    <string name="user_agent">User-Agent</string>
+    <string name="udp_proxy">UDP proxy (address:port)</string>
+    <string name="not_set">Not set</string>
+
+    <!-- Playlists Settings & Wizard -->
+    <string name="playlist_type">Playlist type</string>
+    <string name="playlist_type_m3u">M3U playlist</string>
+    <string name="playlist_type_local">Local M3U / M3U8 file</string>
+    <string name="playlist_type_xtream">Xtream Codes</string>
+    <string name="playlist_url">Playlist URL</string>
+    <string name="playlist_name">Playlist name</string>
+    <string name="server_address">Server address</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="epg_url_optional">EPG URL (XMLTV, optional)</string>
+    <string name="include_vod">Include VOD (Movies &amp; Shows)</string>
+    <string name="vod_only">VOD playlist (no TV channels)</string>
+    <string name="update_all_playlists">Update all playlists</string>
+    <string name="update_playlist">Update playlist</string>
+    <string name="delete_playlist">Delete playlist</string>
+    <string name="delete_playlist_question">Delete playlist?</string>
+    <string name="delete_playlist_warning">All channels from "%s" will no longer be available.</string>
+    <string name="playlist_processed">Playlist processed successfully</string>
+    <string name="playlist_error">Error processing playlist. Check URL and connection.</string>
+    <string name="processing">Processing…</string>
+    <string name="updating">Updating…</string>
+    <string name="select_local_playlist">Select local playlist</string>
+    <string name="enable_playlist">Enable playlist</string>
+
+    <!-- EPG Settings -->
+    <string name="epg_sources">EPG sources</string>
+    <string name="add_epg_source">Add EPG source</string>
+    <string name="epg_url">EPG URL (XMLTV)</string>
+    <string name="epg_source_name">Source name</string>
+    <string name="epg_time_offset">EPG time offset (hours)</string>
+    <string name="past_days_keep_epg">Past days to keep EPG</string>
+    <string name="store_program_descriptions">Store program descriptions</string>
+    <string name="update_options">Update options</string>
+    <string name="update_interval_hours">Update interval, hours</string>
+    <string name="update_on_app_start">Update on app start</string>
+    <string name="update_on_playlists_change">Update on playlists change</string>
+    <string name="update_epg">Update EPG</string>
+    <string name="clear_epg">Clear EPG</string>
+
+    <!-- Appearance Settings -->
+    <string name="appearance_tv_guide">TV guide</string>
+    <string name="appearance_player">Player</string>
+    <string name="appearance_groups">Groups</string>
+    <string name="appearance_logos">Logos</string>
+    <string name="language">Language</string>
+    <string name="font_size">Font size</string>
+    <string name="color_theme">Color theme</string>
+    <string name="ui_transparency">UI transparency, %</string>
+    <string name="show_channel_numbers">Show channel numbers</string>
+    <string name="show_channel_names">Show channel names</string>
+    <string name="two_line_channel_titles">Two-line channel names</string>
+    <string name="two_line_program_titles">Two-line program titles</string>
+    <string name="dim_past_programs">Dim past programs</string>
+    <string name="highlight_current_channel">Highlight current channel in color</string>
+    <string name="highlight_current_programs">Highlight current programs</string>
+    <string name="show_clock_in_info_panel">Show clock in info panel</string>
+    <string name="show_player_clock">Show player clock overlay</string>
+    <string name="show_media_properties">Show video/audio properties</string>
+    <string name="show_all_channels_category">Show "All channels" category</string>
+    <string name="show_favorites_category">Show "Favorites" category</string>
+    <string name="show_favorite_channels_first">Show favorite channels first</string>
+    <string name="show_history_button">Show "History" button</string>
+    <string name="show_info_panel_at_bottom">Show info panel at bottom</string>
+    <string name="clear_logos_cache">Clear logos cache</string>
+
+    <!-- Playback Settings -->
+    <string name="buffer_size">Buffer size</string>
+    <string name="audio_decoder">Audio decoder</string>
+    <string name="video_decoder">Video decoder</string>
+    <string name="auto_frame_rate">Auto frame rate (AFR)</string>
+    <string name="select_surround_default">Select surround audio track by default</string>
+    <string name="audio_passthrough">Audio passthrough</string>
+    <string name="tunneled_playback">Tunneled playback</string>
+    <string name="use_external_player">Use external video player</string>
+    <string name="autoplay_next_episode">Auto-play next episode</string>
+
+    <!-- Remote Control -->
+    <string name="seeking_options">Seeking options</string>
+    <string name="use_rw_ff_pause_catchup">Use RW/FF/Pause for seeking/pause in catch-up</string>
+    <string name="use_left_right_seeking">Use Left/Right for video seeking</string>
+    <string name="use_down_up_seeking">Use Down/Up for video seeking</string>
+    <string name="skip_step_ff">Skip step forward (sec)</string>
+    <string name="skip_step_rw">Skip step backward (sec)</string>
+    <string name="use_back_quick_return">Use Back for quick return to current programs</string>
+
+    <!-- Parental Controls -->
+    <string name="parental_controls_enable">Enable parental controls</string>
+    <string name="create_pin">Create PIN</string>
+    <string name="change_pin">Change PIN</string>
+    <string name="enter_pin">Enter PIN</string>
+    <string name="enter_current_pin">Enter current PIN</string>
+    <string name="enter_new_pin">Enter new PIN</string>
+    <string name="confirm_pin">Confirm PIN</string>
+    <string name="pin_input_method">PIN input method</string>
+    <string name="dont_require_pin_after_unlocking">Don\'t require PIN after unlocking</string>
+    <string name="dont_require_channels_only">Don\'t require for channels only</string>
+    <string name="require_pin_for">Require PIN for</string>
+    <string name="require_pin_settings">Settings</string>
+    <string name="require_pin_playlists">Playlists</string>
+    <string name="require_pin_tv_guide">TV guide</string>
+    <string name="require_pin_channel_options">Channel options</string>
+    <string name="require_pin_group_options">Group options</string>
+    <string name="pin_incorrect">Incorrect PIN</string>
+    <string name="pin_mismatch">PINs do not match</string>
+    <string name="pin_locked_message">Too many incorrect attempts. Try again in %d seconds.</string>
+
+    <!-- Other & Backup -->
+    <string name="other_search">Search</string>
+    <string name="other_reminders">Reminders</string>
+    <string name="other_recording">Recording</string>
+    <string name="other_vod">VOD</string>
+    <string name="backup_data">Back up data</string>
+    <string name="restore_data">Restore data</string>
+    <string name="backup_success">Backup saved successfully</string>
+    <string name="restore_success">Data restored successfully</string>
+    <string name="backup_error">Error creating backup</string>
+    <string name="restore_error">Error restoring backup</string>
+    <string name="reset_watch_time">Reset watch time</string>
+    <string name="reset_watch_time_warning">You will lose playback time statistics for all channels.</string>
+
+    <!-- About -->
+    <string name="about_app">About openTivi</string>
+    <string name="version_label">Version</string>
+    <string name="privacy_policy">Privacy Policy</string>
+
+    <!-- Common Actions -->
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="apply">Apply</string>
+    <string name="select_all">Select all</string>
+    <string name="unselect_all">Unselect all</string>
+    <string name="select_folder">Select folder</string>
+    <string name="clear">Clear</string>
+    <string name="small">Small</string>
+    <string name="medium">Medium</string>
+    <string name="large">Large</string>
+    <string name="very_large">Very large</string>
+    <string name="hardware">Hardware</string>
+    <string name="software">Software</string>
+    <string name="system_default">System</string>
+
+    <!-- Multiview -->
+    <string name="add_screen">Add screen</string>
+    <string name="change_channel">Change channel</string>
+    <string name="enlarge_screen">Enlarge screen</string>
+    <string name="reduce_screen">Reduce screen</string>
+    <string name="remove_screen">Remove screen</string>
+    <string name="full_screen">Full screen</string>
+    <string name="exit_multiview">Exit multiview</string>
+    <string name="multiview_max_reached">Maximum 4 screens active</string>
+
+    <!-- mpvRx Engine & Filters -->
+    <string name="player_engine">Player engine</string>
+    <string name="engine_exoplayer">ExoPlayer (Default)</string>
+    <string name="engine_mpvrx">mpvRx (libmpv)</string>
+    <string name="mpvrx_filters">mpvRx Filters &amp; Shaders</string>
+    <string name="mpvrx_presets">Color presets</string>
+    <string name="mpv_preset_default">Default</string>
+    <string name="mpv_preset_vivid">Vivid</string>
+    <string name="mpv_preset_cinematic">Cinematic</string>
+    <string name="mpv_preset_dramatic">Dramatic</string>
+    <string name="mpv_preset_ghibli">Ghibli Style</string>
+    <string name="mpv_preset_neon_pop">Neon Pop</string>
+    <string name="mpv_preset_deep_black">Deep Black</string>
+    <string name="mpv_brightness">Brightness</string>
+    <string name="mpv_contrast">Contrast</string>
+    <string name="mpv_saturation">Saturation</string>
+    <string name="mpv_gamma">Gamma</string>
+    <string name="mpv_hue">Hue</string>
+    <string name="mpv_sharpness">Sharpness (CAS)</string>
+    <string name="mpv_deband_mode">Debanding</string>
+    <string name="mpv_deband_iterations">Deband iterations</string>
+    <string name="mpv_deband_threshold">Deband threshold</string>
+    <string name="mpv_deband_range">Deband range</string>
+    <string name="mpv_deband_grain">Deband grain</string>
+    <string name="mpv_glsl_shaders">GLSL upscaling shaders</string>
+    <string name="mpv_tone_mapping">HDR tone mapping</string>
+    <string name="mpv_deinterlace">Deinterlace</string>
+    <string name="mpv_reset_filters">Reset filters</string>
+    <string name="mpv_android_o_required">mpvRx requires Android 8.0+</string>
+
+    <!-- Android Auto -->
+    <string name="auto_root_title">openTivi</string>
+    <string name="auto_groups_title">Groups</string>
+</resources>

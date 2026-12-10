@@ -1,0 +1,6 @@
+{
+  "name": "openTivi",
+  "description": "IPTV player for live TV, EPG TV guide, VOD movies and shows, recordings, and reminders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

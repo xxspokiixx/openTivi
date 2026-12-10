@@ -1,0 +1,302 @@
+package com.example.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PlaylistDao {
+  @Query("SELECT * FROM playlists ORDER BY position ASC, id ASC")
+  fun observeAll(): Flow<List<PlaylistEntity>>
+
+  @Query("SELECT * FROM playlists ORDER BY position ASC, id ASC")
+  suspend fun getAll(): List<PlaylistEntity>
+
+  @Query("SELECT * FROM playlists WHERE id = :id")
+  suspend fun getById(id: Long): PlaylistEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(playlist: PlaylistEntity): Long
+
+  @Update
+  suspend fun update(playlist: PlaylistEntity)
+
+  @Query("DELETE FROM playlists WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM playlists")
+  suspend fun deleteAll()
+}
+
+@Dao
+interface ChannelGroupDao {
+  @Query("SELECT * FROM channel_groups ORDER BY positionInPlaylist ASC, id ASC")
+  fun observeAll(): Flow<List<ChannelGroupEntity>>
+
+  @Query("SELECT * FROM channel_groups WHERE playlistId = :playlistId ORDER BY positionInPlaylist ASC, id ASC")
+  suspend fun getByPlaylist(playlistId: Long): List<ChannelGroupEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(group: ChannelGroupEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(groups: List<ChannelGroupEntity>): List<Long>
+
+  @Update
+  suspend fun update(group: ChannelGroupEntity)
+
+  @Query("UPDATE channel_groups SET isVisible = :visible WHERE id = :id")
+  suspend fun setVisible(id: Long, visible: Boolean)
+
+  @Query("UPDATE channel_groups SET isBlocked = :blocked WHERE id = :id")
+  suspend fun setBlocked(id: Long, blocked: Boolean)
+
+  @Query("UPDATE channel_groups SET customName = :customName WHERE id = :id")
+  suspend fun setCustomName(id: Long, customName: String?)
+
+  @Query("UPDATE channel_groups SET sorting = :sorting WHERE id = :id")
+  suspend fun setSorting(id: Long, sorting: Int)
+
+  @Query("DELETE FROM channel_groups WHERE playlistId = :playlistId AND isCustom = 0")
+  suspend fun deleteSyncedByPlaylist(playlistId: Long)
+
+  @Query("DELETE FROM channel_groups WHERE id = :id")
+  suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface ChannelDao {
+  @Query("SELECT * FROM channels ORDER BY positionInPlaylist ASC, id ASC")
+  fun observeAll(): Flow<List<ChannelEntity>>
+
+  @Query("SELECT * FROM channels ORDER BY positionInPlaylist ASC, id ASC")
+  suspend fun getAll(): List<ChannelEntity>
+
+  @Query("SELECT * FROM channels WHERE id = :id")
+  suspend fun getById(id: Long): ChannelEntity?
+
+  @Query("SELECT * FROM channels WHERE groupId = :groupId ORDER BY positionInGroup ASC, positionInPlaylist ASC")
+  suspend fun getByGroup(groupId: Long): List<ChannelEntity>
+
+  @Query("SELECT * FROM channels WHERE name LIKE '%' || :query || '%' OR customName LIKE '%' || :query || '%' ORDER BY isFavorite DESC, positionInPlaylist ASC LIMIT 120")
+  suspend fun search(query: String): List<ChannelEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(channel: ChannelEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(channels: List<ChannelEntity>): List<Long>
+
+  @Update
+  suspend fun update(channel: ChannelEntity)
+
+  @Query("UPDATE channels SET isFavorite = :favorite WHERE id = :id")
+  suspend fun setFavorite(id: Long, favorite: Boolean)
+
+  @Query("UPDATE channels SET isVisible = :visible WHERE id = :id")
+  suspend fun setVisible(id: Long, visible: Boolean)
+
+  @Query("UPDATE channels SET isBlocked = :blocked WHERE id = :id")
+  suspend fun setBlocked(id: Long, blocked: Boolean)
+
+  @Query("UPDATE channels SET customName = :customName WHERE id = :id")
+  suspend fun setCustomName(id: Long, customName: String?)
+
+  @Query("UPDATE channels SET positionInGroup = :pos WHERE id = :id")
+  suspend fun setPositionInGroup(id: Long, pos: Int)
+
+  @Query("UPDATE channels SET positionInGroup = positionInPlaylist WHERE groupId = :groupId")
+  suspend fun resetGroupPositions(groupId: Long)
+
+  @Query("UPDATE channels SET lastTurnOnTime = :timeMs, watchTimeSeconds = watchTimeSeconds + :deltaSec WHERE id = :id")
+  suspend fun recordWatch(id: Long, timeMs: Long, deltaSec: Long)
+
+  @Query("UPDATE channels SET watchTimeSeconds = 0")
+  suspend fun resetAllWatchTime()
+
+  @Query("UPDATE channels SET displayMode = :mode WHERE id = :id")
+  suspend fun setDisplayMode(id: Long, mode: Int)
+
+  @Query("UPDATE channels SET audioOffsetMs = :offsetMs WHERE id = :id")
+  suspend fun setAudioOffset(id: Long, offsetMs: Long)
+
+  @Query("UPDATE channels SET useExternalPlayer = :external WHERE id = :id")
+  suspend fun setUseExternalPlayer(id: Long, external: Boolean)
+
+  @Query("UPDATE channels SET userTvgId = :tvgId WHERE id = :id")
+  suspend fun setUserTvgId(id: Long, tvgId: String?)
+
+  @Query("DELETE FROM channels WHERE playlistId = :playlistId")
+  suspend fun deleteByPlaylist(playlistId: Long)
+}
+
+@Dao
+interface EpgDao {
+  @Query("SELECT * FROM tvg_sources ORDER BY priority ASC, id ASC")
+  fun observeSources(): Flow<List<TvgSourceEntity>>
+
+  @Query("SELECT * FROM tvg_sources ORDER BY priority ASC, id ASC")
+  suspend fun getSources(): List<TvgSourceEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertSource(source: TvgSourceEntity): Long
+
+  @Update
+  suspend fun updateSource(source: TvgSourceEntity)
+
+  @Query("DELETE FROM tvg_sources WHERE id = :id")
+  suspend fun deleteSource(id: Long)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertTvgChannels(channels: List<TvgChannelEntity>)
+
+  @Query("SELECT * FROM tvg_channels ORDER BY displayName ASC")
+  suspend fun getAllTvgChannels(): List<TvgChannelEntity>
+
+  @Query("DELETE FROM tvg_channels WHERE tvgSourceId = :sourceId")
+  suspend fun deleteTvgChannelsBySource(sourceId: Long)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertPrograms(programs: List<TvgProgramEntity>)
+
+  @Query("DELETE FROM tvg_programs WHERE tvgSourceId = :sourceId")
+  suspend fun deleteProgramsBySource(sourceId: Long)
+
+  @Query("DELETE FROM tvg_programs WHERE stopEpochSeconds < :cutoffEpochSeconds")
+  suspend fun pruneOldPrograms(cutoffEpochSeconds: Long)
+
+  @Query("DELETE FROM tvg_programs")
+  suspend fun clearAllPrograms()
+
+  @Query("SELECT * FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC")
+  fun observeProgramsInWindow(windowStart: Long, windowEnd: Long): Flow<List<TvgProgramEntity>>
+
+  @Query("SELECT * FROM tvg_programs WHERE (title LIKE '%' || :query || '%' OR program_desc LIKE '%' || :query || '%') AND stopEpochSeconds >= :minStop ORDER BY startEpochSeconds ASC LIMIT 100")
+  suspend fun searchPrograms(query: String, minStop: Long): List<TvgProgramEntity>
+}
+
+@Dao
+interface VodDao {
+  @Query("SELECT * FROM movie_categories ORDER BY positionInPlaylist ASC, id ASC")
+  fun observeMovieCategories(): Flow<List<MovieCategoryEntity>>
+
+  @Query("SELECT * FROM movies ORDER BY addedTime DESC, id ASC")
+  fun observeMovies(): Flow<List<MovieEntity>>
+
+  @Query("SELECT * FROM series_categories ORDER BY positionInPlaylist ASC, id ASC")
+  fun observeSeriesCategories(): Flow<List<SeriesCategoryEntity>>
+
+  @Query("SELECT * FROM series ORDER BY addedTime DESC, id ASC")
+  fun observeSeries(): Flow<List<SeriesEntity>>
+
+  @Query("SELECT * FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
+  suspend fun getEpisodesForSeries(seriesId: Long): List<EpisodeEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertMovieCategories(list: List<MovieCategoryEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertMovies(list: List<MovieEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertSeriesCategories(list: List<SeriesCategoryEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertSeries(list: List<SeriesEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertEpisodes(list: List<EpisodeEntity>): List<Long>
+
+  @Query("UPDATE movies SET isFavorite = :favorite WHERE id = :id")
+  suspend fun setMovieFavorite(id: Long, favorite: Boolean)
+
+  @Query("UPDATE movies SET lastPlayedPositionMs = :posMs, durationMs = :durMs, lastTurnOnTime = :nowMs WHERE id = :id")
+  suspend fun updateMovieProgress(id: Long, posMs: Long, durMs: Long, nowMs: Long)
+
+  @Query("UPDATE series SET isFavorite = :favorite WHERE id = :id")
+  suspend fun setSeriesFavorite(id: Long, favorite: Boolean)
+
+  @Query("UPDATE episodes SET lastPlayedPositionMs = :posMs, durationMs = :durMs WHERE id = :id")
+  suspend fun updateEpisodeProgress(id: Long, posMs: Long, durMs: Long)
+
+  @Query("UPDATE series SET lastEpisodeId = :episodeId, lastTurnOnTime = :nowMs WHERE id = :seriesId")
+  suspend fun updateSeriesLastEpisode(seriesId: Long, episodeId: Long, nowMs: Long)
+
+  @Query("SELECT * FROM movies WHERE name LIKE '%' || :query || '%' LIMIT 60")
+  suspend fun searchMovies(query: String): List<MovieEntity>
+
+  @Query("SELECT * FROM series WHERE name LIKE '%' || :query || '%' LIMIT 60")
+  suspend fun searchSeries(query: String): List<SeriesEntity>
+
+  @Query("DELETE FROM movies WHERE playlistId = :playlistId")
+  suspend fun deleteMoviesByPlaylist(playlistId: Long)
+
+  @Query("DELETE FROM movie_categories WHERE playlistId = :playlistId")
+  suspend fun deleteMovieCategoriesByPlaylist(playlistId: Long)
+
+  @Query("DELETE FROM series WHERE playlistId = :playlistId")
+  suspend fun deleteSeriesByPlaylist(playlistId: Long)
+
+  @Query("DELETE FROM series_categories WHERE playlistId = :playlistId")
+  suspend fun deleteSeriesCategoriesByPlaylist(playlistId: Long)
+}
+
+@Dao
+interface UserActivityDao {
+  @Query("SELECT * FROM recordings ORDER BY startSeconds DESC")
+  fun observeRecordings(): Flow<List<RecordingEntity>>
+
+  @Query("SELECT * FROM recordings WHERE id = :id")
+  suspend fun getRecording(id: Long): RecordingEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertRecording(rec: RecordingEntity): Long
+
+  @Update
+  suspend fun updateRecording(rec: RecordingEntity)
+
+  @Query("UPDATE recordings SET status = :status, filePath = :path WHERE id = :id")
+  suspend fun updateRecordingStatus(id: Long, status: String, path: String)
+
+  @Query("DELETE FROM recordings WHERE id = :id")
+  suspend fun deleteRecording(id: Long)
+
+  @Query("SELECT * FROM reminders ORDER BY programStartSeconds ASC")
+  fun observeReminders(): Flow<List<ReminderEntity>>
+
+  @Query("SELECT * FROM reminders WHERE id = :id")
+  suspend fun getReminder(id: Long): ReminderEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertReminder(reminder: ReminderEntity): Long
+
+  @Query("DELETE FROM reminders WHERE id = :id")
+  suspend fun deleteReminder(id: Long)
+
+  @Query("SELECT * FROM history_programs ORDER BY lastTurnOnTime DESC LIMIT 100")
+  fun observeHistory(): Flow<List<HistoryProgramEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertHistory(entry: HistoryProgramEntity): Long
+
+  @Query("DELETE FROM history_programs WHERE id = :id")
+  suspend fun deleteHistoryItem(id: Long)
+
+  @Query("DELETE FROM history_programs")
+  suspend fun clearHistory()
+
+  @Query("SELECT * FROM search_queries ORDER BY time DESC LIMIT 20")
+  fun observeSearchQueries(): Flow<List<SearchQueryEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertSearchQuery(query: SearchQueryEntity): Long
+
+  @Query("DELETE FROM search_queries WHERE query = :query")
+  suspend fun deleteSearchQueryByText(query: String)
+
+  @Query("DELETE FROM search_queries")
+  suspend fun clearSearchQueries()
+}
