@@ -1,4 +1,4 @@
-# openTivi 
+# openTivi v0.1.3
 
 ![openTivi banner](banner.jpeg)
 
@@ -12,9 +12,11 @@ A full-featured IPTV player for Android TV and Android Auto. Bring your own M3U 
 - **Live TV with EPG**: channel groups, favorites, catch-up, reminders, and TS recording.
 - **Real VOD libraries**: movies and series with categories, posters, progress tracking, favorites, and on-demand episode lists.
 - **Two playback engines**: ExoPlayer (Media3) and mpvRx (libmpv) with hardware decoding, track selection, filters and shaders.
-- **Search across everything**: channels, programs, movies and shows with artwork, grouped sections and a second column when a section has more than five results; voice input included.
+- **Search across everything**: channels, programs, movies and shows with artwork, grouped sections with artwork, 10 results per column and a two-column carousel; voice input included.
 - **Built for the TV remote**: D-pad navigation, fullscreen overlays, multiview with per-tile play/pause and a long-press options menu, sleep timer, parental PIN.
 - **Self-update**: checks GitHub releases on startup and installs a newer APK from inside the app.
+- **Adaptive layouts**: all playlist source tabs stay reachable on phone-sized screens; the live preview stays compact so the guide has room.
+- **Recordings**: start and stop from the guide or player, then play completed recordings locally.
 
 ## Screenshots
 

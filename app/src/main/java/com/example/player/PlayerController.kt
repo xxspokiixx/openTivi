@@ -15,6 +15,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -221,6 +222,8 @@ class PlayerController(private val context: Context) {
       .setAllowCrossProtocolRedirects(true)
       .setConnectTimeoutMs(15_000)
       .setReadTimeoutMs(25_000)
+    // Local recordings are file:// URIs; a plain HTTP factory alone reports source error.
+    val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
     val loadControl = DefaultLoadControl.Builder()
       .setBufferDurationsMs(
@@ -253,7 +256,7 @@ class PlayerController(private val context: Context) {
 
     val player = ExoPlayer.Builder(context, renderersFactory)
       .setTrackSelector(trackSelector)
-      .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory))
+      .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
       .setLoadControl(loadControl)
       .setAudioAttributes(
         AudioAttributes.Builder()

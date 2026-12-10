@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Explicit "All" selection; null means "not chosen yet" and resolves to the first category. */
 const val ALL_CATEGORIES_ID = -1L
@@ -1048,14 +1049,15 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playRecording(rec: RecordingEntity) {
-    if (rec.filePath.isBlank()) {
+    val file = File(rec.filePath)
+    if (rec.filePath.isBlank() || !file.exists()) {
       showStatus("Recording file unavailable")
       return
     }
     sessionState.update {
       it.copy(isVodFullscreen = true, isFullscreen = true, currentVodTitle = rec.programTitle)
     }
-    playerController.playMedia(rec.filePath, rec.programTitle, prefsRepo.current, rec.lastPlayedPositionMs)
+    playerController.playMedia(Uri.fromFile(file).toString(), rec.programTitle, prefsRepo.current, rec.lastPlayedPositionMs)
   }
 
   fun search(query: String) {

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -83,6 +84,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.db.ChannelEntity
 import com.example.data.db.ChannelGroupEntity
+import com.example.data.db.RecordingEntity
 import com.example.data.db.TvgProgramEntity
 import com.example.data.prefs.ChannelSortOrder
 import com.example.player.MpvRxController
@@ -143,6 +145,12 @@ fun TvGuideScreen(
     it.startEpochSeconds <= session.nowEpochSeconds && session.nowEpochSeconds < it.stopEpochSeconds
   }
 
+  val activeRecording = uiState.recordings.find { rec ->
+    rec.channelId == focusedChannel?.id &&
+      (rec.status == "RECORDING" || rec.status == "SCHEDULED") &&
+      (currentFocusedProgram == null || rec.programTitle == currentFocusedProgram.title)
+  }
+
   val currentGroupLabel = when (val sel = session.groupSelection) {
     GroupSelection.AllChannels -> stringResource(R.string.all_channels)
     GroupSelection.Favorites -> stringResource(R.string.favorites)
@@ -199,7 +207,7 @@ fun TvGuideScreen(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .height(210.dp)
+              .height(132.dp)
               .background(palette.panelBg)
               .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -223,6 +231,7 @@ fun TvGuideScreen(
               hasReminder = currentFocusedProgram != null && uiState.reminders.any {
                 it.channelId == focusedChannel?.id && it.programStartSeconds == currentFocusedProgram.startEpochSeconds
               },
+              activeRecording = activeRecording,
               onWatch = { focusedChannel?.let { viewModel.playChannel(it, goFullscreen = true) } },
               onToggleFavorite = { focusedChannel?.let { viewModel.toggleChannelFavorite(it) } },
               onToggleReminder = {
@@ -235,13 +244,18 @@ fun TvGuideScreen(
                 }
               },
               onRecord = {
-                focusedChannel?.let { ch ->
-                  viewModel.startRecording(
-                    channel = ch,
-                    programTitle = currentFocusedProgram?.title ?: ch.displayName,
-                    startSec = currentFocusedProgram?.startEpochSeconds ?: (System.currentTimeMillis() / 1000L),
-                    stopSec = currentFocusedProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
-                  )
+                val running = activeRecording
+                if (running != null) {
+                  viewModel.stopOrDeleteRecording(running)
+                } else {
+                  focusedChannel?.let { ch ->
+                    viewModel.startRecording(
+                      channel = ch,
+                      programTitle = currentFocusedProgram?.title ?: ch.displayName,
+                      startSec = currentFocusedProgram?.startEpochSeconds ?: (System.currentTimeMillis() / 1000L),
+                      stopSec = currentFocusedProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
+                    )
+                  }
                 }
               },
               onChannelOptions = { focusedChannel?.let { viewModel.openChannelOptions(it.id) } },
@@ -265,7 +279,7 @@ fun TvGuideScreen(
               onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
               modifier = Modifier
                 .fillMaxWidth()
-                .height(176.dp),
+                .height(120.dp),
             )
             ProgramDetailsSummaryCard(
               channel = focusedChannel,
@@ -275,6 +289,7 @@ fun TvGuideScreen(
               hasReminder = currentFocusedProgram != null && uiState.reminders.any {
                 it.channelId == focusedChannel?.id && it.programStartSeconds == currentFocusedProgram.startEpochSeconds
               },
+              activeRecording = activeRecording,
               onWatch = { focusedChannel?.let { viewModel.playChannel(it, goFullscreen = true) } },
               onToggleFavorite = { focusedChannel?.let { viewModel.toggleChannelFavorite(it) } },
               onToggleReminder = {
@@ -287,13 +302,18 @@ fun TvGuideScreen(
                 }
               },
               onRecord = {
-                focusedChannel?.let { ch ->
-                  viewModel.startRecording(
-                    channel = ch,
-                    programTitle = currentFocusedProgram?.title ?: ch.displayName,
-                    startSec = currentFocusedProgram?.startEpochSeconds ?: (System.currentTimeMillis() / 1000L),
-                    stopSec = currentFocusedProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
-                  )
+                val running = activeRecording
+                if (running != null) {
+                  viewModel.stopOrDeleteRecording(running)
+                } else {
+                  focusedChannel?.let { ch ->
+                    viewModel.startRecording(
+                      channel = ch,
+                      programTitle = currentFocusedProgram?.title ?: ch.displayName,
+                      startSec = currentFocusedProgram?.startEpochSeconds ?: (System.currentTimeMillis() / 1000L),
+                      stopSec = currentFocusedProgram?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
+                    )
+                  }
                 }
               },
               onChannelOptions = { focusedChannel?.let { viewModel.openChannelOptions(it.id) } },
@@ -980,6 +1000,7 @@ private fun ProgramDetailsSummaryCard(
   groupName: String,
   nowSec: Long,
   hasReminder: Boolean,
+  activeRecording: RecordingEntity?,
   onWatch: () -> Unit,
   onToggleFavorite: () -> Unit,
   onToggleReminder: () -> Unit,
@@ -1086,8 +1107,8 @@ private fun ProgramDetailsSummaryCard(
       }
       IconButton(onClick = onRecord, enabled = channel != null, modifier = Modifier.testTag("guide_record_button")) {
         Icon(
-          imageVector = Icons.Default.FiberManualRecord,
-          contentDescription = stringResource(R.string.record),
+          imageVector = if (activeRecording != null) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+          contentDescription = stringResource(if (activeRecording != null) R.string.stop_recording else R.string.record),
           tint = palette.danger,
         )
       }
