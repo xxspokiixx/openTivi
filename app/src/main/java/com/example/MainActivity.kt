@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Rational
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -36,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,9 +54,6 @@ import androidx.core.graphics.toRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
-import com.example.data.network.AppUpdate
-import com.example.data.network.AppVersion
-import com.example.data.network.UpdateChecker
 import com.example.ui.ActiveOverlay
 import com.example.ui.MainSection
 import com.example.ui.TvPlayerViewModel
@@ -86,6 +83,7 @@ import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.TiviPlayerTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
@@ -220,15 +218,31 @@ private fun TiviPlayerRoot(
   var lastBackPressMs by remember { mutableLongStateOf(0L) }
   var numericChannelBuffer by remember { mutableStateOf("") }
 
-  var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
-  var isDownloadingUpdate by remember { mutableStateOf(false) }
-  val updateChecker = remember { UpdateChecker() }
-  val updateScope = rememberCoroutineScope()
-  LaunchedEffect(Unit) {
-    val latest = runCatching { updateChecker.latest() }.getOrNull()
-    if (latest != null && AppVersion.isNewer(latest.version, BuildConfig.VERSION_NAME)) {
-      availableUpdate = latest
+  LaunchedEffect(Unit) { viewModel.checkForUpdates() }
+  LaunchedEffect(session.pendingInstallPath) {
+    val path = session.pendingInstallPath
+    if (path.isNullOrBlank()) return@LaunchedEffect
+    val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+      !context.packageManager.canRequestPackageInstalls()
+    if (needsPermission) {
+      viewModel.showStatus(context.getString(R.string.update_permission_needed))
+      runCatching {
+        context.startActivity(
+          Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}"),
+          ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+      }
+    } else {
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
+      val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      runCatching { context.startActivity(intent) }
     }
+    viewModel.clearPendingInstall()
   }
 
   val visibleChannels = remember(
@@ -445,6 +459,7 @@ private fun TiviPlayerRoot(
         onBackupData = { createBackupLauncher.launch("tiviplayer_backup.json") },
         onRestoreData = { restoreBackupLauncher.launch(arrayOf("application/json", "*/*")) },
         onPickRecordingsFolder = { recordingsFolderLauncher.launch(null) },
+        onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
       )
       ActiveOverlay.AddPlaylistWizard -> AddPlaylistWizardDialog(
         uiState = uiState,
@@ -553,36 +568,12 @@ private fun TiviPlayerRoot(
       )
     }
 
-    availableUpdate?.let { update ->
+    session.availableUpdate?.let { update ->
       UpdateDialog(
         update = update,
-        isDownloading = isDownloadingUpdate,
-        onDismiss = { availableUpdate = null },
-        onInstall = {
-          isDownloadingUpdate = true
-          updateScope.launch {
-            try {
-              val url = update.apkUrl ?: error("No APK in release")
-              val file = updateChecker.downloadApk(context, url)
-              val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-              val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-              }
-              runCatching { context.startActivity(intent) }
-            } catch (_: Exception) {
-              viewModel.showStatus(context.getString(R.string.update_failed))
-              runCatching {
-                context.startActivity(
-                  Intent(Intent.ACTION_VIEW, Uri.parse(update.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-              }
-            } finally {
-              isDownloadingUpdate = false
-              availableUpdate = null
-            }
-          }
-        },
+        progress = session.updateProgress,
+        onDismiss = { viewModel.dismissUpdate() },
+        onInstall = { viewModel.downloadUpdate() },
       )
     }
 

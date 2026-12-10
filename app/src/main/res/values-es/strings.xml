@@ -307,6 +307,10 @@
     <string name="update_later">Después</string>
     <string name="update_downloading">Descargando actualización…</string>
     <string name="update_failed">No se pudo descargar. Se abrirá la página de la versión.</string>
+    <string name="update_percent">%1$d%% descargado</string>
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_up_to_date">openTivi está actualizado</string>
+    <string name="update_permission_needed">Dá permiso de instalación y volvé a tocar Instalar</string>
     <string name="privacy_policy">Política de privacidad</string>
 
     <!-- Common Actions -->
