@@ -1,4 +1,4 @@
-# openTivi v0.1.4
+# openTivi v0.1.5
 
 ![openTivi banner](banner.jpeg)
 

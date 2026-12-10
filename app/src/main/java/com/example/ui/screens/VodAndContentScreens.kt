@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.view.KeyEvent
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -118,6 +126,8 @@ fun MoviesScreen(
     if (selectedCatId == null) uiState.movies
     else uiState.movies.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
   }
+  val cardFocus = remember(filteredMovies) { List(filteredMovies.size) { FocusRequester() } }
+  var focusedIndex by remember { mutableIntStateOf(0) }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_movies), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
@@ -131,14 +141,14 @@ fun MoviesScreen(
         selected = selectedCatId == null,
         onClick = { viewModel.selectMovieCategory(ALL_CATEGORIES_ID) },
         label = { Text(stringResource(R.string.all_movies)) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
       )
       uiState.movieCategories.forEach { cat ->
         FilterChip(
           selected = selectedCatId == cat.id,
           onClick = { viewModel.selectMovieCategory(cat.id) },
           label = { Text(cat.name) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
         )
       }
     }
@@ -149,21 +159,39 @@ fun MoviesScreen(
         Text(stringResource(R.string.no_movies), color = palette.textSecondary)
       }
     } else {
-      LazyVerticalGrid(
-        columns = GridCells.Adaptive(148.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize(),
+      Box(
+        modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown &&
+            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+            focusedIndex < filteredMovies.lastIndex
+          ) {
+            val next = focusedIndex + 1
+            focusedIndex = next
+            cardFocus.getOrNull(next)?.requestFocus()
+            true
+          } else false
+        },
       ) {
-        items(filteredMovies, key = { it.id }) { movie ->
-          VodPosterCard(
-            title = movie.name,
-            subtitle = listOf(movie.year, movie.genre).filter { it.isNotBlank() }.joinToString(" • "),
-            imageUrl = movie.image,
-            progressFraction = if (movie.durationMs > 0L) (movie.lastPlayedPositionMs.toFloat() / movie.durationMs).coerceIn(0f, 1f) else 0f,
-            tag = "movie_card_${movie.id}",
-            onClick = { viewModel.inspectMovie(movie) },
-          )
+        LazyVerticalGrid(
+          columns = GridCells.Adaptive(148.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          items(filteredMovies, key = { it.id }) { movie ->
+            val index = filteredMovies.indexOf(movie)
+            VodPosterCard(
+              title = movie.name,
+              subtitle = listOf(movie.year, movie.genre).filter { it.isNotBlank() }.joinToString(" • "),
+              imageUrl = movie.image,
+              progressFraction = if (movie.durationMs > 0L) (movie.lastPlayedPositionMs.toFloat() / movie.durationMs).coerceIn(0f, 1f) else 0f,
+              tag = "movie_card_${movie.id}",
+              onClick = { viewModel.inspectMovie(movie) },
+              modifier = Modifier
+                .focusRequester(cardFocus[index])
+                .onFocusChanged { if (it.isFocused) focusedIndex = index },
+            )
+          }
         }
       }
     }
@@ -196,6 +224,8 @@ fun ShowsScreen(
     if (selectedCatId == null) uiState.series
     else uiState.series.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
   }
+  val cardFocus = remember(filteredSeries) { List(filteredSeries.size) { FocusRequester() } }
+  var focusedIndex by remember { mutableIntStateOf(0) }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_shows), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
@@ -209,14 +239,14 @@ fun ShowsScreen(
         selected = selectedCatId == null,
         onClick = { viewModel.selectSeriesCategory(ALL_CATEGORIES_ID) },
         label = { Text(stringResource(R.string.all_shows)) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
       )
       uiState.seriesCategories.forEach { cat ->
         FilterChip(
           selected = selectedCatId == cat.id,
           onClick = { viewModel.selectSeriesCategory(cat.id) },
           label = { Text(cat.name) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
         )
       }
     }
@@ -227,21 +257,39 @@ fun ShowsScreen(
         Text(stringResource(R.string.no_shows), color = palette.textSecondary)
       }
     } else {
-      LazyVerticalGrid(
-        columns = GridCells.Adaptive(148.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize(),
+      Box(
+        modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown &&
+            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+            focusedIndex < filteredSeries.lastIndex
+          ) {
+            val next = focusedIndex + 1
+            focusedIndex = next
+            cardFocus.getOrNull(next)?.requestFocus()
+            true
+          } else false
+        },
       ) {
-        items(filteredSeries, key = { it.id }) { show ->
-          VodPosterCard(
-            title = show.name,
-            subtitle = listOf(show.year, show.genre).filter { it.isNotBlank() }.joinToString(" • "),
-            imageUrl = show.image,
-            progressFraction = 0f,
-            tag = "series_card_${show.id}",
-            onClick = { viewModel.inspectSeries(show) },
-          )
+        LazyVerticalGrid(
+          columns = GridCells.Adaptive(148.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          items(filteredSeries, key = { it.id }) { show ->
+            val index = filteredSeries.indexOf(show)
+            VodPosterCard(
+              title = show.name,
+              subtitle = listOf(show.year, show.genre).filter { it.isNotBlank() }.joinToString(" • "),
+              imageUrl = show.image,
+              progressFraction = 0f,
+              tag = "series_card_${show.id}",
+              onClick = { viewModel.inspectSeries(show) },
+              modifier = Modifier
+                .focusRequester(cardFocus[index])
+                .onFocusChanged { if (it.isFocused) focusedIndex = index },
+            )
+          }
         }
       }
     }
@@ -316,7 +364,7 @@ fun RecordingsAndRemindersScreen(
           selected = tab == idx,
           onClick = { tab = idx },
           label = { Text(title) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.selectedItemBg, selectedLabelColor = palette.selectedItemText),
         )
       }
     }
@@ -787,10 +835,11 @@ private fun VodPosterCard(
   progressFraction: Float,
   tag: String,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
   Card(
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
       .clickable { onClick() }
       .testTag(tag),
