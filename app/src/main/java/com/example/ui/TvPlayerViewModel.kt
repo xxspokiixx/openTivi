@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.db.ChannelEntity
 import com.example.data.db.ChannelGroupEntity
 import com.example.data.db.EpisodeEntity
@@ -20,6 +21,9 @@ import com.example.data.db.TvPlayerDatabase
 import com.example.data.db.TvgChannelEntity
 import com.example.data.db.TvgProgramEntity
 import com.example.data.db.TvgSourceEntity
+import com.example.data.network.AppUpdate
+import com.example.data.network.AppVersion
+import com.example.data.network.UpdateChecker
 import com.example.data.prefs.AppPreferences
 import com.example.data.prefs.BufferSizeOption
 import com.example.data.prefs.ChannelSortOrder
@@ -154,6 +158,10 @@ data class TvUiSessionState(
   val inspectedSeries: SeriesEntity? = null,
   val inspectedSeriesEpisodes: List<EpisodeEntity> = emptyList(),
   val allTvgChannels: List<TvgChannelEntity> = emptyList(),
+  val availableUpdate: AppUpdate? = null,
+  val updateProgress: Float? = null,
+  val downloadedUpdatePath: String? = null,
+  val pendingInstallPath: String? = null,
 )
 
 data class TvPlayerScreenState(
@@ -182,6 +190,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   val playerController = PlayerController(application)
   private val reminderScheduler = ReminderScheduler(application)
   private val recordingManager = RecordingManager(application, db, prefsRepo)
+  private val updateChecker = UpdateChecker()
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
   private var autoStartedLastChannel = false
@@ -1106,6 +1115,57 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val list = uiState.value.programsByChannelXmlId[key] ?: return null
     val now = sessionState.value.nowEpochSeconds
     return list.find { it.startEpochSeconds <= now && now < it.stopEpochSeconds }
+  }
+
+  fun checkForUpdates(manual: Boolean = false) {
+    viewModelScope.launch {
+      val latest = runCatching { updateChecker.latest() }.getOrNull()
+      if (latest != null && AppVersion.isNewer(latest.version, BuildConfig.VERSION_NAME)) {
+        sessionState.update { it.copy(availableUpdate = latest, downloadedUpdatePath = null) }
+      } else if (manual) {
+        showStatus(getApplication<Application>().getString(com.example.R.string.update_up_to_date))
+      }
+    }
+  }
+
+  fun downloadUpdate() {
+    val state = sessionState.value
+    val update = state.availableUpdate ?: return
+    state.downloadedUpdatePath?.takeIf { File(it).exists() }?.let { path ->
+      sessionState.update { it.copy(pendingInstallPath = path) }
+      return
+    }
+    val url = update.apkUrl
+    if (url.isNullOrBlank()) {
+      showStatus(getApplication<Application>().getString(com.example.R.string.update_failed))
+      return
+    }
+    viewModelScope.launch {
+      sessionState.update { it.copy(updateProgress = 0f) }
+      try {
+        val file = updateChecker.downloadApk(getApplication(), url) { progress ->
+          sessionState.update { it.copy(updateProgress = progress) }
+        }
+        sessionState.update {
+          it.copy(
+            updateProgress = null,
+            downloadedUpdatePath = file.absolutePath,
+            pendingInstallPath = file.absolutePath,
+          )
+        }
+      } catch (_: Exception) {
+        sessionState.update { it.copy(updateProgress = null) }
+        showStatus(getApplication<Application>().getString(com.example.R.string.update_failed))
+      }
+    }
+  }
+
+  fun dismissUpdate() {
+    sessionState.update { it.copy(availableUpdate = null, updateProgress = null) }
+  }
+
+  fun clearPendingInstall() {
+    sessionState.update { it.copy(pendingInstallPath = null) }
   }
 
   fun showStatus(message: String) {

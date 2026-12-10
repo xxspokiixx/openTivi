@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,7 +23,7 @@ import com.example.ui.theme.LocalTvPalette
 @Composable
 fun UpdateDialog(
   update: AppUpdate,
-  isDownloading: Boolean,
+  progress: Float?,
   onInstall: () -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -36,15 +37,26 @@ fun UpdateDialog(
           style = MaterialTheme.typography.bodyMedium,
           color = palette.textSecondary,
         )
+        if (progress != null) {
+          val percent = (progress * 100).toInt()
+          Text(
+            stringResource(R.string.update_percent, percent),
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.accentLight,
+          )
+          LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth(),
+            color = palette.accent,
+            trackColor = palette.dividerStrong,
+          )
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-          TextButton(onClick = onDismiss, enabled = !isDownloading) {
+          TextButton(onClick = onDismiss, enabled = progress == null) {
             Text(stringResource(R.string.update_later), color = palette.textSecondary)
           }
-          TextButton(onClick = onInstall, enabled = !isDownloading) {
-            Text(
-              stringResource(if (isDownloading) R.string.update_downloading else R.string.update_install),
-              color = palette.accentLight,
-            )
+          TextButton(onClick = onInstall, enabled = progress == null) {
+            Text(stringResource(R.string.update_install), color = palette.accentLight)
           }
         }
       }

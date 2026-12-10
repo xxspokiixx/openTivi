@@ -14,6 +14,9 @@ data class AppUpdate(
   val pageUrl: String,
 )
 
+internal fun updatePercent(downloaded: Long, total: Long): Int =
+  if (total <= 0L) 0 else ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+
 object AppVersion {
   /** Returns true when [latest] is newer than [current], ignoring a leading "v". */
   fun isNewer(latest: String, current: String): Boolean {
@@ -65,13 +68,38 @@ class UpdateChecker(
     }
   }
 
-  suspend fun downloadApk(context: Context, url: String): File = withContext(Dispatchers.IO) {
+  suspend fun downloadApk(
+    context: Context,
+    url: String,
+    onProgress: (Float) -> Unit = {},
+  ): File = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(url).header("User-Agent", "openTivi").build()
     val file = File(context.cacheDir, "openTivi-update.apk")
     client.newCall(request).execute().use { response ->
       if (!response.isSuccessful) error("HTTP ${response.code}")
       val body = response.body ?: error("Empty update response")
-      file.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
+      val total = body.contentLength()
+      var downloaded = 0L
+      var lastReported = -1
+      body.byteStream().use { input ->
+        file.outputStream().use { out ->
+          val buffer = ByteArray(64 * 1024)
+          while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            out.write(buffer, 0, read)
+            downloaded += read
+            if (total > 0L) {
+              val percent = updatePercent(downloaded, total)
+              if (percent != lastReported) {
+                lastReported = percent
+                onProgress(percent / 100f)
+              }
+            }
+          }
+        }
+      }
+      if (total > 0L) onProgress(1f)
     }
     file
   }

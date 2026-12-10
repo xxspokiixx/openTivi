@@ -93,6 +93,7 @@ fun SettingsDrawerOverlay(
   onBackupData: () -> Unit,
   onRestoreData: () -> Unit,
   onPickRecordingsFolder: () -> Unit,
+  onCheckForUpdates: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
@@ -518,6 +519,7 @@ fun SettingsDrawerOverlay(
           SettingsCategory.ABOUT -> {
             item {
               TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver") {}
+              TvSelectableRow(stringResource(R.string.update_check), tag = "abt_check_update") { onCheckForUpdates() }
               TvSelectableRow(stringResource(R.string.terms_title), tag = "abt_terms") { showTermsViewer = true }
               TvSelectableRow(stringResource(R.string.privacy_policy), tag = "abt_privacy") {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/tiviplayer/privacy"))) }
