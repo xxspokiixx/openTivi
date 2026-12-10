@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -73,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.FocusRequester
@@ -85,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +159,16 @@ fun MoviesScreen(
   }
   val cardFocus = remember(filteredMovies) { List(filteredMovies.size) { FocusRequester() } }
   var focusedIndex by remember { mutableIntStateOf(0) }
+  val gridState = rememberLazyGridState()
+  var pendingFocus by remember { mutableIntStateOf(-1) }
+  LaunchedEffect(pendingFocus) {
+    if (pendingFocus >= 0) {
+      gridState.animateScrollToItem(pendingFocus)
+      delay(100)
+      runCatching { cardFocus.getOrNull(pendingFocus)?.requestFocus() }
+      pendingFocus = -1
+    }
+  }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_movies), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
@@ -195,12 +208,13 @@ fun MoviesScreen(
           ) {
             val next = focusedIndex + 5
             focusedIndex = next
-            cardFocus[next].requestFocus()
+            pendingFocus = next
             true
           } else false
         },
       ) {
         LazyVerticalGrid(
+          state = gridState,
           columns = GridCells.Fixed(5),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -254,6 +268,16 @@ fun ShowsScreen(
   }
   val cardFocus = remember(filteredSeries) { List(filteredSeries.size) { FocusRequester() } }
   var focusedIndex by remember { mutableIntStateOf(0) }
+  val gridState = rememberLazyGridState()
+  var pendingFocus by remember { mutableIntStateOf(-1) }
+  LaunchedEffect(pendingFocus) {
+    if (pendingFocus >= 0) {
+      gridState.animateScrollToItem(pendingFocus)
+      delay(100)
+      runCatching { cardFocus.getOrNull(pendingFocus)?.requestFocus() }
+      pendingFocus = -1
+    }
+  }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_shows), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
@@ -293,12 +317,13 @@ fun ShowsScreen(
           ) {
             val next = focusedIndex + 5
             focusedIndex = next
-            cardFocus[next].requestFocus()
+            pendingFocus = next
             true
           } else false
         },
       ) {
         LazyVerticalGrid(
+          state = gridState,
           columns = GridCells.Fixed(5),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
