@@ -301,6 +301,12 @@
     <!-- About -->
     <string name="about_app">Sobre openTivi</string>
     <string name="version_label">Versión</string>
+    <string name="update_available">Actualización disponible</string>
+    <string name="update_message">openTivi %1$s está disponible. ¿Descargar e instalar ahora?</string>
+    <string name="update_install">Instalar actualización</string>
+    <string name="update_later">Después</string>
+    <string name="update_downloading">Descargando actualización…</string>
+    <string name="update_failed">No se pudo descargar. Se abrirá la página de la versión.</string>
     <string name="privacy_policy">Política de privacidad</string>
 
     <!-- Common Actions -->

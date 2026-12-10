@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +31,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -69,7 +73,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +92,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.db.MovieEntity
 import com.example.data.db.SeriesEntity
+import com.example.ui.ALL_CATEGORIES_ID
 import com.example.ui.ActiveOverlay
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
@@ -102,9 +109,14 @@ fun MoviesScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val selectedCatId = uiState.session.selectedMovieCategoryId
+  val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
+    ALL_CATEGORIES_ID -> null
+    null -> uiState.movieCategories.firstOrNull()?.id
+    else -> chosen
+  }
   val filteredMovies = remember(uiState.movies, selectedCatId) {
-    if (selectedCatId == null) uiState.movies else uiState.movies.filter { it.categoryId == selectedCatId }
+    if (selectedCatId == null) uiState.movies
+    else uiState.movies.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
   }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
@@ -117,7 +129,7 @@ fun MoviesScreen(
     ) {
       FilterChip(
         selected = selectedCatId == null,
-        onClick = { viewModel.selectMovieCategory(null) },
+        onClick = { viewModel.selectMovieCategory(ALL_CATEGORIES_ID) },
         label = { Text(stringResource(R.string.all_movies)) },
         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
       )
@@ -175,9 +187,14 @@ fun ShowsScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val selectedCatId = uiState.session.selectedSeriesCategoryId
+  val selectedCatId = when (val chosen = uiState.session.selectedSeriesCategoryId) {
+    ALL_CATEGORIES_ID -> null
+    null -> uiState.seriesCategories.firstOrNull()?.id
+    else -> chosen
+  }
   val filteredSeries = remember(uiState.series, selectedCatId) {
-    if (selectedCatId == null) uiState.series else uiState.series.filter { it.categoryId == selectedCatId }
+    if (selectedCatId == null) uiState.series
+    else uiState.series.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
   }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
@@ -190,7 +207,7 @@ fun ShowsScreen(
     ) {
       FilterChip(
         selected = selectedCatId == null,
-        onClick = { viewModel.selectSeriesCategory(null) },
+        onClick = { viewModel.selectSeriesCategory(ALL_CATEGORIES_ID) },
         label = { Text(stringResource(R.string.all_shows)) },
         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent, selectedLabelColor = Color.White),
       )
@@ -394,76 +411,83 @@ fun MyListScreen(
   val favChannels = remember(uiState.channels) { uiState.channels.filter { it.isFavorite } }
   val favMovies = remember(uiState.movies) { uiState.movies.filter { it.isFavorite } }
   val favSeries = remember(uiState.series) { uiState.series.filter { it.isFavorite } }
+  val watchLabel = stringResource(R.string.watch)
 
-  LazyColumn(
-    modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .background(palette.windowBg)
+      .verticalScroll(rememberScrollState())
+      .padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    item {
-      Text(stringResource(R.string.nav_my_list), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
-    }
+    Text(stringResource(R.string.nav_my_list), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
 
-    item {
-      Text(stringResource(R.string.favorites), style = MaterialTheme.typography.titleMedium, color = palette.accentLight)
-    }
     if (favChannels.isEmpty()) {
-      item { Text(stringResource(R.string.no_channels), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
-    } else {
-      items(favChannels, key = { "fav_ch_${it.id}" }) { ch ->
-        TvSelectableRow(
-          title = ch.displayName,
-          subtitle = stringResource(R.string.watch),
-          tag = "mylist_ch_${ch.id}",
-          onClick = { viewModel.playChannel(ch, goFullscreen = true) },
-        )
-      }
+      Text(stringResource(R.string.no_channels), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
+    SearchResultSection(
+      title = "${stringResource(R.string.favorites)} Â· ${stringResource(R.string.channels_section)}",
+      items = favChannels,
+      id = { it.id },
+      tagPrefix = "mylist_ch",
+      imageUrl = { it.logo },
+      label = { it.displayName },
+      subtitle = { watchLabel },
+      onClick = { viewModel.playChannel(it, goFullscreen = true) },
+    )
 
-    item { HorizontalDivider(color = palette.dividerStrong) }
-    item { Text(stringResource(R.string.my_movies), style = MaterialTheme.typography.titleMedium, color = palette.accentLight) }
     if (favMovies.isEmpty()) {
-      item { Text(stringResource(R.string.no_movies), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
-    } else {
-      items(favMovies, key = { "fav_mv_${it.id}" }) { m ->
-        TvSelectableRow(title = m.name, subtitle = m.year, tag = "mylist_mv_${m.id}", onClick = { viewModel.inspectMovie(m) })
-      }
+      Text(stringResource(R.string.no_movies), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
+    SearchResultSection(
+      title = stringResource(R.string.my_movies),
+      items = favMovies,
+      id = { it.id },
+      tagPrefix = "mylist_mv",
+      imageUrl = { it.image },
+      label = { it.name },
+      subtitle = { it.year },
+      onClick = { viewModel.inspectMovie(it) },
+    )
 
-    item { HorizontalDivider(color = palette.dividerStrong) }
-    item { Text(stringResource(R.string.my_shows), style = MaterialTheme.typography.titleMedium, color = palette.accentLight) }
     if (favSeries.isEmpty()) {
-      item { Text(stringResource(R.string.no_shows), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
-    } else {
-      items(favSeries, key = { "fav_sr_${it.id}" }) { s ->
-        TvSelectableRow(title = s.name, subtitle = s.year, tag = "mylist_sr_${s.id}", onClick = { viewModel.inspectSeries(s) })
-      }
+      Text(stringResource(R.string.no_shows), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
+    SearchResultSection(
+      title = stringResource(R.string.my_shows),
+      items = favSeries,
+      id = { it.id },
+      tagPrefix = "mylist_sr",
+      imageUrl = { it.image },
+      label = { it.name },
+      subtitle = { it.year },
+      onClick = { viewModel.inspectSeries(it) },
+    )
 
-    item { HorizontalDivider(color = palette.dividerStrong) }
-    item {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.watch_history), style = MaterialTheme.typography.titleMedium, color = palette.accentLight)
-        if (uiState.history.isNotEmpty()) {
-          TextButton(onClick = { viewModel.clearWatchHistory() }) {
-            Text(stringResource(R.string.clear_history), color = palette.danger)
-          }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+      Text(stringResource(R.string.watch_history), style = MaterialTheme.typography.titleMedium, color = palette.accentLight)
+      if (uiState.history.isNotEmpty()) {
+        TextButton(onClick = { viewModel.clearWatchHistory() }) {
+          Text(stringResource(R.string.clear_history), color = palette.danger)
         }
       }
     }
     if (uiState.history.isEmpty()) {
-      item { Text(stringResource(R.string.no_history), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall) }
-    } else {
-      items(uiState.history, key = { "hist_${it.id}" }) { item ->
-        TvSelectableRow(
-          title = item.channelName,
-          subtitle = item.programTitle,
-          tag = "mylist_hist_${item.id}",
-          onClick = {
-            uiState.channels.find { it.id == item.channelId }?.let { viewModel.playChannel(it, goFullscreen = true) }
-          },
-        )
-      }
+      Text(stringResource(R.string.no_history), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
+    SearchResultSection(
+      title = stringResource(R.string.watch_history),
+      items = uiState.history,
+      id = { it.id },
+      tagPrefix = "mylist_hist",
+      imageUrl = { it.channelLogo },
+      label = { it.programTitle },
+      subtitle = { it.channelName },
+      onClick = { entry ->
+        uiState.channels.find { it.id == entry.channelId }?.let { viewModel.playChannel(it, goFullscreen = true) }
+      },
+    )
   }
 }
 
@@ -628,9 +652,13 @@ fun SearchScreen(
   }
 }
 
-internal fun <T> splitSearchColumns(items: List<T>, perColumn: Int = 5): List<List<T>> =
-  if (items.size <= perColumn) listOf(items) else listOf(items.take(perColumn), items.drop(perColumn))
+internal fun <T> splitSearchPages(
+  items: List<T>,
+  perColumn: Int = 10,
+  columnsPerPage: Int = 2,
+): List<List<List<T>>> = items.chunked(perColumn).chunked(columnsPerPage)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun <T> SearchResultSection(
   title: String,
@@ -644,26 +672,68 @@ private fun <T> SearchResultSection(
 ) {
   if (items.isEmpty()) return
   val palette = LocalTvPalette.current
-  Text(title, color = palette.accentLight, style = MaterialTheme.typography.titleSmall)
-  Spacer(Modifier.height(6.dp))
-  val columns = splitSearchColumns(items)
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  val pages = splitSearchPages(items)
+  val pagerState = rememberPagerState(pageCount = { pages.size })
+  val scope = rememberCoroutineScope()
+
+  Surface(
+    color = palette.accentTranslucent,
+    shape = RoundedCornerShape(6.dp),
+    modifier = Modifier.fillMaxWidth().testTag("${tagPrefix}_section"),
   ) {
-    columns.forEach { part ->
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        part.forEach { item ->
-          SearchResultRow(
-            imageUrl = imageUrl(item),
-            title = label(item),
-            subtitle = subtitle(item),
-            tag = "${tagPrefix}_${id(item)}",
-            onClick = { onClick(item) },
-          )
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Box(
+        modifier = Modifier.size(width = 4.dp, height = 22.dp).background(palette.accent),
+      )
+      Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+      Text("${items.size}", color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+  }
+  Spacer(Modifier.height(6.dp))
+
+  HorizontalPager(
+    state = pagerState,
+    pageSpacing = 8.dp,
+    modifier = Modifier.fillMaxWidth().height(640.dp),
+  ) { page ->
+    Row(
+      modifier = Modifier.fillMaxSize(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      pages[page].forEach { column ->
+        Column(
+          modifier = Modifier.weight(1f).fillMaxHeight(),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          column.forEach { item ->
+            SearchResultRow(
+              imageUrl = imageUrl(item),
+              title = label(item),
+              subtitle = subtitle(item),
+              tag = "${tagPrefix}_${id(item)}",
+              onClick = { onClick(item) },
+            )
+          }
+        }
+      }
+    }
+  }
+  if (pages.size > 1) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      pages.indices.forEach { index ->
+        TextButton(
+          onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+          modifier = Modifier.testTag("${tagPrefix}_page_$index"),
+        ) {
+          Text(if (pagerState.currentPage == index) "●" else "○", color = palette.accentLight)
         }
       }
     }
