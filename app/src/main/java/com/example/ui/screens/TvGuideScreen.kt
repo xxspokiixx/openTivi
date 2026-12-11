@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,7 +77,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -99,6 +103,7 @@ import com.example.ui.GroupSelection
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.theme.LocalTvPalette
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -468,10 +473,6 @@ fun TvGuideScreen(
                       else -> Color.Transparent
                     },
                   )
-                  .border(
-                    if (rowFocused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent),
-                    RoundedCornerShape(4.dp),
-                  )
                   .onFocusChanged { rowFocused = it.isFocused }
                   .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -798,6 +799,13 @@ private fun GroupsSidebarPanel(
   val groups = remember(uiState.groups, prefs.showChannelsFromHiddenGroups) {
     uiState.groups.filter { prefs.showChannelsFromHiddenGroups || it.isVisible }
   }
+  val focusManager = LocalFocusManager.current
+  val firstRowFocus = remember { FocusRequester() }
+  LaunchedEffect(Unit) {
+    delay(150)
+    focusManager.clearFocus()
+    runCatching { firstRowFocus.requestFocus() }
+  }
 
   Column(
     modifier = Modifier
@@ -844,6 +852,7 @@ private fun GroupsSidebarPanel(
             selected = session.groupSelection == GroupSelection.AllChannels,
             isBlocked = false,
             tag = "group_all_channels",
+            focusRequester = firstRowFocus,
             onClick = { onSelectGroup(GroupSelection.AllChannels) },
             onOptions = null,
           )
@@ -893,16 +902,21 @@ private fun GroupSidebarRow(
   tag: String,
   onClick: () -> Unit,
   onOptions: (() -> Unit)?,
+  focusRequester: FocusRequester? = null,
 ) {
   val palette = LocalTvPalette.current
-  val bg = if (selected) palette.selectedItemBg else Color.Transparent
-  val fg = if (selected) palette.selectedItemText else palette.textPrimary
+  var focused by remember { mutableStateOf(false) }
+  val bg = if (focused) palette.accent else if (selected) palette.selectedItemBg else Color.Transparent
+  val fg = if (focused) Color.White else if (selected) palette.selectedItemText else palette.textPrimary
+  val requester = focusRequester ?: FocusRequester()
 
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .minimumInteractiveComponentSize()
       .background(bg)
+      .focusRequester(requester)
+      .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onClick() }
       .padding(horizontal = 14.dp, vertical = 10.dp)

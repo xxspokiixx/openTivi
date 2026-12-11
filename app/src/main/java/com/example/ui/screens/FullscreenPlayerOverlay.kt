@@ -102,11 +102,7 @@ private fun PlaybackControlButton(
     onClick = onClick,
     modifier = modifier
       .onFocusChanged { focused = it.isFocused }
-      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp))
-      .border(
-        if (focused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent),
-        RoundedCornerShape(8.dp),
-      ),
+      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp)),
   ) { content() }
 }
 
@@ -325,7 +321,7 @@ fun FullscreenPlayerOverlay(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconButton(
+            PlaybackControlButton(
               onClick = {
                 when {
                   session.isMultiview -> viewModel.exitMultiview()
@@ -333,9 +329,10 @@ fun FullscreenPlayerOverlay(
                   else -> viewModel.setFullscreen(false)
                 }
               },
+              contentDescription = stringResource(R.string.back),
               modifier = Modifier.testTag("fullscreen_back_button"),
             ) {
-              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = Color.White)
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
             }
             Column {
               Text(
@@ -477,36 +474,37 @@ fun FullscreenPlayerOverlay(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
-              IconButton(
+              PlaybackControlButton(
                 onClick = { modal = FullscreenModal.MPVRX_FILTERS },
+                contentDescription = stringResource(R.string.mpvrx_filters),
                 modifier = Modifier.testTag("player_mpvrx_filters_button"),
               ) {
                 Icon(
                   Icons.Default.Tune,
-                  contentDescription = stringResource(R.string.mpvrx_filters),
+                  contentDescription = null,
                   tint = if (playback.activeEngine == PlayerEngine.MPVRX) palette.accentLight else Color.White,
                 )
               }
-              IconButton(onClick = { modal = FullscreenModal.AUDIO_TRACKS }) {
-                Icon(Icons.Default.Audiotrack, contentDescription = stringResource(R.string.audio_tracks), tint = Color.White)
+              PlaybackControlButton(onClick = { modal = FullscreenModal.AUDIO_TRACKS }, contentDescription = stringResource(R.string.audio_tracks)) {
+                Icon(Icons.Default.Audiotrack, contentDescription = null, tint = Color.White)
               }
-              IconButton(onClick = { modal = FullscreenModal.VIDEO_TRACKS }) {
-                Icon(Icons.Default.Videocam, contentDescription = stringResource(R.string.video_tracks), tint = Color.White)
+              PlaybackControlButton(onClick = { modal = FullscreenModal.VIDEO_TRACKS }, contentDescription = stringResource(R.string.video_tracks)) {
+                Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White)
               }
-              IconButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }) {
-                Icon(Icons.Default.ClosedCaption, contentDescription = stringResource(R.string.closed_captions), tint = Color.White)
+              PlaybackControlButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }, contentDescription = stringResource(R.string.closed_captions)) {
+                Icon(Icons.Default.ClosedCaption, contentDescription = null, tint = Color.White)
               }
-              IconButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }) {
-                Icon(Icons.Default.AspectRatio, contentDescription = stringResource(R.string.display_mode), tint = Color.White)
+              PlaybackControlButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }, contentDescription = stringResource(R.string.display_mode)) {
+                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White)
               }
-              IconButton(onClick = { modal = FullscreenModal.SPEED }) {
-                Icon(Icons.Default.Speed, contentDescription = stringResource(R.string.playback_speed), tint = Color.White)
+              PlaybackControlButton(onClick = { modal = FullscreenModal.SPEED }, contentDescription = stringResource(R.string.playback_speed)) {
+                Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White)
               }
-              IconButton(onClick = { modal = FullscreenModal.SLEEP_TIMER }) {
-                Icon(Icons.Default.Bedtime, contentDescription = stringResource(R.string.sleep_timer), tint = Color.White)
+              PlaybackControlButton(onClick = { modal = FullscreenModal.SLEEP_TIMER }, contentDescription = stringResource(R.string.sleep_timer)) {
+                Icon(Icons.Default.Bedtime, contentDescription = null, tint = Color.White)
               }
               if (!session.isVodFullscreen && playingChannel != null) {
-                IconButton(
+                PlaybackControlButton(
                   onClick = {
                     val running = activeRecording
                     if (running != null) {
@@ -520,14 +518,15 @@ fun FullscreenPlayerOverlay(
                       )
                     }
                   },
+                  contentDescription = stringResource(if (activeRecording != null) R.string.stop_recording else R.string.record),
                 ) {
                   Icon(
                     imageVector = if (activeRecording != null) Icons.Default.Stop else Icons.Default.FiberManualRecord,
-                    contentDescription = stringResource(if (activeRecording != null) R.string.stop_recording else R.string.record),
+                    contentDescription = null,
                     tint = palette.danger,
                   )
                 }
-                IconButton(
+                PlaybackControlButton(
                   onClick = {
                     if (session.isMultiview && session.multiviewChannelIds.size >= 4) {
                       viewModel.exitMultiview()
@@ -535,19 +534,20 @@ fun FullscreenPlayerOverlay(
                       modal = FullscreenModal.MULTIVIEW_ADD_PICKER
                     }
                   },
+                  contentDescription = stringResource(R.string.multiview),
                   modifier = Modifier.testTag("player_multiview_button"),
                 ) {
                   Icon(
                     Icons.Default.GridView,
-                    contentDescription = stringResource(R.string.multiview),
+                    contentDescription = null,
                     tint = if (session.isMultiview) palette.accentLight else Color.White,
                   )
                 }
               }
-              IconButton(onClick = onEnterPip) {
-                Icon(Icons.Default.PictureInPictureAlt, contentDescription = stringResource(R.string.pip_mode), tint = Color.White)
+              PlaybackControlButton(onClick = onEnterPip, contentDescription = stringResource(R.string.pip_mode)) {
+                Icon(Icons.Default.PictureInPictureAlt, contentDescription = null, tint = Color.White)
               }
-              IconButton(
+              PlaybackControlButton(
                 onClick = {
                   val url = if (session.isVodFullscreen) session.currentVodUrl else playingChannel?.url.orEmpty()
                   val title = if (session.isVodFullscreen) session.currentVodTitle else playingChannel?.displayName.orEmpty()
@@ -555,12 +555,16 @@ fun FullscreenPlayerOverlay(
                     viewModel.showStatus("No external players found for this format")
                   }
                 },
+                contentDescription = stringResource(R.string.open_in_external_player),
               ) {
-                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.open_in_external_player), tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White)
               }
               if (playingChannel != null && !session.isVodFullscreen) {
-                IconButton(onClick = { viewModel.openChannelOptions(playingChannel.id) }) {
-                  Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.channel_options), tint = Color.White)
+                PlaybackControlButton(
+                  onClick = { viewModel.openChannelOptions(playingChannel.id) },
+                  contentDescription = stringResource(R.string.channel_options),
+                ) {
+                  Icon(Icons.Default.MoreVert, contentDescription = null, tint = Color.White)
                 }
               }
             }

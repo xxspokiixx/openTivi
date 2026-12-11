@@ -311,7 +311,6 @@ fun TvSelectableRow(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .border(if (focused) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent), RoundedCornerShape(6.dp))
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onClick() }
