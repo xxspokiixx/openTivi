@@ -1,7 +1,14 @@
 package com.example.strorrent
 
+import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URL
 import java.net.URLEncoder
 
@@ -37,6 +44,16 @@ object StremioClient {
   private const val SPANISH_STREAMS = "https://965d83ef8484-stremio-latino.baby-beamup.club"
   private const val TORRENTIO = "https://torrentio.strem.fun"
 
+  val GENRES = listOf(
+    "Acción" to "Action", "Aventura" to "Adventure", "Animación" to "Animation",
+    "Biografía" to "Biography", "Comedia" to "Comedy", "Crimen" to "Crime",
+    "Documental" to "Documentary", "Drama" to "Drama", "Familia" to "Family",
+    "Fantasía" to "Fantasy", "Historia" to "History", "Terror" to "Horror",
+    "Misterio" to "Mystery", "Romance" to "Romance", "Ciencia ficción" to "Sci-Fi",
+    "Deportes" to "Sport", "Suspenso" to "Thriller", "Guerra" to "War",
+    "Western" to "Western",
+  )
+
   private fun get(path: String): JSONObject? = try {
     val text = URL(path).openStream().bufferedReader().use { it.readText() }
     JSONObject(text)
@@ -67,6 +84,62 @@ object StremioClient {
 
   fun byGenre(type: String, genre: String): List<StremioMeta> =
     parseMetas(get("$CINEMETA/catalog/$type/top/genre=$genre.json")?.optJSONArray("metas"), type)
+
+  /** All category catalogs, fetched in parallel. Order: Popular, Estrenos, then genres A-Z. */
+  suspend fun fetchCatalogs(type: String): List<Pair<String, List<StremioMeta>>> = coroutineScope {
+    val jobs = mutableListOf<kotlinx.coroutines.Deferred<Pair<String, List<StremioMeta>>>>()
+    val popularTitle = if (type == "series") "Popular series" else "Popular movies"
+    jobs += async(Dispatchers.IO) { popularTitle to popular(type) }
+    jobs += async(Dispatchers.IO) { "Estrenos" to newReleases(type) }
+    GENRES.forEach { (label, genre) ->
+      jobs += async(Dispatchers.IO) { label to byGenre(type, genre) }
+    }
+    jobs.mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.second.isNotEmpty() }
+  }
+
+  private fun cacheFile(context: Context, type: String) =
+    File(context.filesDir, "strorrent_catalogs_$type.json")
+
+  /** Cached catalogs younger than 12 h, or null. */
+  fun readCache(context: Context, type: String): List<Pair<String, List<StremioMeta>>>? {
+    val file = cacheFile(context, type)
+    if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 12 * 3600_000L) return null
+    return runCatching {
+      val root = JSONObject(file.readText())
+      val arr = root.optJSONArray("catalogs") ?: return null
+      (0 until arr.length()).mapNotNull { i ->
+        val o = arr.getJSONObject(i)
+        val items = o.optJSONArray("items") ?: return@mapNotNull null
+        val metas = (0 until items.length()).map { j ->
+          val m = items.getJSONObject(j)
+          StremioMeta(
+            m.optString("imdbId"), m.optString("name"), m.optString("year"),
+            m.optString("type"), m.optString("poster"),
+          )
+        }
+        o.optString("title") to metas
+      }
+    }.getOrNull()
+  }
+
+  fun writeCache(context: Context, type: String, catalogs: List<Pair<String, List<StremioMeta>>>) {
+    runCatching {
+      val arr = JSONArray()
+      catalogs.forEach { (title, items) ->
+        val o = JSONObject().put("title", title)
+        val itemArr = JSONArray()
+        items.forEach { m ->
+          itemArr.put(
+            JSONObject()
+              .put("imdbId", m.imdbId).put("name", m.name).put("year", m.year)
+              .put("type", m.type).put("poster", m.poster),
+          )
+        }
+        arr.put(o.put("items", itemArr))
+      }
+      cacheFile(context, type).writeText(JSONObject().put("catalogs", arr).toString())
+    }
+  }
 
   fun search(query: String, type: String): List<StremioMeta> {
     val path = "$CINEMETA/catalog/$type/top/search=${URLEncoder.encode(query.trim(), "UTF-8")}.json"

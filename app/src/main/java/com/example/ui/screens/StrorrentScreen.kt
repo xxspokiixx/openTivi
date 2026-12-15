@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -58,28 +61,6 @@ private enum class StrorrentDialog { EPISODES, STREAMS }
 
 private data class StrorrentCatalog(val title: String, val all: List<StremioMeta>)
 
-private val STRORRENT_GENRES = listOf(
-  "Acción" to "Action",
-  "Aventura" to "Adventure",
-  "Animación" to "Animation",
-  "Biografía" to "Biography",
-  "Comedia" to "Comedy",
-  "Crimen" to "Crime",
-  "Documental" to "Documentary",
-  "Drama" to "Drama",
-  "Familia" to "Family",
-  "Fantasía" to "Fantasy",
-  "Historia" to "History",
-  "Terror" to "Horror",
-  "Misterio" to "Mystery",
-  "Romance" to "Romance",
-  "Ciencia ficción" to "Sci-Fi",
-  "Deportes" to "Sport",
-  "Suspenso" to "Thriller",
-  "Guerra" to "War",
-  "Western" to "Western",
-)
-
 @Composable
 fun StrorrentScreen(
   viewModel: TvPlayerViewModel,
@@ -111,18 +92,12 @@ fun StrorrentScreen(
   var expanded by remember { mutableStateOf<StrorrentCatalog?>(null) }
   LaunchedEffect(type) {
     catalogs = emptyList()
-    withContext(Dispatchers.IO) {
-      val loaded = mutableListOf<StrorrentCatalog>()
-      fun add(title: String, items: List<StremioMeta>) {
-        if (items.isEmpty()) return
-        loaded += StrorrentCatalog(title, items)
-        catalogs = loaded.toList()
-      }
-      val popularTitle = if (type == "series") "Popular series" else "Popular movies"
-      add(popularTitle, StremioClient.popular(type))
-      add("Estrenos", StremioClient.newReleases(type))
-      STRORRENT_GENRES.forEach { (label, genre) -> add(label, StremioClient.byGenre(type, genre)) }
-    }
+    // Show the cached catalogs immediately; refresh in the background.
+    val cached = withContext(Dispatchers.IO) { StremioClient.readCache(context, type) }
+    if (!cached.isNullOrEmpty()) catalogs = cached.map { StrorrentCatalog(it.first, it.second) }
+    val fresh = StremioClient.fetchCatalogs(type)
+    catalogs = fresh.map { StrorrentCatalog(it.first, it.second) }
+    withContext(Dispatchers.IO) { StremioClient.writeCache(context, type, fresh) }
   }
   LaunchedEffect(query, type) {
     results = if (query.isBlank()) {
@@ -277,6 +252,7 @@ fun StrorrentScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (s == selectedSeason) palette.logoBlue else palette.panelBg)
                     .clickable { selectedSeason = s }
+                    .focusable()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                   Text("T$s", color = if (s == selectedSeason) palette.windowBg else palette.textPrimary)
@@ -284,54 +260,61 @@ fun StrorrentScreen(
               }
             }
             Spacer(Modifier.height(8.dp))
-            seriesEpisodes.filter { it.season == selectedSeason }.forEach { ep ->
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clickable {
-                    season = ep.season
-                    episode = ep.number
-                    dialogMode = StrorrentDialog.STREAMS
-                  }
-                  .padding(vertical = 6.dp),
-              ) {
-                Text(
-                  "E${ep.number} — ${ep.title}",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = palette.textPrimary,
-                )
+            val episodes = seriesEpisodes.filter { it.season == selectedSeason }
+            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+              items(episodes, key = { it.id }) { ep ->
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                      season = ep.season
+                      episode = ep.number
+                      dialogMode = StrorrentDialog.STREAMS
+                    }
+                    .focusable()
+                    .padding(vertical = 6.dp),
+                ) {
+                  Text(
+                    "E${ep.number} — ${ep.title}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary,
+                  )
+                }
               }
             }
           } else {
             if (loading) Text("Loading streams...", color = palette.textSecondary)
             if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.error)
-            streams.take(40).forEach { stream ->
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clickable {
-                    meta = null
-                    scope.launch {
-                      val url = if (stream.url != null) {
-                        stream.url
-                      } else {
-                        status = "Downloading torrent..."
-                        TorrentStreamBridge.resolve(context, stream)
+            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+              items(streams.take(40), key = { it.infoHash ?: it.title }) { stream ->
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                      meta = null
+                      scope.launch {
+                        val url = if (stream.url != null) {
+                          stream.url
+                        } else {
+                          status = "Downloading torrent..."
+                          TorrentStreamBridge.resolve(context, stream)
+                        }
+                        if (url != null) viewModel.playVodUrl(url, current.name)
+                        else status = "Could not resolve this stream"
                       }
-                      if (url != null) viewModel.playVodUrl(url, current.name)
-                      else status = "Could not resolve this stream"
                     }
-                  }
-                  .padding(vertical = 8.dp),
-              ) {
-                Text(stream.name, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
-                Text(
-                  stream.title.take(120),
-                  style = MaterialTheme.typography.bodySmall,
-                  color = palette.textSecondary,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                    .focusable()
+                    .padding(vertical = 8.dp),
+                ) {
+                  Text(stream.name, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                  Text(
+                    stream.title.take(120),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
             }
           }
