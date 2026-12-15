@@ -627,11 +627,12 @@ private fun TiviPlayerRoot(
       }
     }
 
-    // First-Launch Terms of Use Acceptance
-    if (!prefs.termsAcceptedOnce && prefs.acceptedTermsOfUseVersion < 1) {
+    // Clean-install-only terms dialog: never again after it has been shown once, including updates.
+    val showTerms = !prefs.termsDialogShownOnce && !prefs.termsAcceptedOnce && prefs.acceptedTermsOfUseVersion < 1
+    if (showTerms) {
       TermsOfUseDialog(
         onAccept = { viewModel.acceptTerms() },
-        onDecline = onExitApp,
+        onDecline = { viewModel.markTermsDialogShown(); onExitApp() },
       )
     }
 

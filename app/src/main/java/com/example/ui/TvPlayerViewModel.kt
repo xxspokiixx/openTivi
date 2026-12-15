@@ -315,6 +315,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun acceptTerms() {
     prefsRepo.setInt("acceptedTermsOfUseVersion", 1)
     prefsRepo.setBoolean("termsAcceptedOnce", true)
+    prefsRepo.setBoolean("termsDialogShownOnce", true)
+  }
+
+  /** The terms dialog is a clean-install-only event: mark it as soon as it is shown. */
+  fun markTermsDialogShown() {
+    prefsRepo.setBoolean("termsDialogShownOnce", true)
   }
 
   fun selectSection(section: MainSection) {

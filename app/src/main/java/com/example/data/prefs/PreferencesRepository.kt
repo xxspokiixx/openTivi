@@ -67,6 +67,7 @@ class PreferencesRepository(context: Context) {
       udpProxy = prefs.getString("udpProxy", "") ?: "",
       acceptedTermsOfUseVersion = prefs.getInt("acceptedTermsOfUseVersion", 0),
       termsAcceptedOnce = prefs.getBoolean("termsAcceptedOnce", false),
+      termsDialogShownOnce = prefs.getBoolean("termsDialogShownOnce", false),
       bufferSize = BufferSizeOption.entries.getOrElse(prefs.getInt("bufferSize", 0)) { BufferSizeOption.SMALL },
       audioDecoder = DecoderMode.entries.find { it.id == prefs.getString("audioDecoder", "hardware") } ?: DecoderMode.HARDWARE,
       videoDecoder = DecoderMode.entries.find { it.id == prefs.getString("videoDecoder", "hardware") } ?: DecoderMode.HARDWARE,
