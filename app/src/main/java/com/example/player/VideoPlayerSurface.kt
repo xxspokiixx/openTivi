@@ -58,6 +58,8 @@ fun VideoPlayerSurface(
         factory = { ctx ->
           SurfaceView(ctx).apply {
             keepScreenOn = true
+            isFocusable = false
+            isFocusableInTouchMode = false
             layoutParams = ViewGroup.LayoutParams(
               ViewGroup.LayoutParams.MATCH_PARENT,
               ViewGroup.LayoutParams.MATCH_PARENT,
@@ -76,6 +78,8 @@ fun VideoPlayerSurface(
           PlayerView(ctx).apply {
             useController = false
             keepScreenOn = true
+            isFocusable = false
+            setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS)
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
             layoutParams = ViewGroup.LayoutParams(
               ViewGroup.LayoutParams.MATCH_PARENT,

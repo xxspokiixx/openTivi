@@ -138,11 +138,8 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
           if (attachedSurface !== holder.surface) return
           hasValidSurface = false
           attachedSurface = null
-          runCatching {
-            mpv?.setPropertyBoolean("pause", true)
-            mpv?.setPropertyString("vo", "null")
-            mpv?.detachSurface()
-          }
+          // Keep decoding/audio alive while the surface moves between fullscreen and the guide.
+          runCatching { mpv?.detachSurface() }
         }
       },
     )

@@ -189,11 +189,40 @@ fun FullscreenPlayerOverlay(
     modifier = modifier
       .fillMaxSize()
       .background(palette.videoBlack)
-      .focusable()
       .onPreviewKeyEvent { keyEvent ->
         if (keyEvent.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
         interactionNonce++
+        if (code == KeyEvent.KEYCODE_MENU) {
+          showOsd = true
+          return@onPreviewKeyEvent true
+        }
+        if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
+          val count = session.multiviewChannelIds.size
+          when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+              viewModel.selectMultiviewSlot((session.activeMultiviewSlot - 1 + count) % count)
+              return@onPreviewKeyEvent true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+              viewModel.selectMultiviewSlot((session.activeMultiviewSlot + 1) % count)
+              return@onPreviewKeyEvent true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+              viewModel.toggleEnlargeMultiviewSlot(session.activeMultiviewSlot)
+              return@onPreviewKeyEvent true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+              swapTargetSlot = session.activeMultiviewSlot
+              modal = FullscreenModal.MULTIVIEW_SWAP_PICKER
+              return@onPreviewKeyEvent true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+              viewModel.toggleMultiviewSlotPlay(session.activeMultiviewSlot)
+              return@onPreviewKeyEvent true
+            }
+          }
+        }
         if (!showOsd && !session.isMultiview) {
           when (code) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -235,6 +264,10 @@ fun FullscreenPlayerOverlay(
             else -> false
           }
         } else {
+          if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !showOsd) {
+            showOsd = true
+            return@onPreviewKeyEvent true
+          }
           when (code) {
             KeyEvent.KEYCODE_MEDIA_PLAY,
             KeyEvent.KEYCODE_MEDIA_PAUSE,
@@ -267,6 +300,9 @@ fun FullscreenPlayerOverlay(
       },
   ) {
     val isLandscape = maxWidth >= maxHeight
+    val overlayFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { overlayFocus.requestFocus() } }
+    Box(modifier = Modifier.size(1.dp).focusable().focusRequester(overlayFocus))
 
     if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
       MultiviewGrid(
@@ -275,7 +311,7 @@ fun FullscreenPlayerOverlay(
         activeSlot = session.activeMultiviewSlot,
         enlargedSlot = session.enlargedMultiviewSlot,
         isLandscape = isLandscape,
-        showControls = showOsd,
+        showControls = true,
         primaryPlayer = primaryPlayer,
         primaryEngine = playback.activeEngine,
         mpvController = viewModel.playerController.mpvController,

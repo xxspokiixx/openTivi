@@ -104,6 +104,36 @@ class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
   private var isInPipState by mutableStateOf(false)
   private var videoBoundsRect: Rect? = null
+
+  // Multiview tiles host native surfaces that keep Android focus; handle DPAD at Activity level.
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_DOWN) {
+      val s = viewModel.uiState.value.session
+      if (s.isFullscreen && s.isMultiview && s.multiviewChannelIds.size >= 2) {
+        val count = s.multiviewChannelIds.size
+        when (event.keyCode) {
+          KeyEvent.KEYCODE_DPAD_LEFT -> {
+            viewModel.selectMultiviewSlot((s.activeMultiviewSlot - 1 + count) % count)
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            viewModel.selectMultiviewSlot((s.activeMultiviewSlot + 1) % count)
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_UP -> {
+            viewModel.toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+            viewModel.toggleMultiviewSlotPlay(s.activeMultiviewSlot)
+            return true
+          }
+        }
+      }
+    }
+    return super.dispatchKeyEvent(event)
+  }
+
   private val requestLocationPermissions = registerForActivityResult(
     ActivityResultContracts.RequestMultiplePermissions(),
   ) { DrivingGuard.start(this) }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,8 +91,12 @@ fun MultiviewGrid(
 ) {
   val palette = LocalTvPalette.current
   val slots = channelIds.indices.toList()
+  val gridFocus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { runCatching { gridFocus.requestFocus() } }
 
   Box(modifier = modifier.fillMaxSize().background(palette.videoBlack)) {
+    // Invisible anchor: DPAD then reaches the tiles and their action buttons.
+    Box(modifier = Modifier.size(1.dp).focusable().focusRequester(gridFocus))
     if (enlargedSlot != null && enlargedSlot in slots) {
       val otherSlots = slots.filter { it != enlargedSlot }
       if (isLandscape) {
