@@ -24,6 +24,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
+import com.example.R
+import com.example.auto.DrivingGuard
 import com.example.data.prefs.AppPreferences
 import com.example.data.prefs.DecoderMode
 import com.example.data.prefs.DisplayMode
@@ -110,6 +112,7 @@ class PlayerController(private val context: Context) {
   private var retriedFallbackUrlFor: String? = null
 
   init {
+    DrivingGuard.start(context)
     scope.launch {
       mpvController.snapshot.collect { snap ->
         if (_uiState.value.activeEngine == PlayerEngine.MPVRX) {
@@ -408,6 +411,10 @@ class PlayerController(private val context: Context) {
     isFallbackRetry: Boolean = false,
   ) {
     if (url.isBlank()) return
+    if (DrivingGuard.isGuarded(prefs)) {
+      _uiState.update { it.copy(errorMessage = context.getString(R.string.video_disabled_while_driving)) }
+      return
+    }
     if (!isFallbackRetry) {
       retriedFallbackUrlFor = null
     }
@@ -598,6 +605,15 @@ class PlayerController(private val context: Context) {
     progressJob?.cancel()
     progressJob = scope.launch {
       while (isActive) {
+        lastPrefs?.let { prefs ->
+          if (DrivingGuard.isGuarded(prefs)) {
+            if (_exoPlayer?.isPlaying == true) _exoPlayer?.pause()
+            mpvController.pause()
+            _uiState.update {
+              it.copy(isPlaying = false, errorMessage = context.getString(R.string.video_disabled_while_driving))
+            }
+          }
+        }
         if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
           val p = _exoPlayer
           if (p != null) {

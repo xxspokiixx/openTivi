@@ -166,6 +166,8 @@ data class AppPreferences(
   val mpvToneMapping: MpvToneMapping = MpvToneMapping.AUTO,
   val mpvDeinterlace: Boolean = false,
   val mpvHwDec: String = "auto-copy-safe",
+  val videoInMotion: Boolean = false,
+  val videoMotionThresholdKmh: Int = 1,
 
   // EPG
   val epgPastDaysToKeep: Int = 7,

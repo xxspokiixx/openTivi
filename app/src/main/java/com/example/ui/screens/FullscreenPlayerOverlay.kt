@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -75,6 +76,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.auto.DrivingGuard
+import com.example.auto.VideoMotionGuard
 import com.example.data.db.ChannelEntity
 import com.example.data.prefs.PlayerEngine
 import com.example.player.VideoPlayerSurface
@@ -120,6 +123,8 @@ fun FullscreenPlayerOverlay(
   val prefs = uiState.prefs
   val session = uiState.session
   val playback = uiState.playback
+  val guardedSpeed by DrivingGuard.speedMetersPerSecond.collectAsState()
+  val drivingGuardActive = VideoMotionGuard.isGuarded(guardedSpeed, prefs.videoInMotion, prefs.videoMotionThresholdKmh)
 
   BackHandler {
     when {
@@ -310,6 +315,20 @@ fun FullscreenPlayerOverlay(
         prefs = prefs,
         modifier = Modifier.fillMaxSize(),
       )
+    }
+
+    if (drivingGuardActive) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = stringResource(R.string.video_disabled_while_driving),
+          color = Color.White,
+        )
+      }
     }
 
     // OSD Info & Controls Overlay

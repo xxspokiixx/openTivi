@@ -96,6 +96,8 @@ class PreferencesRepository(context: Context) {
       mpvToneMapping = MpvToneMapping.entries.find { it.id == prefs.getString("mpvToneMapping", "auto") } ?: MpvToneMapping.AUTO,
       mpvDeinterlace = prefs.getBoolean("mpvDeinterlace", false),
       mpvHwDec = prefs.getString("mpvHwDec", "auto-copy-safe") ?: "auto-copy-safe",
+      videoInMotion = prefs.getBoolean("videoInMotion", false),
+      videoMotionThresholdKmh = prefs.getInt("videoMotionThresholdKmh", 1),
       epgPastDaysToKeep = prefs.getInt("epgPastDaysToKeep", 7),
       shouldStoreProgramDescriptions = prefs.getBoolean("shouldStoreProgramDescriptions", true),
       epgUpdateIntervalHours = prefs.getInt("epgUpdateIntervalHours", 0),
