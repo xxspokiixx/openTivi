@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
@@ -55,7 +56,12 @@ object StremioClient {
   )
 
   private fun get(path: String): JSONObject? = try {
-    val text = URL(path).openStream().bufferedReader().use { it.readText() }
+    val conn = URL(path).openConnection() as HttpURLConnection
+    conn.connectTimeout = 10_000
+    conn.readTimeout = 20_000
+    conn.setRequestProperty("User-Agent", "openTivi/1.0")
+    val text = conn.inputStream.bufferedReader().use { it.readText() }
+    conn.disconnect()
     JSONObject(text)
   } catch (t: Throwable) {
     Log.e(TAG, "GET $path failed", t)
@@ -202,6 +208,14 @@ object StremioClient {
         if (languageAllowed(s) && (s.url != null || s.infoHash != null)) out += s
       }
     }
-    return out
+    // Lighter streams first: 4K/HDR sources buffer too slowly for sequential torrent playback.
+    return out.sortedBy {
+      when {
+        it.title.contains("720", true) || it.title.contains("480", true) -> 0
+        it.title.contains("1080", true) -> 1
+        it.title.contains("4K", true) || it.title.contains("2160", true) || it.title.contains("HDR", true) -> 3
+        else -> 2
+      }
+    }
   }
 }

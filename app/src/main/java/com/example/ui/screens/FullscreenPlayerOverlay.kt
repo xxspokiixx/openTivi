@@ -122,11 +122,7 @@ fun FullscreenPlayerOverlay(
   val prefs = uiState.prefs
   val session = uiState.session
   val playback = uiState.playback
-  val drivingGuardActive = VideoMotionGuard.isGuarded(
-    DrivingGuard.currentSpeedMetersPerSecond(),
-    prefs.videoInMotion,
-    prefs.videoMotionThresholdKmh,
-  )
+  val drivingGuardActive = DrivingGuard.isGuarded(prefs)
 
   BackHandler {
     when {

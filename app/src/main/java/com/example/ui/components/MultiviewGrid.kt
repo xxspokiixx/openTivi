@@ -405,10 +405,7 @@ private fun MultiviewTile(
           overflow = TextOverflow.Ellipsis,
         )
         if (showControls || menuOpen) {
-          IconButton(
-            onClick = onTogglePlay,
-            modifier = Modifier.size(22.dp).testTag("multiview_tile_${slot}_play_pause"),
-          ) {
+          TvTileIcon(onTogglePlay, "multiview_tile_${slot}_play_pause") {
             Icon(
               if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
               contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
@@ -417,7 +414,7 @@ private fun MultiviewTile(
             )
           }
           Spacer(Modifier.width(4.dp))
-          IconButton(onClick = onToggleEnlarge, modifier = Modifier.size(22.dp)) {
+          TvTileIcon(onToggleEnlarge, "multiview_tile_${slot}_enlarge") {
             Icon(
               if (isEnlarged) Icons.Default.FullscreenExit else Icons.Default.ZoomOutMap,
               contentDescription = stringResource(if (isEnlarged) R.string.reduce_screen else R.string.enlarge_screen),
@@ -425,7 +422,7 @@ private fun MultiviewTile(
               modifier = Modifier.size(13.dp),
             )
           }
-          IconButton(onClick = onChangeChannel, modifier = Modifier.size(22.dp)) {
+          TvTileIcon(onChangeChannel, "multiview_tile_${slot}_change") {
             Icon(
               Icons.Default.SwapHoriz,
               contentDescription = stringResource(R.string.change_channel),
@@ -433,7 +430,7 @@ private fun MultiviewTile(
               modifier = Modifier.size(13.dp),
             )
           }
-          IconButton(onClick = onPromoteFullscreen, modifier = Modifier.size(22.dp)) {
+          TvTileIcon(onPromoteFullscreen, "multiview_tile_${slot}_fullscreen") {
             Icon(
               Icons.Default.Fullscreen,
               contentDescription = stringResource(R.string.full_screen),
@@ -441,7 +438,7 @@ private fun MultiviewTile(
               modifier = Modifier.size(13.dp),
             )
           }
-          IconButton(onClick = onRemove, modifier = Modifier.size(22.dp)) {
+          TvTileIcon(onRemove, "multiview_tile_${slot}_remove") {
             Icon(
               Icons.Default.Close,
               contentDescription = stringResource(R.string.remove_screen),
@@ -452,5 +449,25 @@ private fun MultiviewTile(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun TvTileIcon(
+  onClick: () -> Unit,
+  tag: String,
+  content: @Composable () -> Unit,
+) {
+  val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
+  IconButton(
+    onClick = onClick,
+    modifier = Modifier
+      .size(22.dp)
+      .onFocusChanged { focused = it.isFocused }
+      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(4.dp))
+      .testTag(tag),
+  ) {
+    content()
   }
 }

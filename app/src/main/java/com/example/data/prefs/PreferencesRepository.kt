@@ -163,6 +163,16 @@ class PreferencesRepository(context: Context) {
     update { putFloat(key, value) }
   }
 
+  /** Guarantees the one-time terms flag survives an immediate process kill after accepting. */
+  fun commitTermsAccepted() {
+    prefs.edit()
+      .putInt("acceptedTermsOfUseVersion", 1)
+      .putBoolean("termsAcceptedOnce", true)
+      .putBoolean("termsDialogShownOnce", true)
+      .commit()
+    _state.value = loadFromPrefs()
+  }
+
   fun applyMpvPreset(preset: MpvPreset) {
     update {
       putString("mpvPreset", preset.id)

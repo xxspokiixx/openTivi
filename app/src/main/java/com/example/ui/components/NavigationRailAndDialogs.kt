@@ -108,7 +108,10 @@ fun TvNavigationRail(
         .padding(vertical = if (compact) 6.dp else 12.dp, horizontal = 8.dp),
       verticalArrangement = if (compact) Arrangement.Top else Arrangement.SpaceBetween,
     ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+      modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
       // Brand monogram ("tv" / "tivimate") matching runtime observation
       var brandFocused by remember { mutableStateOf(false) }
       Row(
@@ -405,9 +408,9 @@ fun TvSwitchRow(
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  val bg = if (focused) palette.selectedItemBg else Color.Transparent
-  val primaryText = if (focused) palette.selectedItemText else palette.textPrimary
-  val secondaryText = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.accent else Color.Transparent
+  val primaryText = if (focused) Color.White else palette.textPrimary
+  val secondaryText = if (focused) Color.White.copy(alpha = 0.8f) else palette.textSecondary
 
   Row(
     modifier = Modifier

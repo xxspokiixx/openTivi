@@ -2,6 +2,7 @@ package com.example.auto
 
 import android.Manifest
 import android.content.Context
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -24,8 +25,16 @@ object DrivingGuard : LocationListener {
   private val _locationPermissionGranted = MutableStateFlow(false)
   val locationPermissionGranted = _locationPermissionGranted.asStateFlow()
   private var locationManager: LocationManager? = null
+  private var tvDevice = false
 
   fun start(context: Context) {
+    tvDevice = (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+      Configuration.UI_MODE_TYPE_TELEVISION ||
+      context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+    if (tvDevice) {
+      Log.w("DrivingGuard", "TV device: video-in-motion guard disabled")
+      return
+    }
     val manager = locationManager ?: run {
       val hasFinePermission = ContextCompat.checkSelfPermission(
         context,
@@ -44,19 +53,22 @@ object DrivingGuard : LocationListener {
     if (locationManager != null) return
     locationManager = manager
     _locationPermissionGranted.value = true
-    if (hasFinePermission(context)) {
+    val available = runCatching { manager.allProviders }.getOrDefault(emptyList())
+    if (hasFinePermission(context) && LocationManager.GPS_PROVIDER in available) {
       try {
         manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(::onLocationChanged)
         manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
-      } catch (e: SecurityException) {
+      } catch (e: Exception) {
         Log.w("DrivingGuard", "GPS speed source unavailable", e)
       }
     }
-    try {
-      manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.let(::onLocationChanged)
-      manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1_000L, 0f, this)
-    } catch (e: SecurityException) {
-      Log.w("DrivingGuard", "Network speed source unavailable", e)
+    if (LocationManager.NETWORK_PROVIDER in available) {
+      try {
+        manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.let(::onLocationChanged)
+        manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1_000L, 0f, this)
+      } catch (e: Exception) {
+        Log.w("DrivingGuard", "Network speed source unavailable", e)
+      }
     }
   }
 
@@ -80,7 +92,7 @@ object DrivingGuard : LocationListener {
     _speedMetersPerSecond.value
   }
 
-  fun isGuarded(prefs: AppPreferences): Boolean = VideoMotionGuard.isGuarded(
+  fun isGuarded(prefs: AppPreferences): Boolean = if (tvDevice) false else VideoMotionGuard.isGuarded(
     currentSpeedMetersPerSecond(),
     prefs.videoInMotion,
     prefs.videoMotionThresholdKmh,

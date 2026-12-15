@@ -1,6 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,9 +69,17 @@ fun FullscreenModalHost(
 ) {
   if (modal == FullscreenModal.NONE) return
   var pickerQuery by remember { mutableStateOf("") }
-  val pickerChannels = remember(pickerQuery, allChannels) {
-    if (pickerQuery.isBlank()) allChannels
-    else allChannels.filter { it.displayName.contains(pickerQuery.trim(), ignoreCase = true) }
+  var pickerGroup by remember { mutableStateOf<Long?>(null) }
+  val pickerGroups = remember(uiState.groups) {
+    uiState.groups.map { it.id to (it.customName?.takeIf { n -> n.isNotBlank() } ?: it.name) }
+      .distinctBy { it.first }
+  }
+  val pickerChannels = remember(pickerQuery, pickerGroup, allChannels) {
+    val q = pickerQuery.trim()
+    allChannels.filter { ch ->
+      (pickerGroup == null || ch.groupId == pickerGroup) &&
+        (q.isBlank() || ch.displayName.contains(q, ignoreCase = true))
+    }
   }
   if (modal == FullscreenModal.MPVRX_FILTERS) {
     MpvRxFiltersDialog(
@@ -187,6 +203,28 @@ fun FullscreenModalHost(
             }
           }
           FullscreenModal.MULTIVIEW_ADD_PICKER, FullscreenModal.MULTIVIEW_SWAP_PICKER -> {
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              listOf(null to "All").plus(pickerGroups).forEach { (id, label) ->
+                val selected = pickerGroup == id
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) palette.accent else palette.panelBg)
+                    .clickable { pickerGroup = id }
+                    .focusable()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                  Text(
+                    label,
+                    color = if (selected) Color.White else palette.textPrimary,
+                    style = MaterialTheme.typography.bodySmall,
+                  )
+                }
+              }
+            }
             OutlinedTextField(
               value = pickerQuery,
               onValueChange = { pickerQuery = it },

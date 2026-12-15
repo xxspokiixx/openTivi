@@ -73,7 +73,10 @@ data class XugarVodItem(
   val added: String,
 )
 
+private var cachedXugarVod: List<XugarVodItem>? = null
+
 private fun loadXugarVod(context: android.content.Context): List<XugarVodItem> {
+  cachedXugarVod?.let { return it }
   val text = context.assets.open("xugar_vod.json").bufferedReader().use { it.readText() }
   val array = JSONArray(text)
   return (0 until array.length()).map { i ->
@@ -93,7 +96,7 @@ private fun loadXugarVod(context: android.content.Context): List<XugarVodItem> {
       backdrop = o.optString("backdrop"),
       added = o.optString("added"),
     )
-  }
+  }.also { cachedXugarVod = it }
 }
 
 private fun seriesBase(label: String): String =
