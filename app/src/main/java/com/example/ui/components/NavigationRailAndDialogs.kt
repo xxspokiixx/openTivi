@@ -28,9 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
@@ -164,6 +167,42 @@ fun TvNavigationRail(
         compact = compact,
         tag ="nav_tv",
         onClick = { onSelectSection(MainSection.TV) },
+      )
+      NavRailItem(
+        icon = Icons.Default.PlayArrow,
+        label = stringResource(R.string.nav_mihogar),
+        selected = !isSettingsOpen && currentSection == MainSection.MIHOGAR,
+        expanded = isExpanded,
+        compact = compact,
+        tag = "nav_mihogar",
+        onClick = { onSelectSection(MainSection.MIHOGAR) },
+      )
+      NavRailItem(
+        icon = Icons.Default.Star,
+        label = stringResource(R.string.nav_vodxugar),
+        selected = !isSettingsOpen && currentSection == MainSection.VODXUGAR,
+        expanded = isExpanded,
+        compact = compact,
+        tag = "nav_vodxugar",
+        onClick = { onSelectSection(MainSection.VODXUGAR) },
+      )
+      NavRailItem(
+        icon = Icons.Default.Tv,
+        label = stringResource(R.string.nav_seriesxugar),
+        selected = !isSettingsOpen && currentSection == MainSection.SERIESXUGAR,
+        expanded = isExpanded,
+        compact = compact,
+        tag = "nav_seriesxugar",
+        onClick = { onSelectSection(MainSection.SERIESXUGAR) },
+      )
+      NavRailItem(
+        icon = Icons.Default.Download,
+        label = stringResource(R.string.nav_strorrent),
+        selected = !isSettingsOpen && currentSection == MainSection.STRORRENT,
+        expanded = isExpanded,
+        compact = compact,
+        tag = "nav_strorrent",
+        onClick = { onSelectSection(MainSection.STRORRENT) },
       )
       NavRailItem(
         icon = Icons.Default.Movie,

@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 
@@ -40,6 +41,16 @@ class M3uAndXmltvParserTest {
     assertEquals(72, ch.catchupHours)
     assertEquals(1, res.vodItems.size)
     assertEquals("Sample Movie", res.vodItems.first().name)
+  }
+
+  @Test
+  fun `bundled mihogar catalog parses all channels`() {
+    val input = RuntimeEnvironment.getApplication().assets.open("mihogar.m3u")
+    val res = M3uParser.parse(input, "", "")
+    assertTrue(res.channels.size >= 190)
+    assertTrue(res.channels.any { it.groupTitle.equals("Películas", ignoreCase = true) })
+    assertTrue(res.channels.any { it.groupTitle.equals("Series", ignoreCase = true) })
+    assertTrue(res.channels.all { it.url.startsWith("http://") || it.url.startsWith("https://") })
   }
 
   @Test

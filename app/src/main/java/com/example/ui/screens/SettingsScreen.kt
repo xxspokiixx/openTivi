@@ -114,6 +114,8 @@ fun SettingsDrawerOverlay(
   var showMpvFilters by remember { mutableStateOf(false) }
   var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
+  val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
+  var debridKey by remember { mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty()) }
   val drawerFocus = remember { FocusRequester() }
   val focusManager: FocusManager = LocalFocusManager.current
   LaunchedEffect(category) {
@@ -502,6 +504,16 @@ fun SettingsDrawerOverlay(
               TvSwitchRow(stringResource(R.string.require_pin_group_options), checked = prefs.requirePinForGroupOptions, tag = "par_req_grp") {
                 prefsRepo.setBoolean("requirePinForGroupOptions", it)
               }
+              OutlinedTextField(
+                value = debridKey,
+                onValueChange = {
+                  debridKey = it
+                  debridPrefs.edit().putString("realdebrid_key", it.trim()).apply()
+                },
+                singleLine = true,
+                label = { Text("RealDebrid API key (Torrentio)") },
+                modifier = Modifier.fillMaxWidth(),
+              )
             }
           }
 

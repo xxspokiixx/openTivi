@@ -31,7 +31,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import android.app.Activity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -47,6 +49,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -54,7 +59,9 @@ import androidx.core.graphics.toRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
+import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
 import com.example.ui.ActiveOverlay
+import com.example.ui.GroupSelection
 import com.example.ui.MainSection
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.AddEpgSourceDialog
@@ -71,12 +78,16 @@ import com.example.ui.components.TermsOfUseDialog
 import com.example.ui.components.TvNavigationRail
 import com.example.ui.components.UpdateDialog
 import com.example.ui.screens.FullscreenPlayerOverlay
+import com.example.ui.screens.MiHogarScreen
+import com.example.ui.screens.VodXugarScreen
+import com.example.ui.screens.XugarVodKind
 import com.example.ui.screens.MoviesScreen
 import com.example.ui.screens.MyListScreen
 import com.example.ui.screens.RecordingsAndRemindersScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsDrawerOverlay
 import com.example.ui.screens.ShowsScreen
+import com.example.ui.screens.StrorrentScreen
 import com.example.ui.screens.TvGuideScreen
 import com.example.ui.screens.filterAndSortChannels
 import com.example.ui.theme.LocalTvPalette
@@ -217,6 +228,20 @@ private fun TiviPlayerRoot(
   var localPlaylistUri by remember { mutableStateOf<String?>(null) }
   var lastBackPressMs by remember { mutableLongStateOf(0L) }
   var numericChannelBuffer by remember { mutableStateOf("") }
+
+  // Fullscreen playback draws edge to edge; a swipe from the edge brings the bars back transiently.
+  LaunchedEffect(session.isFullscreen) {
+    val window = (context as? Activity)?.window ?: return@LaunchedEffect
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    if (session.isFullscreen) {
+      WindowCompat.setDecorFitsSystemWindows(window, false)
+      controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+      WindowCompat.setDecorFitsSystemWindows(window, true)
+      controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+  }
 
   LaunchedEffect(Unit) { viewModel.checkForUpdates() }
   LaunchedEffect(session.pendingInstallPath) {
@@ -412,6 +437,14 @@ private fun TiviPlayerRoot(
         visibleChannels = visibleChannels,
         allChannels = uiState.channels,
         onEnterPip = onEnterPip,
+        onSystemBarsVisibility = { visible ->
+          val window = (context as? Activity)?.window
+          if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (visible) controller.show(WindowInsetsCompat.Type.systemBars())
+            else controller.hide(WindowInsetsCompat.Type.systemBars())
+          }
+        },
         modifier = Modifier
           .fillMaxSize()
           .onGloballyPositioned { coords ->
@@ -431,11 +464,45 @@ private fun TiviPlayerRoot(
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
           when (session.section) {
-            MainSection.TV -> TvGuideScreen(
-              uiState = uiState,
-              viewModel = viewModel,
-              onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+            MainSection.TV -> {
+              // TV shows only the TV provider's channels; XuGar TV has its own section.
+              val excludedIds = uiState.playlists.filter { it.name == MIHOGAR_PLAYLIST_NAME }.map { it.id }.toSet()
+              val keptIds = uiState.channels.filter { it.playlistId !in excludedIds }.map { it.id }.toSet()
+              val tvState = uiState.copy(
+                playlists = uiState.playlists.filter { it.id !in excludedIds },
+                channels = uiState.channels.filter { it.id in keptIds },
+                groups = uiState.groups.filter { it.playlistId !in excludedIds },
+                history = uiState.history.filter { it.channelId in keptIds },
+                recordings = uiState.recordings.filter { it.channelId in keptIds },
+                reminders = uiState.reminders.filter { it.channelId in keptIds },
+              )
+              // Open on a real category instead of an unwieldy all-channels list.
+              var needsDefaultGroup by remember { mutableStateOf(true) }
+              LaunchedEffect(tvState.groups.size, uiState.session.groupSelection) {
+                if (!needsDefaultGroup || uiState.session.groupSelection != GroupSelection.AllChannels) return@LaunchedEffect
+                val group = tvState.groups.firstOrNull { it.name.equals("CANALES 24/7", true) }
+                  ?: tvState.groups.firstOrNull()
+                if (group != null) {
+                  viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(group.id))
+                  needsDefaultGroup = false
+                }
+              }
+              TvGuideScreen(
+                uiState = tvState,
+                viewModel = viewModel,
+                onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+              )
+            }
+            MainSection.MIHOGAR -> MiHogarScreen(uiState = uiState, viewModel = viewModel)
+            MainSection.VODXUGAR -> VodXugarScreen(
+              kind = XugarVodKind.MOVIES,
+              onPlay = { url, title -> viewModel.playVodUrl(url, title) },
             )
+            MainSection.SERIESXUGAR -> VodXugarScreen(
+              kind = XugarVodKind.SERIES,
+              onPlay = { url, title -> viewModel.playVodUrl(url, title) },
+            )
+            MainSection.STRORRENT -> StrorrentScreen(viewModel = viewModel)
             MainSection.MOVIES -> MoviesScreen(uiState = uiState, viewModel = viewModel)
             MainSection.SHOWS -> ShowsScreen(uiState = uiState, viewModel = viewModel)
             MainSection.RECORDINGS -> RecordingsAndRemindersScreen(
@@ -561,7 +628,7 @@ private fun TiviPlayerRoot(
     }
 
     // First-Launch Terms of Use Acceptance
-    if (prefs.acceptedTermsOfUseVersion < 1) {
+    if (!prefs.termsAcceptedOnce && prefs.acceptedTermsOfUseVersion < 1) {
       TermsOfUseDialog(
         onAccept = { viewModel.acceptTerms() },
         onDecline = onExitApp,

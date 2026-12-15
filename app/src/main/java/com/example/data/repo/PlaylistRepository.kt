@@ -2,6 +2,7 @@ package com.example.data.repo
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.example.data.db.ChannelEntity
 import com.example.data.db.ChannelGroupEntity
 import com.example.data.db.EpisodeEntity
@@ -15,10 +16,10 @@ import com.example.data.db.SearchQueryEntity
 import com.example.data.db.SeriesCategoryEntity
 import com.example.data.db.SeriesEntity
 import com.example.data.db.TvPlayerDatabase
+import com.example.data.network.XtreamApiClient
 import com.example.data.db.TvgChannelEntity
 import com.example.data.db.TvgProgramEntity
 import com.example.data.db.TvgSourceEntity
-import com.example.data.network.XtreamApiClient
 import com.example.data.parser.M3uParser
 import com.example.data.parser.XmltvParser
 import com.example.data.prefs.PreferencesRepository
@@ -28,6 +29,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+
+const val MIHOGAR_PLAYLIST_NAME = "Mi Hogar"
+private const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
 
 class PlaylistRepository(
   private val context: Context,
@@ -74,6 +78,79 @@ class PlaylistRepository(
       syncM3uPlaylist(inserted)
       val finalPlaylist = db.playlistDao().getById(id) ?: inserted
       finalPlaylist
+    }
+  }
+
+  /** Refreshes the provider's SDK-proxied live channels; licenses are reissued every run. */
+  suspend fun syncMihogarLive(playlist: PlaylistEntity): Int = withContext(Dispatchers.IO) {
+    runCatching {
+      val live = com.example.titan.MihogarDirectClient.liveChannels()
+      if (live.isEmpty()) return@runCatching 0
+      var group = db.channelGroupDao().getByPlaylist(playlist.id).firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
+      if (group == null) {
+        val id = db.channelGroupDao().insert(
+          ChannelGroupEntity(playlistId = playlist.id, name = MIHOGAR_LIVE_GROUP, positionInPlaylist = 9999)
+        )
+        group = db.channelGroupDao().getByPlaylist(playlist.id).first { it.id == id }
+      }
+      val existing = db.channelDao().getAll()
+        .filter { it.playlistId == playlist.id && it.url.startsWith("titan://") }
+        .associateBy { it.name }
+      var added = 0
+      live.forEachIndexed { idx, ch ->
+        val enc = java.util.Base64.getUrlEncoder().withoutPadding()
+          .encodeToString(ch.license.toByteArray(Charsets.UTF_8))
+        val url = "titan://${ch.code}?lic=$enc"
+        val current = existing[ch.name]
+        if (current == null) {
+          db.channelDao().insert(
+            ChannelEntity(
+              playlistId = playlist.id, groupId = group.id, name = ch.name, url = url,
+              logo = ch.logo, tvgChNo = idx + 1,
+              positionInPlaylist = 10000 + idx, positionInGroup = idx,
+            )
+          )
+          added++
+        } else if (current.url != url || current.logo != ch.logo) {
+          db.channelDao().update(current.copy(url = url, logo = ch.logo))
+        }
+      }
+      Log.i("MihogarLive", "synced=${live.size} added=$added")
+      added
+    }.getOrElse {
+      Log.e("MihogarLive", "sync failed", it)
+      0
+    }
+  }
+
+  /** Imports the bundled Mi Hogar M3U once, reusing the normal M3U sync path. */
+  suspend fun ensureMiHogarPlaylist(): Result<PlaylistEntity> = withContext(Dispatchers.IO) {
+    runCatching {
+      db.playlistDao().getAll().firstOrNull { it.name == MIHOGAR_PLAYLIST_NAME }?.let { existing ->
+        if (existing.userAgent.isBlank()) {
+          val fixed = existing.copy(userAgent = "Mozilla/5.0")
+          db.playlistDao().update(fixed)
+          syncMihogarLive(fixed)
+          return@runCatching fixed
+        }
+        syncMihogarLive(existing)
+        return@runCatching existing
+      }
+      // The bundled catalog uses direct HLS URLs, so there are no expiring tokens to refresh.
+      val text = context.assets.open("mihogar.m3u").bufferedReader().use { it.readText() }
+      val file = File(context.filesDir, "mihogar.m3u")
+      file.writeText(text)
+      val imported = addM3uPlaylist(
+        name = MIHOGAR_PLAYLIST_NAME,
+        urlOrUri = Uri.fromFile(file).toString(),
+        epgUrl = "",
+        isLocal = true,
+      ).getOrThrow()
+      // These stream hosts reject the default VLC user-agent with HTTP 403.
+      val withUa = imported.copy(userAgent = "Mozilla/5.0")
+      db.playlistDao().update(withUa)
+      syncMihogarLive(withUa)
+      withUa
     }
   }
 
@@ -356,6 +433,23 @@ class PlaylistRepository(
       entity.copy(id = id)
     }
     syncEpgSource(source)
+  }
+
+  /** Xtream playlists get an XMLTV source derived from their credentials when none exists yet. */
+  suspend fun ensureXtreamEpgSources(): Int = withContext(Dispatchers.IO) {
+    var created = 0
+    val known = db.epgDao().getSources().map { it.url }.toSet()
+    db.playlistDao().getAll().filter { it.playlistType == "XTREAM" && it.isEnabled }.forEach { playlist ->
+      val server = playlist.xtreamServer.ifBlank { playlist.url }.trim().trimEnd('/')
+      if (server.isBlank() || playlist.xtreamUsername.isBlank() || playlist.xtreamPassword.isBlank()) return@forEach
+      val url = "$server/xmltv.php?username=${playlist.xtreamUsername}&password=${playlist.xtreamPassword}"
+      if (url in known) return@forEach
+      val entity = TvgSourceEntity(playlistId = playlist.id, name = "${playlist.name} EPG", url = url)
+      val id = db.epgDao().insertSource(entity)
+      syncEpgSource(entity.copy(id = id))
+      created++
+    }
+    created
   }
 
   suspend fun addEpgSource(name: String, url: String, offsetHours: Int = 0): Result<TvgSourceEntity> =
