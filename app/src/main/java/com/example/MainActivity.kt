@@ -111,21 +111,52 @@ class MainActivity : ComponentActivity() {
       val s = viewModel.uiState.value.session
       if (s.isFullscreen && s.isMultiview && s.multiviewChannelIds.size >= 2) {
         val count = s.multiviewChannelIds.size
+        val menuFocused = s.multiviewMenuFocusIndex >= 0
         when (event.keyCode) {
+          KeyEvent.KEYCODE_BACK -> {
+            if (s.multiviewPlayerButtonsVisible || s.multiviewMenuVisible) {
+              viewModel.setMultiviewPlayerButtons(false)
+              viewModel.hideMultiviewMenu()
+            } else {
+              viewModel.exitMultiview()
+              viewModel.setFullscreen(false)
+            }
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+            if (menuFocused) {
+              when (s.multiviewMenuFocusIndex) {
+                0, 1 -> viewModel.requestMultiviewMenuAction(s.multiviewMenuFocusIndex)
+                2 -> viewModel.toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
+                3 -> viewModel.promoteMultiviewSlotToFullscreen(s.activeMultiviewSlot, viewModel.uiState.value.channels)
+                4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
+              }
+            } else {
+              viewModel.setMultiviewPlayerButtons(true)
+              viewModel.showMultiviewMenu()
+            }
+            return true
+          }
           KeyEvent.KEYCODE_DPAD_LEFT -> {
-            viewModel.selectMultiviewSlot((s.activeMultiviewSlot - 1 + count) % count)
+            if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
+            else viewModel.selectMultiviewSlot((s.activeMultiviewSlot - 1 + count) % count)
             return true
           }
           KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            viewModel.selectMultiviewSlot((s.activeMultiviewSlot + 1) % count)
+            if (menuFocused) viewModel.moveMultiviewMenuFocus(1)
+            else viewModel.selectMultiviewSlot((s.activeMultiviewSlot + 1) % count)
             return true
           }
           KeyEvent.KEYCODE_DPAD_UP -> {
-            viewModel.toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
+            if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
+            else if (s.activeMultiviewSlot < 2) {
+              viewModel.focusMultiviewMenu()
+            } else viewModel.selectMultiviewSlot(s.activeMultiviewSlot - 2)
             return true
           }
-          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-            viewModel.toggleMultiviewSlotPlay(s.activeMultiviewSlot)
+          KeyEvent.KEYCODE_DPAD_DOWN -> {
+            if (menuFocused) viewModel.hideMultiviewMenu()
+            else if (s.activeMultiviewSlot + 2 < count) viewModel.selectMultiviewSlot(s.activeMultiviewSlot + 2)
             return true
           }
         }
@@ -674,14 +705,7 @@ private fun TiviPlayerRoot(
       }
     }
 
-    // Clean-install-only terms dialog: never again after it has been shown once, including updates.
-    val showTerms = !prefs.termsDialogShownOnce && !prefs.termsAcceptedOnce && prefs.acceptedTermsOfUseVersion < 1
-    if (showTerms) {
-      TermsOfUseDialog(
-        onAccept = { viewModel.acceptTerms() },
-        onDecline = { viewModel.markTermsDialogShown(); onExitApp() },
-      )
-    }
+
 
     session.availableUpdate?.let { update ->
       UpdateDialog(

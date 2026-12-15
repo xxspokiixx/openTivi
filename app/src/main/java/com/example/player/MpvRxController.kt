@@ -117,6 +117,10 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     lastPrefs = prefs
   }
 
+  fun setVolume(value: Int) {
+    runCatching { mpv?.setPropertyInt("volume", value.coerceIn(0, 100)) }
+  }
+
   fun attachSurfaceView(surfaceView: SurfaceView, prefs: AppPreferences) {
     lastPrefs = prefs
     surfaceView.holder.addCallback(
@@ -138,8 +142,11 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
           if (attachedSurface !== holder.surface) return
           hasValidSurface = false
           attachedSurface = null
-          // Keep decoding/audio alive while the surface moves between fullscreen and the guide.
-          runCatching { mpv?.detachSurface() }
+          // Keep audio/decoding alive but release the dead renderer so the next surface can take it.
+          runCatching {
+            mpv?.setPropertyString("vo", "null")
+            mpv?.detachSurface()
+          }
         }
       },
     )

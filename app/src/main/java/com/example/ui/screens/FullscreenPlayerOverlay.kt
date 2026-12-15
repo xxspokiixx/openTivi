@@ -136,6 +136,21 @@ fun FullscreenPlayerOverlay(
   var modal by remember { mutableStateOf(FullscreenModal.NONE) }
   var swapTargetSlot by remember { mutableIntStateOf(0) }
   var interactionNonce by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(session.pendingMultiviewMenuAction) {
+    when (session.pendingMultiviewMenuAction) {
+      0 -> { swapTargetSlot = session.activeMultiviewSlot; modal = FullscreenModal.MULTIVIEW_ADD_PICKER }
+      1 -> { swapTargetSlot = session.activeMultiviewSlot; modal = FullscreenModal.MULTIVIEW_SWAP_PICKER }
+      else -> Unit
+    }
+    if (session.pendingMultiviewMenuAction != null) viewModel.clearMultiviewMenuAction()
+  }
+  LaunchedEffect(session.multiviewMenuVisible, session.multiviewMenuFocusIndex) {
+    if (!session.multiviewMenuVisible) return@LaunchedEffect
+    delay(3_000L)
+    viewModel.hideMultiviewMenu()
+  }
+
   // The first OSD state is the initial one; only later toggles mean the user asked for the bars.
   var osdInitialized by remember { mutableStateOf(false) }
   LaunchedEffect(showOsd) {
@@ -218,7 +233,13 @@ fun FullscreenPlayerOverlay(
               return@onPreviewKeyEvent true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-              viewModel.toggleMultiviewSlotPlay(session.activeMultiviewSlot)
+              if (!session.multiviewPlayerButtonsVisible) {
+                viewModel.setMultiviewPlayerButtons(true)
+                viewModel.showMultiviewMenu()
+              } else {
+                viewModel.setMultiviewPlayerButtons(false)
+                viewModel.hideMultiviewMenu()
+              }
               return@onPreviewKeyEvent true
             }
           }
@@ -302,7 +323,75 @@ fun FullscreenPlayerOverlay(
     val isLandscape = maxWidth >= maxHeight
     val overlayFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { overlayFocus.requestFocus() } }
-    Box(modifier = Modifier.size(1.dp).focusable().focusRequester(overlayFocus))
+
+    fun handleMultiviewKey(code: Int): Boolean {
+      val count = session.multiviewChannelIds.size
+      val menuFocused = session.multiviewMenuFocusIndex >= 0
+      when (code) {
+        KeyEvent.KEYCODE_BACK -> {
+          if (session.multiviewPlayerButtonsVisible || session.multiviewMenuVisible) {
+            viewModel.setMultiviewPlayerButtons(false)
+            viewModel.hideMultiviewMenu()
+          } else {
+            viewModel.exitMultiview()
+            viewModel.setFullscreen(false)
+          }
+        }
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+          if (menuFocused) {
+            when (session.multiviewMenuFocusIndex) {
+              0, 1 -> viewModel.requestMultiviewMenuAction(session.multiviewMenuFocusIndex)
+              2 -> viewModel.toggleEnlargeMultiviewSlot(session.activeMultiviewSlot)
+              3 -> viewModel.promoteMultiviewSlotToFullscreen(session.activeMultiviewSlot, uiState.channels)
+              4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
+            }
+          } else if (!session.multiviewPlayerButtonsVisible) {
+            viewModel.setMultiviewPlayerButtons(true)
+            viewModel.showMultiviewMenu()
+          } else {
+            viewModel.setMultiviewPlayerButtons(false)
+            viewModel.hideMultiviewMenu()
+          }
+        }
+        KeyEvent.KEYCODE_DPAD_LEFT -> {
+          if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
+          else viewModel.selectMultiviewSlot((session.activeMultiviewSlot - 1 + count) % count)
+        }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+          if (menuFocused) viewModel.moveMultiviewMenuFocus(1)
+          else viewModel.selectMultiviewSlot((session.activeMultiviewSlot + 1) % count)
+        }
+        KeyEvent.KEYCODE_DPAD_UP -> {
+          if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
+          else if (session.activeMultiviewSlot < 2) viewModel.focusMultiviewMenu()
+          else viewModel.selectMultiviewSlot(session.activeMultiviewSlot - 2)
+        }
+        KeyEvent.KEYCODE_DPAD_DOWN -> {
+          if (menuFocused) viewModel.hideMultiviewMenu()
+          else if (session.activeMultiviewSlot + 2 < count) viewModel.selectMultiviewSlot(session.activeMultiviewSlot + 2)
+        }
+        else -> return false
+      }
+      return true
+    }
+
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .focusable()
+        .focusRequester(overlayFocus)
+        .onPreviewKeyEvent { event ->
+          if (event.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
+          if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
+            return@onPreviewKeyEvent handleMultiviewKey(event.nativeKeyEvent.keyCode)
+          }
+          if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+            showOsd = true
+            return@onPreviewKeyEvent true
+          }
+          false
+        },
+    )
 
     if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
       MultiviewGrid(
@@ -311,7 +400,7 @@ fun FullscreenPlayerOverlay(
         activeSlot = session.activeMultiviewSlot,
         enlargedSlot = session.enlargedMultiviewSlot,
         isLandscape = isLandscape,
-        showControls = true,
+        showControls = session.multiviewPlayerButtonsVisible,
         primaryPlayer = primaryPlayer,
         primaryEngine = playback.activeEngine,
         mpvController = viewModel.playerController.mpvController,
@@ -333,6 +422,16 @@ fun FullscreenPlayerOverlay(
         onRemoveSlot = { viewModel.removeMultiviewScreen(it); interactionNonce++ },
         onRequestAddScreen = { modal = FullscreenModal.MULTIVIEW_ADD_PICKER },
         onExitMultiview = { viewModel.exitMultiview() },
+        menuVisible = session.multiviewMenuVisible,
+        menuFocusIndex = session.multiviewMenuFocusIndex,
+        onMenuClick = { index ->
+          when (index) {
+            0, 1 -> viewModel.requestMultiviewMenuAction(index)
+            2 -> viewModel.toggleEnlargeMultiviewSlot(session.activeMultiviewSlot)
+            3 -> viewModel.promoteMultiviewSlotToFullscreen(session.activeMultiviewSlot, uiState.channels)
+            4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
+          }
+        },
         modifier = Modifier.fillMaxSize(),
       )
     } else {

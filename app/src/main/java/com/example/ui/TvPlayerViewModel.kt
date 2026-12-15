@@ -153,6 +153,10 @@ data class TvUiSessionState(
   val nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
   val isLoading: Boolean = false,
   val playlistsLoaded: Boolean = false,
+  val multiviewMenuVisible: Boolean = false,
+  val multiviewMenuFocusIndex: Int = -1, // -1 = grid has focus
+  val multiviewPlayerButtonsVisible: Boolean = false,
+  val pendingMultiviewMenuAction: Int? = null,
   val statusBanner: String? = null,
   val reorderModeGroupId: Long? = null,
   val searchQuery: String = "",
@@ -505,7 +509,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentEpisodeId = -1L,
       )
     }
-    playerController.playMedia(url, title, prefs)
+    // Torrent files are sparse while libtorrent fills them; ExoPlayer's Matroska extractor
+    // chokes on the zero-filled holes, mpv reads them as they arrive.
+    val enginePrefs = if (url.startsWith("file://")) prefs.copy(playerEngine = PlayerEngine.MPVRX) else prefs
+    playerController.playMedia(url, title, enginePrefs)
   }
 
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
@@ -618,6 +625,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         multiviewChannelIds = newList,
         activeMultiviewSlot = 0,
         enlargedMultiviewSlot = null,
+        multiviewPlayerButtonsVisible = true,
+        multiviewMenuVisible = true,
       )
     }
   }
@@ -640,6 +649,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         multiviewChannelIds = current.multiviewChannelIds + channel.id,
         activeMultiviewSlot = nextSlot,
+        multiviewPlayerButtonsVisible = true,
+        multiviewMenuVisible = true,
       )
     }
   }
@@ -729,6 +740,37 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     exitMultiview()
     val ch = channels.find { it.id == targetId } ?: return
     playChannel(ch, goFullscreen = true)
+  }
+
+  fun showMultiviewMenu() {
+    sessionState.update { it.copy(multiviewMenuVisible = true) }
+  }
+
+  fun focusMultiviewMenu() {
+    sessionState.update { it.copy(multiviewMenuVisible = true, multiviewMenuFocusIndex = 0) }
+  }
+
+  fun hideMultiviewMenu() {
+    sessionState.update { it.copy(multiviewMenuVisible = false, multiviewMenuFocusIndex = -1) }
+  }
+
+  fun moveMultiviewMenuFocus(delta: Int) {
+    sessionState.update { s ->
+      val current = if (s.multiviewMenuFocusIndex < 0) 0 else s.multiviewMenuFocusIndex
+      s.copy(multiviewMenuFocusIndex = (current + delta).coerceIn(0, 4), multiviewMenuVisible = true)
+    }
+  }
+
+  fun setMultiviewPlayerButtons(visible: Boolean) {
+    sessionState.update { it.copy(multiviewPlayerButtonsVisible = visible) }
+  }
+
+  fun requestMultiviewMenuAction(index: Int) {
+    sessionState.update { it.copy(pendingMultiviewMenuAction = index) }
+  }
+
+  fun clearMultiviewMenuAction() {
+    sessionState.update { it.copy(pendingMultiviewMenuAction = null) }
   }
 
   fun exitMultiview() {

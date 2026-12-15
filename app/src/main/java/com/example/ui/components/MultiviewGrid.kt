@@ -7,6 +7,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.focus.FocusRequester
@@ -44,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -87,6 +90,9 @@ fun MultiviewGrid(
   onRemoveSlot: (Int) -> Unit,
   onRequestAddScreen: () -> Unit,
   onExitMultiview: () -> Unit,
+  menuVisible: Boolean = false,
+  menuFocusIndex: Int = -1,
+  onMenuClick: (Int) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
@@ -97,6 +103,28 @@ fun MultiviewGrid(
   Box(modifier = modifier.fillMaxSize().background(palette.videoBlack)) {
     // Invisible anchor: DPAD then reaches the tiles and their action buttons.
     Box(modifier = Modifier.size(1.dp).focusable().focusRequester(gridFocus))
+    if (menuVisible) {
+      Row(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 96.dp)
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        listOf("Add screen", "Change channel", "Enlarge screen", "Full screen", "Exit multiview")
+          .forEachIndexed { index, label ->
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (index == menuFocusIndex) palette.accent else palette.panelBg)
+                .clickable { onMenuClick(index) }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+              Text(label, color = Color.White, style = MaterialTheme.typography.bodySmall)
+            }
+          }
+      }
+    }
     if (enlargedSlot != null && enlargedSlot in slots) {
       val otherSlots = slots.filter { it != enlargedSlot }
       if (isLandscape) {

@@ -192,6 +192,7 @@ class PlayerController(private val context: Context) {
   }
 
   fun updateMultiviewAudioFocus(activeAudioSlot: Int) {
+    mpvController.setVolume(if (activeAudioSlot == 0) 100 else 0)
     _exoPlayer?.volume = if (activeAudioSlot == 0) 1f else 0f
     multiviewPlayers.forEach { (slot, player) ->
       player.volume = if (slot == activeAudioSlot) 1f else 0f

@@ -166,7 +166,7 @@ class TvAutoMediaService : MediaLibraryService() {
             DrivingGuard.currentSpeedMetersPerSecond(),
             prefs.videoInMotion,
             prefs.videoMotionThresholdKmh,
-          ) && player.isPlaying
+          ) && ::player.isInitialized && player.isPlaying
         ) {
           player.pause()
         }

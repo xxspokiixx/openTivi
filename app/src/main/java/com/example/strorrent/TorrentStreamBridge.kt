@@ -54,16 +54,22 @@ object TorrentStreamBridge {
           ?: 0
         val total = runCatching { info.files().fileSize(idx) }.getOrDefault(0L)
         val target = if (total in 1..12L * 1024 * 1024) total else 12L * 1024 * 1024
-        // File length is the allocated (sparse) size; totalDone is the bytes actually downloaded.
         val done = runCatching { status.totalDone() }.getOrDefault(0L)
+        // Sparse files report full length with zero-filled holes before pieces arrive. ExoPlayer
+        // fails on those holes, so require every piece covering the playback prefix to be present.
+        val pieceLength = runCatching { info.pieceLength() }.getOrDefault(0)
+        val numPieces = runCatching { info.numPieces() }.getOrDefault(0)
+        val prefixPieces = if (pieceLength > 0) ((target + pieceLength - 1) / pieceLength).toInt() else 0
+        val prefixReady = handle != null && prefixPieces > 0 && prefixPieces <= numPieces &&
+          (0 until prefixPieces).all { runCatching { handle.havePiece(it) }.getOrDefault(false) }
         val file = runCatching { File(dir, info.files().filePath(idx)) }.getOrNull()
-        if (file != null && file.exists() && (done >= target || status.isSeeding || status.isFinished)) {
+        if (file != null && file.exists() && (prefixReady || status.isSeeding || status.isFinished)) {
           playable = "file://${file.absolutePath}"
-          Log.d(TAG, "playable file ready (downloaded $done of $total bytes): $playable")
+          Log.d(TAG, "playable file ready ($done of $total bytes, prefix $prefixPieces pieces): $playable")
           break
         }
         if (attempt % 20 == 0) {
-          Log.d(TAG, "buffering pieces: $done / $total bytes, attempt=$attempt")
+          Log.d(TAG, "buffering pieces: $done / $total bytes, prefixReady=$prefixReady, attempt=$attempt")
         }
       } else if (attempt % 20 == 0) {
         Log.d(TAG, "waiting for metadata: $hash attempt=$attempt")
