@@ -134,6 +134,7 @@ data class AppPreferences(
   val userAgent: String = "",
   val udpProxy: String = "",
   val acceptedTermsOfUseVersion: Int = 0,
+  val termsAcceptedOnce: Boolean = false,
 
   // Playback
   val bufferSize: BufferSizeOption = BufferSizeOption.SMALL,

@@ -113,6 +113,7 @@ fun FullscreenPlayerOverlay(
   visibleChannels: List<ChannelEntity>,
   allChannels: List<ChannelEntity>,
   onEnterPip: () -> Unit,
+  onSystemBarsVisibility: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
@@ -132,6 +133,15 @@ fun FullscreenPlayerOverlay(
   var modal by remember { mutableStateOf(FullscreenModal.NONE) }
   var swapTargetSlot by remember { mutableIntStateOf(0) }
   var interactionNonce by remember { mutableIntStateOf(0) }
+  // The first OSD state is the initial one; only later toggles mean the user asked for the bars.
+  var osdInitialized by remember { mutableStateOf(false) }
+  LaunchedEffect(showOsd) {
+    if (!osdInitialized) {
+      osdInitialized = true
+      return@LaunchedEffect
+    }
+    onSystemBarsVisibility(showOsd)
+  }
   val playerControlsFocus = remember { FocusRequester() }
   LaunchedEffect(showOsd, modal) {
     if (showOsd && modal == FullscreenModal.NONE && !session.isMultiview) {

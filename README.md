@@ -105,6 +105,16 @@ java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapp
 
 Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Unit tests need JDK 21 because Robolectric validates SDK 36 against Java 21.
 
+## Mi Hogar catalog
+
+The dedicated **Mi Hogar** section ships a bundled playlist at `app/src/main/assets/mihogar.m3u`, built from Mi Hogar TV's cached TV-Más catalogs. The generator prefers direct HLS URLs and skips signed/temporary ones, so streams do not expire:
+
+```bash
+python tools/build_mihogar_from_tvmas.py <decrypted-catalog-1.json> [decrypted-catalog-2.json ...]
+```
+
+The section has three tabs (channel guide, movies, series), alphabetically sorted category chips and a channel search scoped to this section only. The imported playlist carries its own `User-Agent` (`Mozilla/5.0`) because some hosts reject the default VLC agent.
+
 ## Stack
 
 Kotlin, Jetpack Compose + Material 3, Room, WorkManager, OkHttp + Moshi, Media3 ExoPlayer, libmpv (mpvRx), Coil, Kotlin Coroutines/Flow.

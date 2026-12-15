@@ -6,6 +6,11 @@
     <string name="nav_search">Search</string>
     <string name="nav_tv">TV</string>
     <string name="nav_movies">Movies</string>
+    <string name="nav_mihogar">XuGar TV</string>
+    <string name="mihogar_search">Search channels in this section</string>
+    <string name="nav_vodxugar">Movies XuGar</string>
+    <string name="nav_seriesxugar">Series XuGar</string>
+    <string name="nav_strorrent">Strorrent</string>
     <string name="nav_shows">Shows</string>
     <string name="nav_recordings">Recordings</string>
     <string name="nav_my_list">My list</string>

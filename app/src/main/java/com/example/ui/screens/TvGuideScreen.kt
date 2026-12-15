@@ -122,11 +122,17 @@ fun TvGuideScreen(
   val session = uiState.session
 
   if (uiState.playlists.isEmpty()) {
-    EmptyPlaylistsHero(
-      onAddPlaylist = { viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard) },
-      onRestoreBackup = onRestoreBackup,
-      modifier = modifier,
-    )
+    if (session.playlistsLoaded) {
+      EmptyPlaylistsHero(
+        onAddPlaylist = { viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard) },
+        onRestoreBackup = onRestoreBackup,
+        modifier = modifier,
+      )
+    } else {
+      Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("Loading playlists...", color = palette.textSecondary)
+      }
+    }
     return
   }
 

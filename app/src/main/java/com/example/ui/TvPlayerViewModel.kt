@@ -34,6 +34,7 @@ import com.example.data.prefs.PinInputMethod
 import com.example.data.prefs.PinUnlockDuration
 import com.example.data.prefs.PinVerifyResult
 import com.example.data.prefs.PlayerEngine
+import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.repo.PlaylistRepository
 import com.example.data.repo.SearchResults
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -60,6 +62,10 @@ const val ALL_CATEGORIES_ID = -1L
 
 enum class MainSection {
   TV,
+  MIHOGAR,
+  VODXUGAR,
+  SERIESXUGAR,
+  STRORRENT,
   MOVIES,
   SHOWS,
   RECORDINGS,
@@ -146,6 +152,7 @@ data class TvUiSessionState(
   val epgDayOffset: Int = 0, // -1 yesterday, 0 today, +1 tomorrow
   val nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
   val isLoading: Boolean = false,
+  val playlistsLoaded: Boolean = false,
   val statusBanner: String? = null,
   val reorderModeGroupId: Long? = null,
   val searchQuery: String = "",
@@ -264,6 +271,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   init {
     viewModelScope.launch {
+      // The bundled catalog uses direct HLS URLs, so no token refresh is needed at startup.
+      playlistRepo.ensureMiHogarPlaylist()
+    }
+    viewModelScope.launch {
       while (isActive) {
         delay(15_000L)
         sessionState.update { it.copy(nowEpochSeconds = System.currentTimeMillis() / 1000L) }
@@ -275,6 +286,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
     }
     viewModelScope.launch {
+      // One-time terms gate, including installs made before termsAcceptedOnce existed.
+      if (prefsRepo.current.acceptedTermsOfUseVersion >= 1 && !prefsRepo.current.termsAcceptedOnce) {
+        prefsRepo.setBoolean("termsAcceptedOnce", true)
+      }
+      // Do not flash the add-playlist screen while Room is still loading.
+      playlistRepo.playlists.first()
+      sessionState.update { it.copy(playlistsLoaded = true) }
+    }
+    viewModelScope.launch {
+      playlistRepo.ensureXtreamEpgSources()
       if (prefsRepo.current.shouldUpdateTvGuideOnAppStart) {
         playlistRepo.updateAllEpg()
       }
@@ -293,6 +314,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun acceptTerms() {
     prefsRepo.setInt("acceptedTermsOfUseVersion", 1)
+    prefsRepo.setBoolean("termsAcceptedOnce", true)
   }
 
   fun selectSection(section: MainSection) {
@@ -376,8 +398,29 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       )
     }
 
+    // Only the Mi Hogar section overrides playback settings; every other playlist keeps the user's prefs unchanged.
+    val isMiHogar = uiState.value.playlists.firstOrNull { it.id == channel.playlistId }?.name == MIHOGAR_PLAYLIST_NAME
+    val playbackPrefs = if (isMiHogar) {
+      prefs.copy(
+        userAgent = "Mozilla/5.0",
+        // Mi Hogar streams include MPEG-2 audio that ExoPlayer's MediaCodec renderer cannot decode.
+        playerEngine = if (playerController.mpvController.isSupportedOnDevice()) PlayerEngine.MPVRX else prefs.playerEngine,
+      )
+    } else prefs
+    if (isMiHogar && channel.url.startsWith("titan://")) {
+      viewModelScope.launch {
+        val liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), channel.url)
+        if (liveUrl != null) {
+          playerController.playMedia(liveUrl, channel.displayName, playbackPrefs)
+          prefsRepo.setLong("lastPlayedChannelId", channel.id)
+        } else {
+          showStatus("Could not start this channel")
+        }
+      }
+      return
+    }
     val resolvedUrl = playlistRepo.rewriteUdpProxy(channel.url, prefs.udpProxy)
-    playerController.playMedia(resolvedUrl, channel.displayName, prefs)
+    playerController.playMedia(resolvedUrl, channel.displayName, playbackPrefs)
     prefsRepo.setLong("lastPlayedChannelId", channel.id)
 
     viewModelScope.launch {
@@ -443,6 +486,22 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       )
     }
     playerController.playMedia(movie.url, movie.name, prefs, startMs)
+  }
+
+  /** Plays a loopback HLS URL produced by the Titan Ranger SDK for VOD xugar. */
+  fun playVodUrl(url: String, title: String) {
+    val prefs = prefsRepo.current
+    sessionState.update {
+      it.copy(
+        isVodFullscreen = true,
+        isFullscreen = true,
+        currentVodTitle = title,
+        currentVodUrl = url,
+        currentMovieId = -1L,
+        currentEpisodeId = -1L,
+      )
+    }
+    playerController.playMedia(url, title, prefs)
   }
 
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
