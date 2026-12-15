@@ -75,6 +75,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.auto.DrivingGuard
+import com.example.auto.VideoMotionGuard
 import com.example.data.db.ChannelEntity
 import com.example.data.prefs.PlayerEngine
 import com.example.player.VideoPlayerSurface
@@ -120,6 +122,7 @@ fun FullscreenPlayerOverlay(
   val prefs = uiState.prefs
   val session = uiState.session
   val playback = uiState.playback
+  val drivingGuardActive = DrivingGuard.isGuarded(prefs)
 
   BackHandler {
     when {
@@ -310,6 +313,20 @@ fun FullscreenPlayerOverlay(
         prefs = prefs,
         modifier = Modifier.fillMaxSize(),
       )
+    }
+
+    if (drivingGuardActive) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = stringResource(R.string.video_disabled_while_driving),
+          color = Color.White,
+        )
+      }
     }
 
     // OSD Info & Controls Overlay

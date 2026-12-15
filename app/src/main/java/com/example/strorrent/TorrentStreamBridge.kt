@@ -43,22 +43,31 @@ object TorrentStreamBridge {
 
     val key = runCatching { Sha1Hash.parseHex(hash) }.getOrNull() ?: return@withContext null
     var playable: String? = null
-    for (attempt in 0 until 180) {
+    for (attempt in 0 until 360) {
       val handle = runCatching { session.find(key) }.getOrNull()
       val info = runCatching { handle?.torrentFile() }.getOrNull()
-      if (info != null && info.numFiles() > 0) {
+      val status = runCatching { handle?.status() }.getOrNull()
+      if (info != null && status != null && info.numFiles() > 0) {
         val count = info.numFiles()
         val idx = stream.fileIdx?.takeIf { it in 0 until count }
           ?: (0 until count).maxByOrNull { runCatching { info.files().fileSize(it) }.getOrDefault(0) }
           ?: 0
+        val total = runCatching { info.files().fileSize(idx) }.getOrDefault(0L)
+        val target = if (total in 1..12L * 1024 * 1024) total else 12L * 1024 * 1024
+        // File length is the allocated (sparse) size; totalDone is the bytes actually downloaded.
+        val done = runCatching { status.totalDone() }.getOrDefault(0L)
         val file = runCatching { File(dir, info.files().filePath(idx)) }.getOrNull()
-        if (file != null && file.exists() && file.length() > 256L * 1024L) {
+        if (file != null && file.exists() && (done >= target || status.isSeeding || status.isFinished)) {
           playable = "file://${file.absolutePath}"
-          Log.d(TAG, "playable file ready: $playable")
+          Log.d(TAG, "playable file ready (downloaded $done of $total bytes): $playable")
           break
         }
+        if (attempt % 20 == 0) {
+          Log.d(TAG, "buffering pieces: $done / $total bytes, attempt=$attempt")
+        }
+      } else if (attempt % 20 == 0) {
+        Log.d(TAG, "waiting for metadata: $hash attempt=$attempt")
       }
-      if (attempt % 20 == 0) Log.d(TAG, "waiting for pieces: $hash attempt=$attempt")
       delay(500)
     }
     if (playable == null) Log.w(TAG, "no playable file for $hash")

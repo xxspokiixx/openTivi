@@ -1,6 +1,8 @@
 package com.example
 
+import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -17,6 +19,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
+import com.example.auto.DrivingGuard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -100,11 +104,24 @@ class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
   private var isInPipState by mutableStateOf(false)
   private var videoBoundsRect: Rect? = null
+  private val requestLocationPermissions = registerForActivityResult(
+    ActivityResultContracts.RequestMultiplePermissions(),
+  ) { DrivingGuard.start(this) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     handleIncomingIntent(intent)
+    val hasLocationPermission =
+      ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    if (hasLocationPermission) {
+      DrivingGuard.start(this)
+    } else {
+      requestLocationPermissions.launch(
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+      )
+    }
 
     setContent {
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()

@@ -96,6 +96,8 @@ class PreferencesRepository(context: Context) {
       mpvToneMapping = MpvToneMapping.entries.find { it.id == prefs.getString("mpvToneMapping", "auto") } ?: MpvToneMapping.AUTO,
       mpvDeinterlace = prefs.getBoolean("mpvDeinterlace", false),
       mpvHwDec = prefs.getString("mpvHwDec", "auto-copy-safe") ?: "auto-copy-safe",
+      videoInMotion = prefs.getBoolean("videoInMotion", false),
+      videoMotionThresholdKmh = prefs.getInt("videoMotionThresholdKmh", 1),
       epgPastDaysToKeep = prefs.getInt("epgPastDaysToKeep", 7),
       shouldStoreProgramDescriptions = prefs.getBoolean("shouldStoreProgramDescriptions", true),
       epgUpdateIntervalHours = prefs.getInt("epgUpdateIntervalHours", 0),
@@ -159,6 +161,16 @@ class PreferencesRepository(context: Context) {
 
   fun setFloat(key: String, value: Float) {
     update { putFloat(key, value) }
+  }
+
+  /** Guarantees the one-time terms flag survives an immediate process kill after accepting. */
+  fun commitTermsAccepted() {
+    prefs.edit()
+      .putInt("acceptedTermsOfUseVersion", 1)
+      .putBoolean("termsAcceptedOnce", true)
+      .putBoolean("termsDialogShownOnce", true)
+      .commit()
+    _state.value = loadFromPrefs()
   }
 
   fun applyMpvPreset(preset: MpvPreset) {

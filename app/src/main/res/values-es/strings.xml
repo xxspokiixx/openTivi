@@ -383,4 +383,11 @@
     <!-- Android Auto -->
     <string name="auto_root_title">openTivi</string>
     <string name="auto_groups_title">Grupos</string>
+    <string name="video_disabled_while_driving">VÍDEO DESACTIVADO MIENTRAS CONDUCES.\nCAMBIA VÍDEO EN MOVIMIENTO EN AJUSTES &gt; REPRODUCCIÓN.</string>
+    <string name="video_in_motion">Vídeo en movimiento</string>
+    <string name="video_motion_threshold">Umbral de bloqueo por velocidad</string>
+    <string name="video_in_motion_disclaimer_title">Aviso importante de seguridad y legal</string>
+    <string name="video_in_motion_disclaimer_message">La función «Vídeo en movimiento» puede entrar en conflicto con las leyes de tráfico locales. Usted es el único responsable de cumplir la normativa aplicable. La reproducción de vídeo solo debe usarse con el vehículo estacionado de forma segura.</string>
+    <string name="video_in_motion_enable_responsible">Activar, asumo la responsabilidad</string>
+    <string name="video_in_motion_dont_enable">No activar</string>
 </resources>

@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -112,16 +113,15 @@ fun SettingsDrawerOverlay(
   var showThemePicker by remember { mutableStateOf(false) }
   var showTermsViewer by remember { mutableStateOf(false) }
   var showMpvFilters by remember { mutableStateOf(false) }
+  var showVideoInMotionDisclaimer by remember { mutableStateOf(false) }
   var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
   val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
   var debridKey by remember { mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty()) }
-  val drawerFocus = remember { FocusRequester() }
-  val focusManager: FocusManager = LocalFocusManager.current
+  val paneFocus = remember { FocusRequester() }
   LaunchedEffect(category) {
     delay(200)
-    focusManager.clearFocus()
-    runCatching { drawerFocus.requestFocus() }
+    runCatching { paneFocus.requestFocus() }
   }
 
   BackHandler {
@@ -148,8 +148,6 @@ fun SettingsDrawerOverlay(
         .fillMaxWidth(0.9f)
         .fillMaxHeight()
         .background(palette.panelBg)
-        .focusable()
-        .focusRequester(drawerFocus)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -168,7 +166,7 @@ fun SettingsDrawerOverlay(
             if (category == SettingsCategory.ROOT) viewModel.closeOverlay()
             else viewModel.navigateSettingsCategory(SettingsCategory.ROOT)
           },
-          modifier = Modifier.testTag("settings_back_button"),
+          modifier = Modifier.testTag("settings_back_button").focusRequester(paneFocus),
         ) {
           Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = palette.textPrimary)
         }
@@ -434,6 +432,17 @@ fun SettingsDrawerOverlay(
               TvSwitchRow(stringResource(R.string.autoplay_next_episode), checked = prefs.autoPlayNextEpisode, tag = "pb_next_ep") {
                 prefsRepo.setBoolean("autoPlayNextEpisode", it)
               }
+              TvSwitchRow(stringResource(R.string.video_in_motion), checked = prefs.videoInMotion, tag = "pb_video_motion") {
+                if (it) showVideoInMotionDisclaimer = true else prefsRepo.setBoolean("videoInMotion", false)
+              }
+              TvSelectableRow(
+                stringResource(R.string.video_motion_threshold),
+                valueText = "${prefs.videoMotionThresholdKmh} km/h",
+                tag = "pb_video_motion_threshold",
+              ) {
+                val next = if (prefs.videoMotionThresholdKmh >= 20) 1 else prefs.videoMotionThresholdKmh + 1
+                prefsRepo.setInt("videoMotionThresholdKmh", next)
+              }
             }
           }
 
@@ -578,6 +587,25 @@ fun SettingsDrawerOverlay(
       uiState = uiState,
       viewModel = viewModel,
       onDismiss = { showMpvFilters = false },
+    )
+  }
+
+  if (showVideoInMotionDisclaimer) {
+    AlertDialog(
+      onDismissRequest = { showVideoInMotionDisclaimer = false },
+      title = { Text(stringResource(R.string.video_in_motion_disclaimer_title)) },
+      text = { Text(stringResource(R.string.video_in_motion_disclaimer_message)) },
+      confirmButton = {
+        TextButton(onClick = {
+          prefsRepo.setBoolean("videoInMotion", true)
+          showVideoInMotionDisclaimer = false
+        }) { Text(stringResource(R.string.video_in_motion_enable_responsible)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { showVideoInMotionDisclaimer = false }) {
+          Text(stringResource(R.string.video_in_motion_dont_enable))
+        }
+      },
     )
   }
 

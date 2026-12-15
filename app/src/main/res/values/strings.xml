@@ -383,4 +383,11 @@
     <!-- Android Auto -->
     <string name="auto_root_title">openTivi</string>
     <string name="auto_groups_title">Groups</string>
+    <string name="video_disabled_while_driving">VIDEO DISABLED WHILE DRIVING.\nCHANGE VIDEO IN MOTION IN SETTINGS &gt; PLAYBACK.</string>
+    <string name="video_in_motion">Video in motion</string>
+    <string name="video_motion_threshold">Video guard threshold</string>
+    <string name="video_in_motion_disclaimer_title">Important Safety and Legal Disclaimer</string>
+    <string name="video_in_motion_disclaimer_message">The \"Video in Motion\" feature may conflict with local traffic laws. You are solely responsible for complying with all applicable laws. Video playback should only be used while the vehicle is safely parked.</string>
+    <string name="video_in_motion_enable_responsible">Enable, I am responsible</string>
+    <string name="video_in_motion_dont_enable">Don\'t enable</string>
 </resources>
