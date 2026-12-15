@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
 import com.example.R
+import com.example.auto.CarPlaybackSource
 import com.example.auto.DrivingGuard
 import com.example.data.prefs.AppPreferences
 import com.example.data.prefs.DecoderMode
@@ -415,6 +416,7 @@ class PlayerController(private val context: Context) {
       _uiState.update { it.copy(errorMessage = context.getString(R.string.video_disabled_while_driving)) }
       return
     }
+    CarPlaybackSource.set(url)
     if (!isFallbackRetry) {
       retriedFallbackUrlFor = null
     }

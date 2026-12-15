@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -123,8 +122,11 @@ fun FullscreenPlayerOverlay(
   val prefs = uiState.prefs
   val session = uiState.session
   val playback = uiState.playback
-  val guardedSpeed by DrivingGuard.speedMetersPerSecond.collectAsState()
-  val drivingGuardActive = VideoMotionGuard.isGuarded(guardedSpeed, prefs.videoInMotion, prefs.videoMotionThresholdKmh)
+  val drivingGuardActive = VideoMotionGuard.isGuarded(
+    DrivingGuard.currentSpeedMetersPerSecond(),
+    prefs.videoInMotion,
+    prefs.videoMotionThresholdKmh,
+  )
 
   BackHandler {
     when {

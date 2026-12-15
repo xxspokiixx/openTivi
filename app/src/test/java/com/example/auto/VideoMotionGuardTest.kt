@@ -6,6 +6,12 @@ import org.junit.Test
 
 class VideoMotionGuardTest {
   @Test
+  fun `unknown speed fails closed unless video in motion is enabled`() {
+    assertTrue(VideoMotionGuard.isGuarded(Float.NaN, videoInMotion = false, thresholdKmh = 1))
+    assertFalse(VideoMotionGuard.isGuarded(Float.NaN, videoInMotion = true, thresholdKmh = 1))
+  }
+
+  @Test
   fun `video in motion pref disables guard at any speed`() {
     assertFalse(VideoMotionGuard.isGuarded(30f, videoInMotion = true, thresholdKmh = 1))
     assertFalse(VideoMotionGuard.isGuarded(Float.MAX_VALUE, videoInMotion = true, thresholdKmh = 1))

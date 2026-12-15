@@ -30,10 +30,9 @@ import com.example.R
 import com.example.data.prefs.PreferencesRepository
 import kotlinx.coroutines.launch
 
-const val EXTRA_VIDEO_URL = "tiviplayer.car.video_url"
-
 @OptIn(UnstableApi::class)
 class CarVideoService : CarAppService() {
+  // Development-only: no trusted car-host certificate digest is pinned yet.
   override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
 
   override fun onCreateSession(): Session = CarVideoSession()
@@ -41,22 +40,23 @@ class CarVideoService : CarAppService() {
 
 @OptIn(UnstableApi::class)
 class CarVideoSession : Session() {
-  override fun onCreateScreen(intent: Intent): Screen = CarVideoScreen(carContext, intent.getStringExtra(EXTRA_VIDEO_URL))
+  override fun onCreateScreen(intent: Intent): Screen = CarVideoScreen(carContext)
 }
 
 @OptIn(UnstableApi::class)
 class CarVideoScreen(
   carContext: CarContext,
-  private val videoUrl: String?,
 ) : Screen(carContext) {
   private val prefsRepo = PreferencesRepository(carContext)
   private val player = ExoPlayer.Builder(carContext).build()
+  private var videoUrl: String? = CarPlaybackSource.url.value
   private var surface: Surface? = null
   private var surfaceWidth = 0
   private var surfaceHeight = 0
   private var lastGuarded: Boolean? = null
 
   init {
+    DrivingGuard.start(carContext)
     lifecycle.addObserver(object : LifecycleEventObserver {
       override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
         if (event == Lifecycle.Event.ON_DESTROY) player.release()
@@ -81,12 +81,19 @@ class CarVideoScreen(
     lifecycleScope.launch {
       DrivingGuard.speedMetersPerSecond.collect { applyGuard(currentGuard()) }
     }
+    lifecycleScope.launch {
+      CarPlaybackSource.url.collect { url ->
+        videoUrl = url
+        lastGuarded = null
+        applyGuard(currentGuard())
+      }
+    }
   }
 
   private fun currentGuard(): Boolean {
     val prefs = prefsRepo.current
     return VideoMotionGuard.isGuarded(
-      DrivingGuard.speedMetersPerSecond.value,
+      DrivingGuard.currentSpeedMetersPerSecond(),
       prefs.videoInMotion,
       prefs.videoMotionThresholdKmh,
     )

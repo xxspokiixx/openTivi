@@ -34,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -157,6 +158,20 @@ class TvAutoMediaService : MediaLibraryService() {
     db = TvPlayerDatabase.getInstance(applicationContext)
     prefsRepo = PreferencesRepository(applicationContext)
     DrivingGuard.start(applicationContext)
+    serviceScope.launch {
+      DrivingGuard.speedMetersPerSecond.collect {
+        val prefs = prefsRepo.current
+        if (
+          VideoMotionGuard.isGuarded(
+            DrivingGuard.currentSpeedMetersPerSecond(),
+            prefs.videoInMotion,
+            prefs.videoMotionThresholdKmh,
+          ) && player.isPlaying
+        ) {
+          player.pause()
+        }
+      }
+    }
 
     val ua = prefsRepo.current.userAgent.ifBlank { "TiviPlayer/1.0 (Android Auto)" }
     val httpFactory = DefaultHttpDataSource.Factory()

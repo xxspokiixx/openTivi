@@ -7,6 +7,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.prefs.AppPreferences
@@ -15,9 +16,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object DrivingGuard : LocationListener {
+  private const val SPEED_MAX_AGE_MS = 5_000L
   private val _speedMetersPerSecond = MutableStateFlow(Float.NaN)
   val speedMetersPerSecond: StateFlow<Float> = _speedMetersPerSecond.asStateFlow()
 
+  private val _lastSpeedTimeMs = MutableStateFlow(0L)
   private val _locationPermissionGranted = MutableStateFlow(false)
   val locationPermissionGranted = _locationPermissionGranted.asStateFlow()
   private var locationManager: LocationManager? = null
@@ -64,17 +67,30 @@ object DrivingGuard : LocationListener {
     locationManager?.removeUpdates(this)
     locationManager = null
     _locationPermissionGranted.value = false
+    _lastSpeedTimeMs.value = 0L
     _speedMetersPerSecond.value = Float.NaN
   }
 
+  fun currentSpeedMetersPerSecond(): Float = if (
+    _lastSpeedTimeMs.value == 0L ||
+    SystemClock.elapsedRealtime() - _lastSpeedTimeMs.value > SPEED_MAX_AGE_MS
+  ) {
+    Float.NaN
+  } else {
+    _speedMetersPerSecond.value
+  }
+
   fun isGuarded(prefs: AppPreferences): Boolean = VideoMotionGuard.isGuarded(
-    _speedMetersPerSecond.value,
+    currentSpeedMetersPerSecond(),
     prefs.videoInMotion,
     prefs.videoMotionThresholdKmh,
   )
 
   override fun onLocationChanged(location: Location) {
-    if (location.hasSpeed()) _speedMetersPerSecond.value = location.getSpeed()
+    if (location.hasSpeed()) {
+      _speedMetersPerSecond.value = location.getSpeed()
+      _lastSpeedTimeMs.value = SystemClock.elapsedRealtime()
+    }
   }
 
   override fun onProviderDisabled(provider: String) = Unit
