@@ -7,6 +7,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.prefs.AppPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,8 @@ object DrivingGuard : LocationListener {
   private val _speedMetersPerSecond = MutableStateFlow(Float.NaN)
   val speedMetersPerSecond: StateFlow<Float> = _speedMetersPerSecond.asStateFlow()
 
+  private val _locationPermissionGranted = MutableStateFlow(false)
+  val locationPermissionGranted = _locationPermissionGranted.asStateFlow()
   private var locationManager: LocationManager? = null
 
   fun start(context: Context) {
@@ -29,23 +32,38 @@ object DrivingGuard : LocationListener {
         context,
         Manifest.permission.ACCESS_COARSE_LOCATION,
       ) == PackageManager.PERMISSION_GRANTED
-      if (!hasFinePermission && !hasCoarsePermission) return
+      if (!hasFinePermission && !hasCoarsePermission) {
+        Log.w("DrivingGuard", "Location permission not granted; speed source unavailable")
+        return
+      }
       context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
     }
     if (locationManager != null) return
     locationManager = manager
+    _locationPermissionGranted.value = true
+    if (hasFinePermission(context)) {
+      try {
+        manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(::onLocationChanged)
+        manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+      } catch (e: SecurityException) {
+        Log.w("DrivingGuard", "GPS speed source unavailable", e)
+      }
+    }
     try {
-      manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(::onLocationChanged)
-      manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+      manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.let(::onLocationChanged)
       manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1_000L, 0f, this)
-    } catch (_: SecurityException) {
-      locationManager = null
+    } catch (e: SecurityException) {
+      Log.w("DrivingGuard", "Network speed source unavailable", e)
     }
   }
+
+  private fun hasFinePermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
   fun stop() {
     locationManager?.removeUpdates(this)
     locationManager = null
+    _locationPermissionGranted.value = false
     _speedMetersPerSecond.value = Float.NaN
   }
 
