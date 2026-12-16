@@ -1,4 +1,4 @@
-# openTivi v0.1.8
+# openTivi v0.1.15
 
 ![openTivi banner](banner.jpeg)
 
@@ -14,6 +14,7 @@ A full-featured IPTV player for Android TV and Android Auto. Bring your own M3U 
 - **Two playback engines**: ExoPlayer (Media3) and mpvRx (libmpv) with hardware decoding, track selection, filters and shaders.
 - **Search across everything**: channels, programs, movies and shows with artwork, grouped sections with artwork, 10 results per column and a two-column carousel; voice input included.
 - **Built for the TV remote**: D-pad navigation, fullscreen overlays, multiview with per-tile play/pause and a long-press options menu, sleep timer, parental PIN.
+- **Android Auto video**: a separate Car App entry ("openTivi Video") renders the current stream on the car surface while the media session keeps audio; **Video in motion** in Settings → Playback can disable the speed-based driving guard, with GPS speed fallback and an explicit opt-in disclaimer.
 - **Self-update**: checks GitHub releases on startup and installs a newer APK from inside the app.
 - **Adaptive layouts**: all playlist source tabs stay reachable on phone-sized screens; the live preview stays compact so the guide has room.
 - **Recordings**: start and stop from the guide or player, then play completed recordings locally.
@@ -121,7 +122,15 @@ Kotlin, Jetpack Compose + Material 3, Room, WorkManager, OkHttp + Moshi, Media3 
 
 ## Releases
 
-Pushing a version tag such as `v0.1.1` triggers the `Release` GitHub Actions workflow, which builds the debug APK and publishes a GitHub Release with generated notes for every significant change.
+Pushing a version tag such as `v0.1.15` triggers the `Release` GitHub Actions workflow, which builds the debug APK and publishes a GitHub Release with generated notes for every significant change.
+
+Recent releases:
+
+- **v0.1.15** — distinguishes the Car App entry from the audio-only media player and reloads the car video surface when the channel URL changes.
+- **v0.1.14** — shows video in Android Auto from the media-session playback source.
+- **v0.1.13** — multiview controls, launcher icon and Strorrent playback fixes.
+
+The car video service always uses the Car App Library signed-host allowlist; Desktop Head Unit or other test hosts need their certificate digest added to an allowlist before they can bind.
 
 ## License
 

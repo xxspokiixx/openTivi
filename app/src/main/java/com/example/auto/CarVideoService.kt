@@ -34,8 +34,9 @@ import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 class CarVideoService : CarAppService() {
-  // Development-only: no trusted car-host certificate digest is pinned yet.
-  override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+  override fun createHostValidator(): HostValidator = HostValidator.Builder(applicationContext)
+    .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+    .build()
 
   override fun onCreateSession(): Session = CarVideoSession()
 }
