@@ -59,6 +59,7 @@ class CarVideoScreen(
     .build()
     .apply { volume = 0f }
   private var videoUrl: String? = CarPlaybackSource.url.value
+  private var loadedUrl: String? = null
   private var surface: Surface? = null
   private var surfaceWidth = 0
   private var surfaceHeight = 0
@@ -119,7 +120,8 @@ class CarVideoScreen(
     } else {
       if (target != null) player.setVideoSurface(target)
       if (videoUrl != null) {
-        if (player.currentMediaItem == null) {
+        if (loadedUrl != videoUrl) {
+          loadedUrl = videoUrl
           player.setMediaItem(MediaItem.Builder().setUri(Uri.parse(videoUrl)).build())
           player.prepare()
         }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">openTivi</string>
+    <string name="auto_video_app_name">openTivi Video</string>
 
     <!-- Navigation Rail -->
     <string name="nav_search">Search</string>
