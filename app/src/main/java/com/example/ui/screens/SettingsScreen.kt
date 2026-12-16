@@ -443,6 +443,9 @@ fun SettingsDrawerOverlay(
                 val next = if (prefs.videoMotionThresholdKmh >= 20) 1 else prefs.videoMotionThresholdKmh + 1
                 prefsRepo.setInt("videoMotionThresholdKmh", next)
               }
+              TvSwitchRow(stringResource(R.string.car_host_allow_any), checked = prefs.carHostAllowAny, tag = "pb_car_host_any") {
+                prefsRepo.setBoolean("carHostAllowAny", it)
+              }
             }
           }
 

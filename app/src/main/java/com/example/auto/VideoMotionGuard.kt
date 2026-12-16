@@ -7,7 +7,8 @@ object VideoMotionGuard {
 
   fun isGuarded(speedMetersPerSecond: Float, videoInMotion: Boolean, thresholdKmh: Int): Boolean {
     if (videoInMotion) return false
-    if (speedMetersPerSecond.isNaN()) return true
+    // No speed source means the device cannot detect driving (TV, denied location, no fix).
+    if (speedMetersPerSecond.isNaN()) return false
     val threshold = (if (thresholdKmh > 0) thresholdKmh else DEFAULT_THRESHOLD_KMH) / 3.6f
     return abs(speedMetersPerSecond) > threshold
   }

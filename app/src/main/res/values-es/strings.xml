@@ -390,4 +390,5 @@
     <string name="video_in_motion_disclaimer_message">La función «Vídeo en movimiento» puede entrar en conflicto con las leyes de tráfico locales. Usted es el único responsable de cumplir la normativa aplicable. La reproducción de vídeo solo debe usarse con el vehículo estacionado de forma segura.</string>
     <string name="video_in_motion_enable_responsible">Activar, asumo la responsabilidad</string>
     <string name="video_in_motion_dont_enable">No activar</string>
+    <string name="car_host_allow_any">Aceptar cualquier host de Android Auto</string>
 </resources>

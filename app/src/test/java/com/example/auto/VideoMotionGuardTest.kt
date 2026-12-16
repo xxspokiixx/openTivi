@@ -6,8 +6,8 @@ import org.junit.Test
 
 class VideoMotionGuardTest {
   @Test
-  fun `unknown speed fails closed unless video in motion is enabled`() {
-    assertTrue(VideoMotionGuard.isGuarded(Float.NaN, videoInMotion = false, thresholdKmh = 1))
+  fun `unknown speed is treated as parked so playback works without a speed source`() {
+    assertFalse(VideoMotionGuard.isGuarded(Float.NaN, videoInMotion = false, thresholdKmh = 1))
     assertFalse(VideoMotionGuard.isGuarded(Float.NaN, videoInMotion = true, thresholdKmh = 1))
   }
 

@@ -391,4 +391,5 @@
     <string name="video_in_motion_disclaimer_message">The \"Video in Motion\" feature may conflict with local traffic laws. You are solely responsible for complying with all applicable laws. Video playback should only be used while the vehicle is safely parked.</string>
     <string name="video_in_motion_enable_responsible">Enable, I am responsible</string>
     <string name="video_in_motion_dont_enable">Don\'t enable</string>
+    <string name="car_host_allow_any">Accept any Android Auto host</string>
 </resources>

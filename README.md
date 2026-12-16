@@ -14,7 +14,7 @@ A full-featured IPTV player for Android TV and Android Auto. Bring your own M3U 
 - **Two playback engines**: ExoPlayer (Media3) and mpvRx (libmpv) with hardware decoding, track selection, filters and shaders.
 - **Search across everything**: channels, programs, movies and shows with artwork, grouped sections with artwork, 10 results per column and a two-column carousel; voice input included.
 - **Built for the TV remote**: D-pad navigation, fullscreen overlays, multiview with per-tile play/pause and a long-press options menu, sleep timer, parental PIN.
-- **Android Auto video**: a separate Car App entry ("openTivi Video") renders the current stream on the car surface while the media session keeps audio; **Video in motion** in Settings → Playback can disable the speed-based driving guard, with GPS speed fallback and an explicit opt-in disclaimer.
+- **Android Auto video**: a separate Car App entry ("openTivi Video") renders the current stream on the car surface while the media session keeps audio. **Video in motion** in Settings → Playback disables the speed-based driving guard with an explicit opt-in disclaimer; when no speed source exists (TV, denied location, no fix) playback is treated as parked. **Accept any Android Auto host** is on by default so non-certified head units can connect; turn it off to restrict binding to the signed Google host allowlist.
 - **Self-update**: checks GitHub releases on startup and installs a newer APK from inside the app.
 - **Adaptive layouts**: all playlist source tabs stay reachable on phone-sized screens; the live preview stays compact so the guide has room.
 - **Recordings**: start and stop from the guide or player, then play completed recordings locally.
@@ -130,7 +130,7 @@ Recent releases:
 - **v0.1.14** — shows video in Android Auto from the media-session playback source.
 - **v0.1.13** — multiview controls, launcher icon and Strorrent playback fixes.
 
-The car video service always uses the Car App Library signed-host allowlist; Desktop Head Unit or other test hosts need their certificate digest added to an allowlist before they can bind.
+The car video service uses the Car App Library signed-host allowlist only when **Accept any Android Auto host** is off. With the default on, any car host can bind — this is intentional for compatibility with non-certified units and Desktop Head Unit; the tradeoff is that a local app could impersonate a host, so restrict it on devices where the host identity is known.
 
 ## License
 

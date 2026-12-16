@@ -98,6 +98,7 @@ class PreferencesRepository(context: Context) {
       mpvHwDec = prefs.getString("mpvHwDec", "auto-copy-safe") ?: "auto-copy-safe",
       videoInMotion = prefs.getBoolean("videoInMotion", false),
       videoMotionThresholdKmh = prefs.getInt("videoMotionThresholdKmh", 1),
+      carHostAllowAny = prefs.getBoolean("carHostAllowAny", true),
       epgPastDaysToKeep = prefs.getInt("epgPastDaysToKeep", 7),
       shouldStoreProgramDescriptions = prefs.getBoolean("shouldStoreProgramDescriptions", true),
       epgUpdateIntervalHours = prefs.getInt("epgUpdateIntervalHours", 0),

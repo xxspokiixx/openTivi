@@ -168,6 +168,7 @@ data class AppPreferences(
   val mpvHwDec: String = "auto-copy-safe",
   val videoInMotion: Boolean = false,
   val videoMotionThresholdKmh: Int = 1,
+  val carHostAllowAny: Boolean = true,
 
   // EPG
   val epgPastDaysToKeep: Int = 7,
