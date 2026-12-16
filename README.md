@@ -1,4 +1,4 @@
-# openTivi v0.1.15
+# openTivi v0.1.16
 
 ![openTivi banner](banner.jpeg)
 
@@ -126,6 +126,7 @@ Pushing a version tag such as `v0.1.15` triggers the `Release` GitHub Actions wo
 
 Recent releases:
 
+- **v0.1.16** — car video accepts any Android Auto host by default (switch to restrict to the signed Google allowlist), treats unknown speed as parked so playback works without a location fix, and hardens the Car App host validation path.
 - **v0.1.15** — distinguishes the Car App entry from the audio-only media player and reloads the car video surface when the channel URL changes.
 - **v0.1.14** — shows video in Android Auto from the media-session playback source.
 - **v0.1.13** — multiview controls, launcher icon and Strorrent playback fixes.
