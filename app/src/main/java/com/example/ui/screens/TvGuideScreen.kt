@@ -345,7 +345,7 @@ fun TvGuideScreen(
           modifier = Modifier
             .fillMaxWidth()
             .background(palette.panelHeaderBg)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 1.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {

@@ -45,6 +45,10 @@ import com.example.reminders.RecordingManager
 import com.example.reminders.ReminderBus
 import com.example.reminders.ReminderScheduler
 import com.example.workers.EpgSyncWorker
+import android.util.Log
+import coil.imageLoader
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,6 +59,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Explicit "All" selection; null means "not chosen yet" and resolves to the first category. */
@@ -297,6 +302,31 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       // Do not flash the add-playlist screen while Room is still loading.
       playlistRepo.playlists.first()
       sessionState.update { it.copy(playlistsLoaded = true) }
+    }
+    viewModelScope.launch {
+      // Warm a bounded set of images so the first section render is instant.
+      delay(300L)
+      val state = uiState.value
+      val images = (state.channels.mapNotNull { it.logo } +
+        state.movies.mapNotNull { it.image } +
+        state.series.mapNotNull { it.image })
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(64)
+      withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        images.forEach { url ->
+          runCatching {
+            app.imageLoader.enqueue(ImageRequest.Builder(app).data(url).build())
+          }
+        }
+      }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      // Refresh lists and VOD off the first frame; Room flows update the UI when data arrives.
+      delay(2_000L)
+      runCatching { playlistRepo.updateAllPlaylists() }
+        .onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
     }
     viewModelScope.launch {
       playlistRepo.ensureXtreamEpgSources()

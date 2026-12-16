@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +82,7 @@ fun StrorrentScreen(
   var selectedSeason by remember { mutableIntStateOf(1) }
   var streams by remember { mutableStateOf<List<StremioStream>>(emptyList()) }
   var loading by remember { mutableStateOf(false) }
+  var isResolving by remember { mutableStateOf(false) }
   var status by remember { mutableStateOf("") }
   val debridPrefs = remember {
     context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE)
@@ -153,6 +156,16 @@ fun StrorrentScreen(
   }
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
+    if (isResolving) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        Text("Starting torrent...", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+      }
+    }
     Text("Strorrent", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
     Spacer(Modifier.height(12.dp))
     val showing = expanded
@@ -311,6 +324,7 @@ fun StrorrentScreen(
                     .clickable {
                       meta = null
                       scope.launch {
+                        isResolving = true
                         try {
                           val url = if (stream.url != null) {
                             stream.url
@@ -323,6 +337,8 @@ fun StrorrentScreen(
                         } catch (t: Throwable) {
                           Log.e("StrorrentScreen", "playback failed", t)
                           status = "Playback failed: ${t.message ?: t::class.simpleName}"
+                        } finally {
+                          isResolving = false
                         }
                       }
                     }
