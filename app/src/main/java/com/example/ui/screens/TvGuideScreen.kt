@@ -802,8 +802,11 @@ private fun GroupsSidebarPanel(
   val palette = LocalTvPalette.current
   val prefs = uiState.prefs
   val session = uiState.session
-  val groups = remember(uiState.groups, prefs.showChannelsFromHiddenGroups) {
-    uiState.groups.filter { prefs.showChannelsFromHiddenGroups || it.isVisible }
+  val groups = remember(uiState.groups, uiState.playlists, prefs.showChannelsFromHiddenGroups) {
+    val playlistIds = uiState.playlists.map { it.id }.toSet()
+    uiState.groups.filter {
+      it.playlistId in playlistIds && (prefs.showChannelsFromHiddenGroups || it.isVisible)
+    }
   }
   val focusManager = LocalFocusManager.current
   val firstRowFocus = remember { FocusRequester() }

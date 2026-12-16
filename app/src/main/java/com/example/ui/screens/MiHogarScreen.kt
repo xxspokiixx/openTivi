@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.repo.MIHOGAR_LIVE_GROUP
 import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
 import com.example.ui.GroupSelection
 import com.example.ui.TvPlayerScreenState
@@ -45,10 +46,9 @@ fun MiHogarScreen(
   LaunchedEffect(playlist?.id) {
     if (!needsDefault) return@LaunchedEffect
     needsDefault = false
-    val selection = uiState.session.groupSelection
-    val invalid = selection is GroupSelection.CustomOrPlaylistGroup && groups.none { it.id == selection.groupId }
-    if (playlist != null && (selection == GroupSelection.AllChannels || invalid)) {
-      groups.firstOrNull()?.let { viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(it.id)) }
+    val live = groups.firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
+    if (playlist != null && live != null) {
+      viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(live.id))
     }
   }
 

@@ -31,7 +31,7 @@ import org.json.JSONObject
 import java.io.File
 
 const val MIHOGAR_PLAYLIST_NAME = "Mi Hogar"
-private const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
+const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
 
 class PlaylistRepository(
   private val context: Context,
@@ -89,9 +89,12 @@ class PlaylistRepository(
       var group = db.channelGroupDao().getByPlaylist(playlist.id).firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
       if (group == null) {
         val id = db.channelGroupDao().insert(
-          ChannelGroupEntity(playlistId = playlist.id, name = MIHOGAR_LIVE_GROUP, positionInPlaylist = 9999)
+          ChannelGroupEntity(playlistId = playlist.id, name = MIHOGAR_LIVE_GROUP, positionInPlaylist = 0)
         )
         group = db.channelGroupDao().getByPlaylist(playlist.id).first { it.id == id }
+      } else if (group.positionInPlaylist != 0) {
+        group = group.copy(positionInPlaylist = 0)
+        db.channelGroupDao().update(group)
       }
       val existing = db.channelDao().getAll()
         .filter { it.playlistId == playlist.id && it.url.startsWith("titan://") }

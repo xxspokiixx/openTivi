@@ -56,7 +56,9 @@ import com.example.R
 import com.example.data.db.ChannelEntity
 import com.example.data.db.TvgProgramEntity
 import com.example.data.prefs.ChannelSortOrder
+import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
 import com.example.ui.ActiveOverlay
+import com.example.ui.MainSection
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.theme.LocalTvPalette
@@ -294,6 +296,15 @@ fun ManageGroupsDialog(
 ) {
   val palette = LocalTvPalette.current
   var newGroupName by remember { mutableStateOf("") }
+  val scopedGroups = remember(uiState.groups, uiState.playlists, uiState.session.section) {
+    if (uiState.session.section == MainSection.MIHOGAR) {
+      val miHogarId = uiState.playlists.firstOrNull { it.name == MIHOGAR_PLAYLIST_NAME }?.id
+      uiState.groups.filter { it.playlistId == miHogarId }
+    } else {
+      val excluded = uiState.playlists.filter { it.name == MIHOGAR_PLAYLIST_NAME }.map { it.id }.toSet()
+      uiState.groups.filter { it.playlistId !in excluded }
+    }
+  }
   Dialog(onDismissRequest = onDismiss) {
     Card(modifier = Modifier.widthIn(max = 520.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
       Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -314,7 +325,7 @@ fun ManageGroupsDialog(
           }
         }
         LazyColumn(modifier = Modifier.height(280.dp)) {
-          items(uiState.groups, key = { it.id }) { g ->
+          items(scopedGroups, key = { it.id }) { g ->
             TvSwitchRow(
               title = g.customName ?: g.name,
               checked = g.isVisible,
