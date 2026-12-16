@@ -189,6 +189,11 @@ class TvAutoMediaService : MediaLibraryService() {
       )
       .setHandleAudioBecomingNoisy(true)
       .build()
+    player.addListener(object : Player.Listener {
+      override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        mediaItem?.localConfiguration?.uri?.toString()?.let { CarPlaybackSource.set(it) }
+      }
+    })
 
     val launchIntent = Intent(this, MainActivity::class.java)
     val sessionActivity = PendingIntent.getActivity(
@@ -391,6 +396,7 @@ class TvAutoMediaService : MediaLibraryService() {
   }
 
   override fun onDestroy() {
+    CarPlaybackSource.clear()
     mediaLibrarySession?.release()
     mediaLibrarySession = null
     player.release()

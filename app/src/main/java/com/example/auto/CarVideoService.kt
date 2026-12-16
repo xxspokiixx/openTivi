@@ -23,6 +23,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -48,7 +50,14 @@ class CarVideoScreen(
   carContext: CarContext,
 ) : Screen(carContext) {
   private val prefsRepo = PreferencesRepository(carContext)
-  private val player = ExoPlayer.Builder(carContext).build()
+  // The media session owns car audio; this player only renders video on the surface.
+  private val player = ExoPlayer.Builder(carContext)
+    .setAudioAttributes(
+      AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).build(),
+      false,
+    )
+    .build()
+    .apply { volume = 0f }
   private var videoUrl: String? = CarPlaybackSource.url.value
   private var surface: Surface? = null
   private var surfaceWidth = 0
