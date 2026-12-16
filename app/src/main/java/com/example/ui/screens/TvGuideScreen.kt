@@ -473,7 +473,7 @@ fun TvGuideScreen(
                   .fillMaxWidth()
                   .background(
                     when {
-                      rowFocused -> palette.accent
+                      rowFocused -> palette.focusHighlight
                       isPlaying && prefs.highlightCurrentChannelInColor -> palette.accentTranslucent.copy(alpha = 0.25f)
                       isSelected -> palette.selectedItemBg.copy(alpha = 0.92f)
                       else -> Color.Transparent
@@ -507,7 +507,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNumbers && channel.tvgChNo > 0) {
                     Text(
                       text = channel.tvgChNo.toString(),
-                      color = if (rowFocused) Color.White else if (isSelected) palette.selectedItemText else if (isPlaying) palette.accentLight else palette.textSecondary,
+                      color = if (rowFocused) palette.selectedItemText else if (isSelected) palette.selectedItemText else if (isPlaying) palette.accentLight else palette.textSecondary,
                       style = MaterialTheme.typography.labelMedium,
                       modifier = Modifier.width(28.dp),
                     )
@@ -516,7 +516,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNames) {
                     Text(
                       text = channel.displayName,
-                      color = if (rowFocused) Color.White else if (isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
+                      color = if (rowFocused) palette.selectedItemText else if (isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
                       style = MaterialTheme.typography.bodyMedium,
                       maxLines = if (prefs.twoLineChannelTitles) 2 else 1,
                       overflow = TextOverflow.Ellipsis,
@@ -912,8 +912,8 @@ private fun GroupSidebarRow(
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  val bg = if (focused) palette.accent else if (selected) palette.selectedItemBg else Color.Transparent
-  val fg = if (focused) Color.White else if (selected) palette.selectedItemText else palette.textPrimary
+  val bg = if (focused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
+  val fg = if (focused || selected) palette.selectedItemText else palette.textPrimary
   val requester = focusRequester ?: FocusRequester()
 
   Row(

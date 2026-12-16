@@ -23,6 +23,7 @@ data class TvPalette(
   val brandLight: Color = BrandLight,
   val brandDark: Color = BrandDark,
   val selectedItemBg: Color = SelectedHighlight,
+  val focusHighlight: Color = Color.White,
   val selectedItemText: Color = Color(0xFF131619),
   val activeProgramBg: Color = ActiveProgramBg,
   val activeDateText: Color = ActiveDateAccent,

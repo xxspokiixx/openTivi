@@ -131,8 +131,8 @@ private fun FocusableFilterChip(
     colors = FilterChipDefaults.filterChipColors(
       selectedContainerColor = palette.accent,
       selectedLabelColor = Color.White,
-      containerColor = if (focused) palette.accent else Color.Transparent,
-      labelColor = if (focused || selected) Color.White else palette.textPrimary,
+      containerColor = if (focused) palette.focusHighlight else Color.Transparent,
+      labelColor = if (focused) palette.selectedItemText else if (selected) Color.White else palette.textPrimary,
     ),
     modifier = Modifier
       .onFocusChanged { focused = it.isFocused }
@@ -890,10 +890,14 @@ private fun VodPosterCard(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
   Card(
     modifier = modifier
       .fillMaxWidth()
       .clickable { onClick() }
+      .focusable()
+      .onFocusChanged { focused = it.isFocused }
+      .then(if (focused) Modifier.border(2.dp, palette.focusHighlight, RoundedCornerShape(10.dp)) else Modifier)
       .testTag(tag),
     colors = CardDefaults.cardColors(containerColor = palette.panelBg),
     shape = RoundedCornerShape(10.dp),

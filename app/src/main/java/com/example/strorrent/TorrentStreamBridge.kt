@@ -29,7 +29,13 @@ object TorrentStreamBridge {
   ): String? = withContext(Dispatchers.IO) {
     val hash = stream.infoHash ?: return@withContext null
     val session = synchronized(this) {
-      manager ?: SessionManager().also { it.start(); manager = it }
+      if (manager == null) {
+        manager = runCatching { SessionManager().also { it.start() } }.getOrNull()
+      }
+      manager
+    } ?: run {
+      Log.e(TAG, "could not start libtorrent session")
+      return@withContext null
     }
     val dir = File(context.cacheDir, "strorrent/$hash")
     if (!dir.exists()) dir.mkdirs()
@@ -39,7 +45,11 @@ object TorrentStreamBridge {
       "&tr=" + URLEncoder.encode(it, "UTF-8")
     }
     Log.d(TAG, "adding $magnet")
-    session.download(magnet, dir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+    val added = runCatching { session.download(magnet, dir, TorrentFlags.SEQUENTIAL_DOWNLOAD) }
+    if (added.isFailure) {
+      Log.e(TAG, "could not add torrent", added.exceptionOrNull())
+      return@withContext null
+    }
 
     val key = runCatching { Sha1Hash.parseHex(hash) }.getOrNull() ?: return@withContext null
     var playable: String? = null

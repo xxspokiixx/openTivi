@@ -308,7 +308,7 @@ private fun VodCardXugar(item: XugarVodItem, onClick: () -> Unit) {
   Column(
     modifier = Modifier
       .clip(RoundedCornerShape(8.dp))
-      .background(if (focused) palette.selectedItemBg else palette.panelBg)
+      .background(if (focused) palette.focusHighlight else palette.panelBg)
       .clickable(onClick = onClick)
       .focusable()
       .onFocusChanged { focused = it.isFocused }
@@ -322,8 +322,8 @@ private fun VodCardXugar(item: XugarVodItem, onClick: () -> Unit) {
       modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(6.dp)),
     )
     Spacer(Modifier.height(6.dp))
-    Text(item.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Text(item.category, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    Text(item.name, color = if (focused) palette.selectedItemText else palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(item.category, color = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
   }
 }
 

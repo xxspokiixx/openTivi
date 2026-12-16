@@ -53,6 +53,7 @@ import com.example.strorrent.StremioStream
 import com.example.strorrent.TorrentStreamBridge
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.theme.LocalTvPalette
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,7 +96,10 @@ fun StrorrentScreen(
     // Show the cached catalogs immediately; refresh in the background.
     val cached = withContext(Dispatchers.IO) { StremioClient.readCache(context, type) }
     if (!cached.isNullOrEmpty()) catalogs = cached.map { StrorrentCatalog(it.first, it.second) }
-    val fresh = StremioClient.fetchCatalogs(type)
+    val fresh = runCatching { StremioClient.fetchCatalogs(type) }.getOrElse {
+      Log.e("StrorrentScreen", "catalog refresh failed", it)
+      cached ?: emptyList()
+    }
     catalogs = fresh.map { StrorrentCatalog(it.first, it.second) }
     withContext(Dispatchers.IO) { StremioClient.writeCache(context, type, fresh) }
   }
@@ -103,14 +107,24 @@ fun StrorrentScreen(
     results = if (query.isBlank()) {
       emptyList()
     } else {
-      withContext(Dispatchers.IO) { StremioClient.search(query, type) }
+      runCatching { withContext(Dispatchers.IO) { StremioClient.search(query, type) } }
+        .getOrElse {
+          Log.e("StrorrentScreen", "search failed", it)
+          status = "Search failed: ${it.message ?: it::class.simpleName}"
+          emptyList()
+        }
     }
   }
 
   LaunchedEffect(meta?.imdbId) {
     val current = meta
     seriesEpisodes = if (current?.type == "series") {
-      withContext(Dispatchers.IO) { StremioClient.episodes(current.imdbId) }
+      runCatching { withContext(Dispatchers.IO) { StremioClient.episodes(current.imdbId) } }
+        .getOrElse {
+          Log.e("StrorrentScreen", "episode lookup failed", it)
+          status = "Episode lookup failed: ${it.message ?: it::class.simpleName}"
+          emptyList()
+        }
     } else emptyList()
     selectedSeason = seriesEpisodes.firstOrNull()?.season ?: 1
   }
@@ -120,8 +134,12 @@ fun StrorrentScreen(
     if (dialogMode == StrorrentDialog.EPISODES) return@LaunchedEffect
     loading = true
     status = ""
-    streams = withContext(Dispatchers.IO) {
-      StremioClient.streams(current, season, episode, debridKey)
+    streams = runCatching {
+      withContext(Dispatchers.IO) { StremioClient.streams(current, season, episode, debridKey) }
+    }.getOrElse {
+      Log.e("StrorrentScreen", "stream lookup failed", it)
+      status = "Could not load streams: ${it.message ?: it::class.simpleName}"
+      emptyList()
     }
     if (streams.isEmpty()) status = "No streams in Spanish/English for this selection"
     loading = false
@@ -293,14 +311,19 @@ fun StrorrentScreen(
                     .clickable {
                       meta = null
                       scope.launch {
-                        val url = if (stream.url != null) {
-                          stream.url
-                        } else {
-                          status = "Downloading torrent..."
-                          TorrentStreamBridge.resolve(context, stream)
+                        try {
+                          val url = if (stream.url != null) {
+                            stream.url
+                          } else {
+                            status = "Downloading torrent..."
+                            TorrentStreamBridge.resolve(context, stream)
+                          }
+                          if (url != null) viewModel.playVodUrl(url, current.name)
+                          else status = "Could not resolve this stream"
+                        } catch (t: Throwable) {
+                          Log.e("StrorrentScreen", "playback failed", t)
+                          status = "Playback failed: ${t.message ?: t::class.simpleName}"
                         }
-                        if (url != null) viewModel.playVodUrl(url, current.name)
-                        else status = "Could not resolve this stream"
                       }
                     }
                     .focusable()

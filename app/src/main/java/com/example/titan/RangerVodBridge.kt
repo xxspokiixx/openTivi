@@ -122,7 +122,10 @@ object RangerVodBridge {
 
   /** Resolves a `titan://<code>?lic=...` channel through the SDK into a playable loopback URL. */
   suspend fun playLive(context: Context, url: String): String? = withContext(Dispatchers.IO) {
-    if (!initialize(context)) return@withContext null
+    if (!initialize(context)) {
+      Log.e(TAG, "playLive: SDK initialization failed")
+      return@withContext null
+    }
     try {
       val uri = java.net.URI.create(url)
       val code = uri.host ?: return@withContext null

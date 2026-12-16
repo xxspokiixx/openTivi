@@ -116,11 +116,15 @@ fun MultiviewGrid(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (index == menuFocusIndex) palette.accent else palette.panelBg)
+                .background(if (index == menuFocusIndex) palette.focusHighlight else palette.panelBg)
                 .clickable { onMenuClick(index) }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
-              Text(label, color = Color.White, style = MaterialTheme.typography.bodySmall)
+              Text(
+                label,
+                color = if (index == menuFocusIndex) palette.selectedItemText else Color.White,
+                style = MaterialTheme.typography.bodySmall,
+              )
             }
           }
       }
@@ -381,7 +385,7 @@ private fun MultiviewTile(
   var isFocused by remember { mutableStateOf(false) }
   var menuOpen by remember { mutableStateOf(false) }
   val borderColor = when {
-    isFocused -> palette.selectedItemBg
+    isFocused -> palette.focusHighlight
     isActive -> palette.accentLight
     else -> palette.dividerStrong
   }
@@ -500,7 +504,7 @@ private fun TvTileIcon(
     modifier = Modifier
       .size(22.dp)
       .onFocusChanged { focused = it.isFocused }
-      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(4.dp))
+      .background(if (focused) palette.focusHighlight else Color.Transparent, RoundedCornerShape(4.dp))
       .testTag(tag),
   ) {
     content()

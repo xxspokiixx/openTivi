@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -139,7 +140,8 @@ fun SettingsDrawerOverlay(
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
-      ) { viewModel.closeOverlay() },
+      ) { viewModel.closeOverlay() }
+      .focusProperties { canFocus = false },
     contentAlignment = Alignment.CenterEnd,
   ) {
     Column(
@@ -151,7 +153,8 @@ fun SettingsDrawerOverlay(
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
-        ) {},
+        ) {}
+        .focusProperties { canFocus = false },
     ) {
       // Header bar matching #333639 from runtime evidence
       Row(

@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -293,9 +294,8 @@ private fun NavRailItem(
 ) {
   val palette = LocalTvPalette.current
   var isFocused by remember { mutableStateOf(false) }
-  val active = selected || isFocused
-  val bg = if (active) palette.selectedItemBg else Color.Transparent
-  val fg = if (active) palette.selectedItemText else palette.textSecondary
+  val bg = if (isFocused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
+  val fg = if (isFocused || selected) palette.selectedItemText else palette.textSecondary
 
   Row(
     modifier = Modifier
@@ -343,9 +343,9 @@ fun TvSelectableRow(
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
   val highlighted = selected || focused
-  val bg = if (focused) palette.accent else if (selected) palette.selectedItemBg else Color.Transparent
-  val primaryText = if (focused) Color.White else if (selected) palette.selectedItemText else palette.textPrimary
-  val secondaryText = if (focused) Color.White.copy(alpha = 0.8f) else if (selected) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
+  val primaryText = if (focused || selected) palette.selectedItemText else palette.textPrimary
+  val secondaryText = if (focused || selected) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = Modifier
@@ -356,6 +356,19 @@ fun TvSelectableRow(
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onClick() }
+      .onKeyEvent { event ->
+        if (
+          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP &&
+          event.nativeKeyEvent.keyCode in setOf(
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+            android.view.KeyEvent.KEYCODE_ENTER,
+            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+          )
+        ) {
+          onClick()
+          true
+        } else false
+      }
       .padding(horizontal = 16.dp, vertical = 12.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -408,9 +421,9 @@ fun TvSwitchRow(
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  val bg = if (focused) palette.accent else Color.Transparent
-  val primaryText = if (focused) Color.White else palette.textPrimary
-  val secondaryText = if (focused) Color.White.copy(alpha = 0.8f) else palette.textSecondary
+  val bg = if (focused) palette.focusHighlight else Color.Transparent
+  val primaryText = if (focused) palette.selectedItemText else palette.textPrimary
+  val secondaryText = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = Modifier
@@ -421,6 +434,19 @@ fun TvSwitchRow(
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onCheckedChange(!checked) }
+      .onKeyEvent { event ->
+        if (
+          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP &&
+          event.nativeKeyEvent.keyCode in setOf(
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+            android.view.KeyEvent.KEYCODE_ENTER,
+            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+          )
+        ) {
+          onCheckedChange(!checked)
+          true
+        } else false
+      }
       .padding(horizontal = 16.dp, vertical = 10.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,

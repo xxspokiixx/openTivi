@@ -407,7 +407,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Only the Mi Hogar section overrides playback settings; every other playlist keeps the user's prefs unchanged.
-    val isMiHogar = uiState.value.playlists.firstOrNull { it.id == channel.playlistId }?.name == MIHOGAR_PLAYLIST_NAME
+    val isTitanChannel = channel.url.startsWith("titan://")
+    val isMiHogar = isTitanChannel || uiState.value.playlists.firstOrNull { it.id == channel.playlistId }?.name == MIHOGAR_PLAYLIST_NAME
     val playbackPrefs = if (isMiHogar) {
       prefs.copy(
         userAgent = "Mozilla/5.0",
@@ -415,7 +416,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         playerEngine = if (playerController.mpvController.isSupportedOnDevice()) PlayerEngine.MPVRX else prefs.playerEngine,
       )
     } else prefs
-    if (isMiHogar && channel.url.startsWith("titan://")) {
+    if (isTitanChannel) {
       viewModelScope.launch {
         val liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), channel.url)
         if (liveUrl != null) {

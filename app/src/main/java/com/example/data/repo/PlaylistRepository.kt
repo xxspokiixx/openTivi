@@ -205,6 +205,8 @@ class PlaylistRepository(
           syncM3uPlaylist(playlist)
         }
       }
+      // M3U sync deletes stale channels/groups, including the titan:// live set.
+      list.filter { it.name == MIHOGAR_PLAYLIST_NAME }.forEach { syncMihogarLive(it) }
       list.size
     }
   }
