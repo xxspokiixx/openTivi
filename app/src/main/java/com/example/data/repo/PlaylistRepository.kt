@@ -33,6 +33,8 @@ import java.io.File
 const val MIHOGAR_PLAYLIST_NAME = "Mi Hogar"
 const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
 
+private fun capped(value: String?, max: Int = 2048): String? = value?.take(max)
+
 class PlaylistRepository(
   private val context: Context,
   private val db: TvPlayerDatabase,
@@ -108,8 +110,8 @@ class PlaylistRepository(
         if (current == null) {
           db.channelDao().insert(
             ChannelEntity(
-              playlistId = playlist.id, groupId = group.id, name = ch.name, url = url,
-              logo = ch.logo, tvgChNo = idx + 1,
+              playlistId = playlist.id, groupId = group.id, name = capped(ch.name) ?: "Channel", url = capped(url) ?: "",
+              logo = capped(ch.logo), tvgChNo = idx + 1,
               positionInPlaylist = 10000 + idx, positionInGroup = idx,
             )
           )
@@ -253,16 +255,16 @@ class PlaylistRepository(
         ChannelEntity(
           playlistId = playlist.id,
           groupId = groupIdMap[ch.groupTitle] ?: 0L,
-          name = ch.name,
-          url = resolvedUrl,
-          logo = ch.tvgLogo,
-          tvgId = ch.tvgId,
-          tvgName = ch.tvgName,
+          name = capped(ch.name) ?: "Channel",
+          url = capped(resolvedUrl) ?: "",
+          logo = capped(ch.tvgLogo),
+          tvgId = capped(ch.tvgId),
+          tvgName = capped(ch.tvgName),
           tvgChNo = if (ch.tvgChNo > 0) ch.tvgChNo else idx + 1,
           tvgShift = ch.tvgShift,
           catchupType = ch.catchupType,
           catchupHours = ch.catchupHours,
-          catchupSource = ch.catchupSource,
+          catchupSource = capped(ch.catchupSource),
           positionInPlaylist = idx + 1,
           positionInGroup = idx + 1,
         )
@@ -349,10 +351,10 @@ class PlaylistRepository(
             playlistId = playlist.id,
             groupId = mappedGroup,
             xcId = s.streamId,
-            name = s.name,
-            url = streamUrl,
-            logo = s.streamIcon,
-            tvgId = s.epgChannelId,
+            name = capped(s.name) ?: "Channel",
+            url = capped(streamUrl) ?: "",
+            logo = capped(s.streamIcon),
+            tvgId = capped(s.epgChannelId),
             tvgChNo = idx + 1,
             catchupType = if (s.tvArchive == 1) 1 else 0,
             catchupHours = s.tvArchiveDuration * 24,
