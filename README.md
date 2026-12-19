@@ -1,4 +1,4 @@
-# openTivi v0.1.20
+# openTivi v0.1.21
 
 ![openTivi banner](banner.jpeg)
 
@@ -126,6 +126,7 @@ Pushing a version tag such as `v0.1.15` triggers the `Release` GitHub Actions wo
 
 Recent releases:
 
+- **v0.1.21** — Fixes the oversized channel row that crashed playback, restores forced mpvRx for XuGar live and torrent playback, and keeps TV/Xtream and XuGar categories strictly separated across TV, movies, shows, search and lists even if the playlist is renamed.
 - **v0.1.20** — Phones no longer force the native mpvRx engine for XuGar live or torrent files; an unclean playback exit is recorded in `Android/data/com.aistudio.tvplayer.k7m2vx/files/crash-last.txt` for diagnosis.
 - **v0.1.19** — Phone playback stability: bounded startup image prefetch, background refresh deferred during playback, guarded live/mpv paths, and a persistent last-crash stack trace for diagnosis.
 - **v0.1.18** — TV and XuGar TV categories are always scoped separately; XuGar en Vivo is first and the default category in XuGar TV. Also warms startup images, refreshes lists in the background, shows a loading spinner while a torrent starts, and tightens the guide toolbar.
