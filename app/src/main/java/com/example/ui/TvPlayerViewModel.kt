@@ -45,6 +45,7 @@ import com.example.reminders.RecordingManager
 import com.example.reminders.ReminderBus
 import com.example.reminders.ReminderScheduler
 import com.example.workers.EpgSyncWorker
+import android.app.ActivityManager
 import android.util.Log
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -307,17 +308,19 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       // Warm a bounded set of images so the first section render is instant.
       delay(300L)
       val state = uiState.value
+      val app = getApplication<Application>()
+      val manager = app.getSystemService(ActivityManager::class.java)
+      val maxImages = if (manager?.isLowRamDevice == true) 4 else 16
       val images = (state.channels.mapNotNull { it.logo } +
         state.movies.mapNotNull { it.image } +
         state.series.mapNotNull { it.image })
         .filter { it.isNotBlank() }
         .distinct()
-        .take(64)
+        .take(maxImages)
       withContext(Dispatchers.IO) {
-        val app = getApplication<Application>()
         images.forEach { url ->
           runCatching {
-            app.imageLoader.enqueue(ImageRequest.Builder(app).data(url).build())
+            app.imageLoader.enqueue(ImageRequest.Builder(app).data(url).size(256).build())
           }
         }
       }
@@ -325,6 +328,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch(Dispatchers.IO) {
       // Refresh lists and VOD off the first frame; Room flows update the UI when data arrives.
       delay(2_000L)
+      while (uiState.value.playback.isPlaying) delay(5_000L)
       runCatching { playlistRepo.updateAllPlaylists() }
         .onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
     }
@@ -448,11 +452,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     } else prefs
     if (isTitanChannel) {
       viewModelScope.launch {
-        val liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), channel.url)
-        if (liveUrl != null) {
-          playerController.playMedia(liveUrl, channel.displayName, playbackPrefs)
-          prefsRepo.setLong("lastPlayedChannelId", channel.id)
-        } else {
+        try {
+          val liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), channel.url)
+          if (liveUrl != null) {
+            playerController.playMedia(liveUrl, channel.displayName, playbackPrefs)
+            prefsRepo.setLong("lastPlayedChannelId", channel.id)
+          } else {
+            showStatus("Could not start this channel")
+          }
+        } catch (t: Throwable) {
+          Log.e("TvPlayerViewModel", "live playback failed", t)
           showStatus("Could not start this channel")
         }
       }

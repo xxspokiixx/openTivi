@@ -99,6 +99,8 @@ import com.example.ui.theme.TiviPlayerTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 
 class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
@@ -171,6 +173,13 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+      val writer = StringWriter()
+      throwable.printStackTrace(PrintWriter(writer))
+      runCatching { File(filesDir, "crash-last.txt").writeText(writer.toString()) }
+      previousHandler?.uncaughtException(thread, throwable)
+    }
     enableEdgeToEdge()
     handleIncomingIntent(intent)
     val hasLocationPermission =

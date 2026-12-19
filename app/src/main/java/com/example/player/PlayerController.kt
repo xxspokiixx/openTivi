@@ -3,6 +3,7 @@ package com.example.player
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -611,7 +612,8 @@ class PlayerController(private val context: Context) {
         lastPrefs?.let { prefs ->
           if (DrivingGuard.isGuarded(prefs)) {
             if (_exoPlayer?.isPlaying == true) _exoPlayer?.pause()
-            mpvController.pause()
+            runCatching { mpvController.pause() }
+              .onFailure { Log.e("PlayerController", "mpv pause failed", it) }
             _uiState.update {
               it.copy(isPlaying = false, errorMessage = context.getString(R.string.video_disabled_while_driving))
             }
