@@ -63,8 +63,8 @@ import androidx.core.graphics.toRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
-import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
 import com.example.ui.ActiveOverlay
+import com.example.ui.excludingMihogar
 import com.example.ui.GroupSelection
 import com.example.ui.MainSection
 import com.example.ui.TvPlayerViewModel
@@ -565,19 +565,11 @@ private fun TiviPlayerRoot(
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+          val scoped = uiState.excludingMihogar()
           when (session.section) {
             MainSection.TV -> {
               // TV shows only the TV provider's channels; XuGar TV has its own section.
-              val excludedIds = uiState.playlists.filter { it.name == MIHOGAR_PLAYLIST_NAME }.map { it.id }.toSet()
-              val keptIds = uiState.channels.filter { it.playlistId !in excludedIds }.map { it.id }.toSet()
-              val tvState = uiState.copy(
-                playlists = uiState.playlists.filter { it.id !in excludedIds },
-                channels = uiState.channels.filter { it.id in keptIds },
-                groups = uiState.groups.filter { it.playlistId !in excludedIds },
-                history = uiState.history.filter { it.channelId in keptIds },
-                recordings = uiState.recordings.filter { it.channelId in keptIds },
-                reminders = uiState.reminders.filter { it.channelId in keptIds },
-              )
+              val tvState = uiState.excludingMihogar()
               // Open on a real category instead of an unwieldy all-channels list.
               var needsDefaultGroup by remember { mutableStateOf(true) }
               LaunchedEffect(tvState.groups.size, uiState.session.groupSelection) {
@@ -605,15 +597,15 @@ private fun TiviPlayerRoot(
               onPlay = { url, title -> viewModel.playVodUrl(url, title) },
             )
             MainSection.STRORRENT -> StrorrentScreen(viewModel = viewModel)
-            MainSection.MOVIES -> MoviesScreen(uiState = uiState, viewModel = viewModel)
-            MainSection.SHOWS -> ShowsScreen(uiState = uiState, viewModel = viewModel)
+            MainSection.MOVIES -> MoviesScreen(uiState = scoped, viewModel = viewModel)
+            MainSection.SHOWS -> ShowsScreen(uiState = scoped, viewModel = viewModel)
             MainSection.RECORDINGS -> RecordingsAndRemindersScreen(
-              uiState = uiState,
+              uiState = scoped,
               viewModel = viewModel,
               onPickRecordingsFolder = { recordingsFolderLauncher.launch(null) },
             )
-            MainSection.MY_LIST -> MyListScreen(uiState = uiState, viewModel = viewModel)
-            MainSection.SEARCH -> SearchScreen(uiState = uiState, viewModel = viewModel)
+            MainSection.MY_LIST -> MyListScreen(uiState = scoped, viewModel = viewModel)
+            MainSection.SEARCH -> SearchScreen(uiState = scoped, viewModel = viewModel)
           }
         }
       }

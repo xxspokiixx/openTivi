@@ -56,7 +56,7 @@ import com.example.R
 import com.example.data.db.ChannelEntity
 import com.example.data.db.TvgProgramEntity
 import com.example.data.prefs.ChannelSortOrder
-import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
+import com.example.data.repo.isMihogarPlaylist
 import com.example.ui.ActiveOverlay
 import com.example.ui.MainSection
 import com.example.ui.TvPlayerScreenState
@@ -298,10 +298,10 @@ fun ManageGroupsDialog(
   var newGroupName by remember { mutableStateOf("") }
   val scopedGroups = remember(uiState.groups, uiState.playlists, uiState.session.section) {
     if (uiState.session.section == MainSection.MIHOGAR) {
-      val miHogarId = uiState.playlists.firstOrNull { it.name == MIHOGAR_PLAYLIST_NAME }?.id
+      val miHogarId = uiState.playlists.firstOrNull { isMihogarPlaylist(it) }?.id
       uiState.groups.filter { it.playlistId == miHogarId }
     } else {
-      val excluded = uiState.playlists.filter { it.name == MIHOGAR_PLAYLIST_NAME }.map { it.id }.toSet()
+      val excluded = uiState.playlists.filter { isMihogarPlaylist(it) }.map { it.id }.toSet()
       uiState.groups.filter { it.playlistId !in excluded }
     }
   }

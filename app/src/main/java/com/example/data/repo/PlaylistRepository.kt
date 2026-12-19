@@ -35,6 +35,9 @@ const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
 
 private fun capped(value: String?, max: Int = 2048): String? = value?.take(max)
 
+fun isMihogarPlaylist(playlist: PlaylistEntity): Boolean =
+  playlist.name == MIHOGAR_PLAYLIST_NAME || playlist.url.contains("mihogar.m3u", ignoreCase = true)
+
 class PlaylistRepository(
   private val context: Context,
   private val db: TvPlayerDatabase,
@@ -131,7 +134,7 @@ class PlaylistRepository(
   /** Imports the bundled Mi Hogar M3U once, reusing the normal M3U sync path. */
   suspend fun ensureMiHogarPlaylist(): Result<PlaylistEntity> = withContext(Dispatchers.IO) {
     runCatching {
-      db.playlistDao().getAll().firstOrNull { it.name == MIHOGAR_PLAYLIST_NAME }?.let { existing ->
+      db.playlistDao().getAll().firstOrNull { isMihogarPlaylist(it) }?.let { existing ->
         if (existing.userAgent.isBlank()) {
           val fixed = existing.copy(userAgent = "Mozilla/5.0")
           db.playlistDao().update(fixed)
@@ -211,7 +214,7 @@ class PlaylistRepository(
         }
       }
       // M3U sync deletes stale channels/groups, including the titan:// live set.
-      list.filter { it.name == MIHOGAR_PLAYLIST_NAME }.forEach { syncMihogarLive(it) }
+      list.filter { isMihogarPlaylist(it) }.forEach { syncMihogarLive(it) }
       list.size
     }
   }

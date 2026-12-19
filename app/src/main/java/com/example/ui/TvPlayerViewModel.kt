@@ -34,7 +34,7 @@ import com.example.data.prefs.PinInputMethod
 import com.example.data.prefs.PinUnlockDuration
 import com.example.data.prefs.PinVerifyResult
 import com.example.data.prefs.PlayerEngine
-import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
+import com.example.data.repo.isMihogarPlaylist
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.repo.PlaylistRepository
 import com.example.data.repo.SearchResults
@@ -46,8 +46,6 @@ import com.example.reminders.ReminderBus
 import com.example.reminders.ReminderScheduler
 import com.example.workers.EpgSyncWorker
 import android.app.ActivityManager
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.util.Log
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -203,11 +201,6 @@ data class TvPlayerScreenState(
 )
 
 class TvPlayerViewModel(application: Application) : AndroidViewModel(application) {
-  private fun isTvDevice(): Boolean {
-    val ctx = getApplication<Application>()
-    return (ctx.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION ||
-      ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
-  }
   private val db = TvPlayerDatabase.getInstance(application)
   val prefsRepo = PreferencesRepository(application)
   val playlistRepo = PlaylistRepository(application, db, prefsRepo)
@@ -449,12 +442,13 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
     // Only the Mi Hogar section overrides playback settings; every other playlist keeps the user's prefs unchanged.
     val isTitanChannel = channel.url.startsWith("titan://")
-    val isMiHogar = isTitanChannel || uiState.value.playlists.firstOrNull { it.id == channel.playlistId }?.name == MIHOGAR_PLAYLIST_NAME
+    val isMiHogar = isTitanChannel ||
+      uiState.value.playlists.firstOrNull { it.id == channel.playlistId }?.let { isMihogarPlaylist(it) } == true
     val playbackPrefs = if (isMiHogar) {
       prefs.copy(
         userAgent = "Mozilla/5.0",
         // Mi Hogar streams include MPEG-2 audio that ExoPlayer's MediaCodec renderer cannot decode.
-        playerEngine = if (isTvDevice() && playerController.mpvController.isSupportedOnDevice()) PlayerEngine.MPVRX else prefs.playerEngine,
+        playerEngine = if (playerController.mpvController.isSupportedOnDevice()) PlayerEngine.MPVRX else prefs.playerEngine,
       )
     } else prefs
     if (isTitanChannel) {
@@ -558,7 +552,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     // Torrent files are sparse while libtorrent fills them; ExoPlayer's Matroska extractor
     // chokes on the zero-filled holes, mpv reads them as they arrive.
-    val enginePrefs = if (url.startsWith("file://") && isTvDevice()) prefs.copy(playerEngine = PlayerEngine.MPVRX) else prefs
+    val enginePrefs = if (url.startsWith("file://")) prefs.copy(playerEngine = PlayerEngine.MPVRX) else prefs
     playerController.playMedia(url, title, enginePrefs)
   }
 

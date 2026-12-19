@@ -21,7 +21,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.repo.MIHOGAR_LIVE_GROUP
-import com.example.data.repo.MIHOGAR_PLAYLIST_NAME
+import com.example.data.repo.isMihogarPlaylist
 import com.example.ui.GroupSelection
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
@@ -35,7 +35,7 @@ fun MiHogarScreen(
 ) {
   var query by remember { mutableStateOf(TextFieldValue("")) }
 
-  val playlist = uiState.playlists.firstOrNull { it.name == MIHOGAR_PLAYLIST_NAME }
+  val playlist = uiState.playlists.firstOrNull { isMihogarPlaylist(it) }
   val groups = remember(uiState.groups, playlist?.id) {
     playlist?.let { p -> uiState.groups.filter { it.playlistId == p.id } }.orEmpty()
   }
