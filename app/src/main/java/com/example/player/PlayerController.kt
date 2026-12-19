@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import java.io.File
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -440,6 +441,14 @@ class PlayerController(private val context: Context) {
       )
     }
 
+    runCatching {
+      context.getExternalFilesDir(null)?.let { dir ->
+        File(dir, "playback-active.txt").writeText(
+          "${System.currentTimeMillis()} engine=$targetEngine title=$title url=$url",
+        )
+      }
+    }
+
     if (targetEngine == PlayerEngine.MPVRX) {
       _exoPlayer?.pause()
       mpvController.play(url, prefs, startPositionMs)
@@ -511,6 +520,7 @@ class PlayerController(private val context: Context) {
       _exoPlayer?.stop()
     }
     _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+    runCatching { context.getExternalFilesDir(null)?.let { File(it, "playback-active.txt").delete() } }
   }
 
   fun seekBy(deltaMs: Long) {
@@ -636,6 +646,7 @@ class PlayerController(private val context: Context) {
   }
 
   fun releaseAll() {
+    runCatching { context.getExternalFilesDir(null)?.let { File(it, "playback-active.txt").delete() } }
     progressJob?.cancel()
     sleepJob?.cancel()
     _mediaSession?.release()

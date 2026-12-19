@@ -173,11 +173,26 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    runCatching {
+      getExternalFilesDir(null)?.let { dir ->
+        val marker = File(dir, "playback-active.txt")
+        if (marker.exists()) {
+          File(dir, "crash-last.txt").writeText(
+            "SESSION_ENDED_UNCLEAN\n${marker.readText()}\n",
+          )
+          marker.delete()
+        }
+      }
+    }
     val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
       val writer = StringWriter()
       throwable.printStackTrace(PrintWriter(writer))
-      runCatching { File(filesDir, "crash-last.txt").writeText(writer.toString()) }
+      val report = writer.toString()
+      runCatching {
+        File(filesDir, "crash-last.txt").writeText(report)
+        getExternalFilesDir(null)?.let { File(it, "crash-last.txt").writeText(report) }
+      }
       previousHandler?.uncaughtException(thread, throwable)
     }
     enableEdgeToEdge()
