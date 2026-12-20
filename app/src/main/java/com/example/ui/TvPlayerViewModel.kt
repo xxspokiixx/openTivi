@@ -331,14 +331,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     viewModelScope.launch(Dispatchers.IO) {
       // Refresh lists and VOD off the first frame; Room flows update the UI when data arrives.
-      delay(2_000L)
-      // Give an in-progress channel a short head start, but never block the VOD catalog
-      // forever behind playback (auto-started last channel made Movies/Shows stay empty).
-      var waitedMs = 0L
-      while (uiState.value.playback.isPlaying && waitedMs < 15_000L) {
-        delay(2_000L)
-        waitedMs += 2_000L
-      }
+      // Refresh every launch, even while a channel is playing: live channel and VOD data
+      // must be current on each app start. Fetch-first sync keeps the old catalog visible.
       runCatching { playlistRepo.updateAllPlaylists() }
         .onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
     }

@@ -463,8 +463,11 @@ private fun TiviPlayerRoot(
         val code = keyEvent.nativeKeyEvent.keyCode
         when (code) {
           KeyEvent.KEYCODE_MENU -> {
-            viewModel.openSettings()
-            true
+            // In fullscreen the player overlay owns MENU and toggles its OSD.
+            if (session.isFullscreen) false else {
+              viewModel.openSettings()
+              true
+            }
           }
           KeyEvent.KEYCODE_GUIDE -> {
             viewModel.setFullscreen(false)

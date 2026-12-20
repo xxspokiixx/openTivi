@@ -63,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -356,19 +355,6 @@ fun TvSelectableRow(
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onClick() }
-      .onKeyEvent { event ->
-        if (
-          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP &&
-          event.nativeKeyEvent.keyCode in setOf(
-            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-            android.view.KeyEvent.KEYCODE_ENTER,
-            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
-          )
-        ) {
-          onClick()
-          true
-        } else false
-      }
       .padding(horizontal = 16.dp, vertical = 12.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -434,19 +420,6 @@ fun TvSwitchRow(
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable { onCheckedChange(!checked) }
-      .onKeyEvent { event ->
-        if (
-          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP &&
-          event.nativeKeyEvent.keyCode in setOf(
-            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-            android.view.KeyEvent.KEYCODE_ENTER,
-            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
-          )
-        ) {
-          onCheckedChange(!checked)
-          true
-        } else false
-      }
       .padding(horizontal = 16.dp, vertical = 10.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,

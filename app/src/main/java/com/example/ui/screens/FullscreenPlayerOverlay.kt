@@ -209,7 +209,14 @@ fun FullscreenPlayerOverlay(
         val code = keyEvent.nativeKeyEvent.keyCode
         interactionNonce++
         if (code == KeyEvent.KEYCODE_MENU) {
-          showOsd = true
+          showOsd = !showOsd
+          interactionNonce++
+          return@onPreviewKeyEvent true
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+          // OK toggles the player menu: show when hidden, hide when visible.
+          showOsd = !showOsd
+          interactionNonce++
           return@onPreviewKeyEvent true
         }
         if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
