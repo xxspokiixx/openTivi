@@ -119,8 +119,36 @@ fun VodXugarScreen(
   val palette = LocalTvPalette.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val items = remember { loadXugarVod(context) }
+  val bundled = remember { loadXugarVod(context) }
   val isSeries = kind == XugarVodKind.SERIES
+  var items by remember(kind) { mutableStateOf(bundled) }
+  LaunchedEffect(kind) {
+    val fresh = withContext(Dispatchers.IO) {
+      MihogarDirectClient.nextColumnAssets(if (isSeries) "masnew_series" else "masnew_movies")
+    }
+    if (fresh.isNotEmpty()) {
+      val known = bundled.map { it.id }.toSet()
+      val added = fresh.filter { it.id !in known }.map { a ->
+        XugarVodItem(
+          id = a.id,
+          name = a.name,
+          alias = a.alias,
+          type = if (isSeries) "teleplay" else "movie",
+          category = a.category.ifBlank { "Otros" },
+          score = "",
+          year = a.year,
+          director = a.director,
+          cast = a.cast,
+          plot = a.plot,
+          icon = a.icon,
+          backdrop = a.backdrop,
+          added = a.added,
+        )
+      }
+      android.util.Log.i("XugarFresh", "series=$isSeries bundled=${bundled.size} fresh=${fresh.size} added=${added.size}")
+      if (added.isNotEmpty()) items = bundled + added
+    }
+  }
   val sectionType = if (isSeries) "teleplay" else "movie"
   val sectionTitle = if (isSeries) "Series XuGar" else "Movies XuGar"
   var category by remember(kind) { mutableStateOf<String?>(NOVEDADES) }

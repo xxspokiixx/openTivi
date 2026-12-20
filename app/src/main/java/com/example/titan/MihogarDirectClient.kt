@@ -16,6 +16,21 @@ data class LiveChannel(val code: String, val name: String, val logo: String, val
 
 data class VodEpisode(val id: String, val number: Int, val name: String, val quality: String)
 
+data class PortalAsset(
+  val id: String,
+  val name: String,
+  val alias: String,
+  val type: String,
+  val category: String,
+  val year: String,
+  val director: String,
+  val cast: String,
+  val plot: String,
+  val icon: String,
+  val backdrop: String,
+  val added: String,
+)
+
 /** Talks to the Mi Hogar portal directly: device activation plus VOD licensing. */
 object MihogarDirectClient {
   private const val TAG = "MihogarDirect"
@@ -196,24 +211,30 @@ object MihogarDirectClient {
     return cachedToken
   }
 
-  /** All provider live channels, including the SDK-proxied cyx_ ones missing from the M3U. */
+  /** All provider live channels, paginated: a single page did not include the full lineup. */
   fun liveChannels(): List<LiveChannel> {
     val (user, token) = session() ?: return emptyList()
-    val request = HashMap<String, Any>(device).apply {
-      put("userId", user); put("userToken", token)
-      put("columnId", 76182); put("dataVersion", "")
-      put("expireTimeStr", ""); put("pageSize", 3000); put("pageNum", 1)
-    }
-    val result = post("/v6/getLiveData", request)
-    val list = result.optJSONArray("channelList") ?: return emptyList()
     val out = mutableListOf<LiveChannel>()
-    for (i in 0 until list.length()) {
-      val c = list.getJSONObject(i)
-      val code = c.optString("channelCode")
-      val name = c.optString("alias").ifBlank { c.optString("name") }
-      val license = c.optJSONArray("liveAddressList")?.optJSONObject(0)?.optString("license").orEmpty()
-      if (code.isBlank() || name.isBlank() || license.isBlank()) continue
-      out += LiveChannel(code, name, c.optString("posterUrl"), license)
+    val seen = HashSet<String>()
+    for (page in 1..10) {
+      val request = HashMap<String, Any>(device).apply {
+        put("userId", user); put("userToken", token)
+        put("columnId", 76182); put("dataVersion", "")
+        put("expireTimeStr", ""); put("pageSize", 3000); put("pageNum", page)
+      }
+      val result = post("/v6/getLiveData", request)
+      val list = result.optJSONArray("channelList") ?: break
+      var added = 0
+      for (i in 0 until list.length()) {
+        val c = list.getJSONObject(i)
+        val code = c.optString("channelCode")
+        val name = c.optString("alias").ifBlank { c.optString("name") }
+        val license = c.optJSONArray("liveAddressList")?.optJSONObject(0)?.optString("license").orEmpty()
+        if (code.isBlank() || name.isBlank() || license.isBlank() || !seen.add(code)) continue
+        out += LiveChannel(code, name, c.optString("posterUrl"), license)
+        added++
+      }
+      if (added == 0) break
     }
     return out
   }
@@ -245,6 +266,60 @@ object MihogarDirectClient {
       if (!auth.isNullOrBlank()) entry.put("auths", org.json.JSONArray().put(auth))
     }
     return entries.toString()
+  }
+
+  /** Fresh VOD entries from a portal column code, using the same feed Mi Hogar TV uses. */
+  fun nextColumnAssets(columnCode: String, page: Int = 1, size: Int = 1000): List<PortalAsset> {
+    val (user, token) = session() ?: return emptyList()
+    val request = HashMap<String, Any>(device).apply {
+      put("userId", user); put("userToken", token)
+      put("portalCode", device["portalCode"]?.toString().orEmpty().ifBlank { "masnew" })
+      put("columnCode", columnCode); put("version", "")
+      put("pageNum", page); put("pageSize", size)
+    }
+    val result = post("/getNextColumns", request)
+    val root = result.optJSONObject("data") ?: result
+    val recommends = root.optJSONArray("recommendList") ?: run {
+      Log.w(TAG, "nextColumns $columnCode no recommendList: ${result.toString().take(200)}")
+      return emptyList()
+    }
+    val out = mutableListOf<PortalAsset>()
+    for (i in 0 until recommends.length()) {
+      val assets = recommends.optJSONObject(i)?.optJSONArray("assetList") ?: continue
+      for (j in 0 until assets.length()) {
+        val a = assets.getJSONObject(j)
+        val id = a.optString("contentId")
+        val name = a.optString("name").ifBlank { a.optString("alias") }
+        if (id.isBlank() || name.isBlank()) continue
+        val posters = a.optJSONArray("posterList")
+        var icon = ""
+        var backdrop = ""
+        if (posters != null) for (p in 0 until posters.length()) {
+          val poster = posters.optJSONObject(p) ?: continue
+          val url = poster.optString("fileUrl")
+          when (poster.optString("fileType")) {
+            "icon" -> if (icon.isBlank()) icon = url
+            "poster", "stage" -> if (backdrop.isBlank()) backdrop = url
+          }
+        }
+        out += PortalAsset(
+          id = id,
+          name = name,
+          alias = a.optString("alias"),
+          type = a.optString("programType"),
+          category = a.optString("tags").split(",").firstOrNull().orEmpty().ifBlank { "Otros" },
+          year = a.optString("updateTime").take(4),
+          director = a.optString("director"),
+          cast = a.optString("actorDisplay"),
+          plot = a.optString("description"),
+          icon = icon,
+          backdrop = backdrop,
+          added = a.optString("updateTime").ifBlank { a.optString("shelveTime") },
+        )
+      }
+    }
+    Log.i(TAG, "nextColumns $columnCode assets=${out.size}")
+    return out
   }
 
   /** Episodes of a season; getItemData needs type=0 and returns simpleProgramList. */
