@@ -344,6 +344,12 @@ class PlaylistRepository(
       runCatching { apiClient.fetchSeries(server, user, pass, ua) }.getOrDefault(emptyList())
     } else emptyList()
 
+    // A failed or empty provider response must never wipe a good cached catalog.
+    if (playlist.includeTvChannels && liveStreams.isEmpty()) return
+    if (playlist.includeVod && (vods.isEmpty() || mCats.isEmpty() || seriesList.isEmpty() || sCats.isEmpty())) {
+      return
+    }
+
     db.channelDao().deleteByPlaylist(playlist.id)
     db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
     db.vodDao().deleteMoviesByPlaylist(playlist.id)

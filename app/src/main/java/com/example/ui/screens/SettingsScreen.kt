@@ -120,8 +120,10 @@ fun SettingsDrawerOverlay(
   val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
   var debridKey by remember { mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty()) }
   val paneFocus = remember { FocusRequester() }
+  val focusManager = LocalFocusManager.current
   LaunchedEffect(category) {
     delay(200)
+    focusManager.clearFocus()
     runCatching { paneFocus.requestFocus() }
   }
 
