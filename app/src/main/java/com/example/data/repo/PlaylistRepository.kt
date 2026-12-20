@@ -49,9 +49,9 @@ class PlaylistRepository(
   val channels: Flow<List<ChannelEntity>> = db.channelDao().observeAllLight()
   val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
   val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
-  val movies: Flow<List<MovieEntity>> = db.vodDao().observeMovies()
+  val movies: Flow<List<MovieEntity>> = db.vodDao().observeMoviesLight()
   val seriesCategories: Flow<List<SeriesCategoryEntity>> = db.vodDao().observeSeriesCategories()
-  val series: Flow<List<SeriesEntity>> = db.vodDao().observeSeries()
+  val series: Flow<List<SeriesEntity>> = db.vodDao().observeSeriesLight()
   val recordings: Flow<List<RecordingEntity>> = db.userActivityDao().observeRecordings()
   val reminders: Flow<List<ReminderEntity>> = db.userActivityDao().observeReminders()
   val history: Flow<List<HistoryProgramEntity>> = db.userActivityDao().observeHistory()
@@ -549,7 +549,7 @@ class PlaylistRepository(
 
   suspend fun loadEpisodesForSeries(series: SeriesEntity): List<EpisodeEntity> =
     withContext(Dispatchers.IO) {
-      val cached = db.vodDao().getEpisodesForSeries(series.id)
+      val cached = db.vodDao().getEpisodesForSeriesLight(series.id)
       if (cached.isNotEmpty() || series.xcId <= 0L) return@withContext cached
       val playlist = db.playlistDao().getById(series.playlistId) ?: return@withContext emptyList()
       if (playlist.playlistType != "XTREAM") return@withContext emptyList()

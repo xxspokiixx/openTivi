@@ -523,8 +523,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun playMovie(movie: MovieEntity, resume: Boolean) {
     val prefs = prefsRepo.current
+    val fullUrl = runBlocking(Dispatchers.IO) { db.vodDao().getMovieUrlById(movie.id) } ?: movie.url
     if (prefs.useExternalPlayer) {
-      if (!playerController.openInExternalPlayer(movie.url, movie.name)) {
+      if (!playerController.openInExternalPlayer(fullUrl, movie.name)) {
         showStatus("No external players found for this format")
       }
       return
@@ -536,12 +537,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         isVodFullscreen = true,
         isFullscreen = true,
         currentVodTitle = movie.name,
-        currentVodUrl = movie.url,
+        currentVodUrl = fullUrl,
         currentMovieId = movie.id,
         currentEpisodeId = -1L,
       )
     }
-    playerController.playMedia(movie.url, movie.name, prefs, startMs)
+    playerController.playMedia(fullUrl, movie.name, prefs, startMs)
   }
 
   /** Plays a loopback HLS URL produced by the Titan Ranger SDK for VOD xugar. */
@@ -565,6 +566,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
     val prefs = prefsRepo.current
+    val fullUrl = runBlocking(Dispatchers.IO) { db.vodDao().getEpisodeUrlById(episode.id) } ?: episode.url
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
     sessionState.update {
@@ -573,13 +575,13 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         isVodFullscreen = true,
         isFullscreen = true,
         currentVodTitle = title,
-        currentVodUrl = episode.url,
+        currentVodUrl = fullUrl,
         currentMovieId = -1L,
         currentSeriesId = series.id,
         currentEpisodeId = episode.id,
       )
     }
-    playerController.playMedia(episode.url, title, prefs, startMs)
+    playerController.playMedia(fullUrl, title, prefs, startMs)
     viewModelScope.launch {
       db.vodDao().updateSeriesLastEpisode(series.id, episode.id, System.currentTimeMillis())
     }

@@ -208,14 +208,67 @@ interface VodDao {
   @Query("SELECT * FROM movies ORDER BY addedTime DESC, id ASC")
   fun observeMovies(): Flow<List<MovieEntity>>
 
+  /** Light projections avoid Android's 2 MB CursorWindow limit on large VOD catalogs. */
+  @Query(
+    """
+    SELECT id, playlistId, categoryId, xcId,
+      substr(name, 1, 256) AS name,
+      substr(url, 1, 512) AS url,
+      substr(image, 1, 256) AS image,
+      substr(plot, 1, 512) AS plot,
+      substr(genre, 1, 128) AS genre,
+      substr(director, 1, 128) AS director,
+      substr(`cast`, 1, 256) AS `cast`,
+      substr(year, 1, 32) AS year,
+      durationMinutes, rating,
+      substr(trailerUrl, 1, 256) AS trailerUrl,
+      addedTime, isFavorite, lastTurnOnTime, lastPlayedPositionMs, durationMs
+    FROM movies ORDER BY addedTime DESC, id ASC
+    """,
+  )
+  fun observeMoviesLight(): Flow<List<MovieEntity>>
+
+  @Query("SELECT url FROM movies WHERE id = :id")
+  suspend fun getMovieUrlById(id: Long): String?
+
   @Query("SELECT * FROM series_categories ORDER BY positionInPlaylist ASC, id ASC")
   fun observeSeriesCategories(): Flow<List<SeriesCategoryEntity>>
 
   @Query("SELECT * FROM series ORDER BY addedTime DESC, id ASC")
   fun observeSeries(): Flow<List<SeriesEntity>>
 
+  @Query(
+    """
+    SELECT id, playlistId, categoryId, xcId,
+      substr(name, 1, 256) AS name,
+      substr(image, 1, 256) AS image,
+      substr(plot, 1, 512) AS plot,
+      substr(genre, 1, 128) AS genre,
+      substr(`cast`, 1, 256) AS `cast`,
+      substr(year, 1, 32) AS year,
+      rating, isFavorite, lastTurnOnTime, lastEpisodeId, addedTime
+    FROM series ORDER BY addedTime DESC, id ASC
+    """,
+  )
+  fun observeSeriesLight(): Flow<List<SeriesEntity>>
+
   @Query("SELECT * FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
   suspend fun getEpisodesForSeries(seriesId: Long): List<EpisodeEntity>
+
+  @Query(
+    """
+    SELECT id, seriesId, seasonNumber, episodeNumber,
+      substr(title, 1, 256) AS title,
+      substr(url, 1, 512) AS url,
+      substr(plot, 1, 512) AS plot,
+      durationMinutes, lastPlayedPositionMs, durationMs
+    FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC
+    """,
+  )
+  suspend fun getEpisodesForSeriesLight(seriesId: Long): List<EpisodeEntity>
+
+  @Query("SELECT url FROM episodes WHERE id = :id")
+  suspend fun getEpisodeUrlById(id: Long): String?
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertMovieCategories(list: List<MovieCategoryEntity>): List<Long>
