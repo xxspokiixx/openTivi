@@ -1,4 +1,4 @@
-# openTivi v0.1.22
+# openTivi v0.1.23
 
 ![openTivi banner](banner.jpeg)
 
@@ -126,6 +126,7 @@ Pushing a version tag such as `v0.1.15` triggers the `Release` GitHub Actions wo
 
 Recent releases:
 
+- **v0.1.23** — Channel lists are read in 2,000-row chunks and combined, so no SQLite cursor exceeds Android's 2 MB CursorWindow limit during playback.
 - **v0.1.22** — Lightweight channel, movie, series and episode queries avoid Android's 2 MB CursorWindow limit; full stream URLs are fetched on demand at playback. TV/Xtream and XuGar categories stay scoped separately.
 - **v0.1.21** — Fixes the oversized channel row that crashed playback, restores forced mpvRx for XuGar live and torrent playback, and keeps TV/Xtream and XuGar categories strictly separated across TV, movies, shows, search and lists even if the playlist is renamed.
 - **v0.1.20** — Phones no longer force the native mpvRx engine for XuGar live or torrent files; an unclean playback exit is recorded in `Android/data/com.aistudio.tvplayer.k7m2vx/files/crash-last.txt` for diagnosis.
