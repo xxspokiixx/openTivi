@@ -148,7 +148,9 @@ fun MoviesScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 4 else 5
+  val config = androidx.compose.ui.platform.LocalConfiguration.current
+  val phone = config.smallestScreenWidthDp < 600
+  val columns = if (phone) if (config.screenWidthDp < 600) 3 else 4 else 5
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -279,7 +281,9 @@ fun ShowsScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 4 else 5
+  val config = androidx.compose.ui.platform.LocalConfiguration.current
+  val phone = config.smallestScreenWidthDp < 600
+  val columns = if (phone) if (config.screenWidthDp < 600) 3 else 4 else 5
   val selectedCatId = when (val chosen = uiState.session.selectedSeriesCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -936,7 +940,7 @@ private fun VodPosterCard(
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+  val compact = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600
   Card(
     modifier = modifier
       .fillMaxWidth()

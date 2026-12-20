@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.tvplayer.k7m2vx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 26
-    versionName = "0.1.26"
+    versionCode = 27
+    versionName = "0.1.27"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -126,6 +126,7 @@ dependencies {
   implementation(libs.libmpv)
   implementation(libs.libtorrent4j)
   implementation(libs.libtorrent4j.android.arm64)
+  implementation(libs.libtorrent4j.android.arm)
   implementation(libs.logging.interceptor)
   implementation(libs.media3.exoplayer)
   implementation(libs.media3.exoplayer.dash)
