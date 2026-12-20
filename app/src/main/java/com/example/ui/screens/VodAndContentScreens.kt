@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -149,12 +150,20 @@ fun MoviesScreen(
   val palette = LocalTvPalette.current
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
-    null -> uiState.movieCategories.firstOrNull()?.id
+    null -> null // browse every category, grouped, instead of starting in "Estrenos"
     else -> chosen
   }
   val filteredMovies = remember(uiState.movies, selectedCatId) {
     if (selectedCatId == null) uiState.movies
     else uiState.movies.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
+  }
+  val groupedMovies = remember(uiState.movies, uiState.movieCategories, selectedCatId) {
+    if (selectedCatId != null) listOf(null to filteredMovies)
+    else {
+      val order = uiState.movieCategories.associateBy { it.id }
+      filteredMovies.groupBy { it.categoryId }.toList()
+        .sortedBy { (catId, _) -> order[catId]?.positionInPlaylist ?: Int.MAX_VALUE }
+    }
   }
   val cardFocus = remember(filteredMovies) { List(filteredMovies.size) { FocusRequester() } }
   var focusedIndex by remember { mutableIntStateOf(0) }
@@ -219,19 +228,32 @@ fun MoviesScreen(
           verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier = Modifier.fillMaxSize(),
         ) {
-          items(filteredMovies, key = { it.id }) { movie ->
-            val index = filteredMovies.indexOf(movie)
-            VodPosterCard(
-              title = movie.name,
-              subtitle = listOf(movie.year, movie.genre).filter { it.isNotBlank() }.joinToString(" • "),
-              imageUrl = movie.image,
-              progressFraction = if (movie.durationMs > 0L) (movie.lastPlayedPositionMs.toFloat() / movie.durationMs).coerceIn(0f, 1f) else 0f,
-              tag = "movie_card_${movie.id}",
-              onClick = { viewModel.inspectMovie(movie) },
-              modifier = Modifier
-                .focusRequester(cardFocus[index])
-                .onFocusChanged { if (it.isFocused) focusedIndex = index },
-            )
+          groupedMovies.forEach { (catId, group) ->
+            if (catId != null) {
+              item(span = { GridItemSpan(maxLineSpan) }) {
+                val name = uiState.movieCategories.firstOrNull { it.id == catId }?.name.orEmpty()
+                Text(
+                  "$name (${group.size})",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = palette.accentLight,
+                  modifier = Modifier.padding(vertical = 6.dp),
+                )
+              }
+            }
+            items(group, key = { it.id }) { movie ->
+              val index = filteredMovies.indexOf(movie)
+              VodPosterCard(
+                title = movie.name,
+                subtitle = listOf(movie.year, movie.genre).filter { it.isNotBlank() }.joinToString(" • "),
+                imageUrl = movie.image,
+                progressFraction = if (movie.durationMs > 0L) (movie.lastPlayedPositionMs.toFloat() / movie.durationMs).coerceIn(0f, 1f) else 0f,
+                tag = "movie_card_${movie.id}",
+                onClick = { viewModel.inspectMovie(movie) },
+                modifier = Modifier
+                  .focusRequester(cardFocus[index])
+                  .onFocusChanged { if (it.isFocused) focusedIndex = index },
+              )
+            }
           }
         }
       }
@@ -258,12 +280,20 @@ fun ShowsScreen(
   val palette = LocalTvPalette.current
   val selectedCatId = when (val chosen = uiState.session.selectedSeriesCategoryId) {
     ALL_CATEGORIES_ID -> null
-    null -> uiState.seriesCategories.firstOrNull()?.id
+    null -> null // browse every category, grouped, instead of starting in "Estrenos"
     else -> chosen
   }
   val filteredSeries = remember(uiState.series, selectedCatId) {
     if (selectedCatId == null) uiState.series
     else uiState.series.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
+  }
+  val groupedSeries = remember(uiState.series, uiState.seriesCategories, selectedCatId) {
+    if (selectedCatId != null) listOf(null to filteredSeries)
+    else {
+      val order = uiState.seriesCategories.associateBy { it.id }
+      filteredSeries.groupBy { it.categoryId }.toList()
+        .sortedBy { (catId, _) -> order[catId]?.positionInPlaylist ?: Int.MAX_VALUE }
+    }
   }
   val cardFocus = remember(filteredSeries) { List(filteredSeries.size) { FocusRequester() } }
   var focusedIndex by remember { mutableIntStateOf(0) }
@@ -328,19 +358,32 @@ fun ShowsScreen(
           verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier = Modifier.fillMaxSize(),
         ) {
-          items(filteredSeries, key = { it.id }) { show ->
-            val index = filteredSeries.indexOf(show)
-            VodPosterCard(
-              title = show.name,
-              subtitle = listOf(show.year, show.genre).filter { it.isNotBlank() }.joinToString(" • "),
-              imageUrl = show.image,
-              progressFraction = 0f,
-              tag = "series_card_${show.id}",
-              onClick = { viewModel.inspectSeries(show) },
-              modifier = Modifier
-                .focusRequester(cardFocus[index])
-                .onFocusChanged { if (it.isFocused) focusedIndex = index },
-            )
+          groupedSeries.forEach { (catId, group) ->
+            if (catId != null) {
+              item(span = { GridItemSpan(maxLineSpan) }) {
+                val name = uiState.seriesCategories.firstOrNull { it.id == catId }?.name.orEmpty()
+                Text(
+                  "$name (${group.size})",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = palette.accentLight,
+                  modifier = Modifier.padding(vertical = 6.dp),
+                )
+              }
+            }
+            items(group, key = { it.id }) { show ->
+              val index = filteredSeries.indexOf(show)
+              VodPosterCard(
+                title = show.name,
+                subtitle = listOf(show.year, show.genre).filter { it.isNotBlank() }.joinToString(" • "),
+                imageUrl = show.image,
+                progressFraction = 0f,
+                tag = "series_card_${show.id}",
+                onClick = { viewModel.inspectSeries(show) },
+                modifier = Modifier
+                  .focusRequester(cardFocus[index])
+                  .onFocusChanged { if (it.isFocused) focusedIndex = index },
+              )
+            }
           }
         }
       }

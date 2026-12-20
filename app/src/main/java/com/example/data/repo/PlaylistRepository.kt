@@ -323,6 +323,27 @@ class PlaylistRepository(
     val user = playlist.xtreamUsername
     val pass = playlist.xtreamPassword
 
+    // Fetch everything before touching the database. Deleting first left Movies/Shows empty
+    // for the whole duration of the network calls on every startup.
+    val liveCategories = if (playlist.includeTvChannels) {
+      apiClient.fetchLiveCategories(server, user, pass, ua)
+    } else emptyList()
+    val liveStreams = if (playlist.includeTvChannels) {
+      apiClient.fetchLiveStreams(server, user, pass, ua)
+    } else emptyList()
+    val mCats = if (playlist.includeVod) {
+      runCatching { apiClient.fetchVodCategories(server, user, pass, ua) }.getOrDefault(emptyList())
+    } else emptyList()
+    val vods = if (playlist.includeVod) {
+      runCatching { apiClient.fetchVodStreams(server, user, pass, ua) }.getOrDefault(emptyList())
+    } else emptyList()
+    val sCats = if (playlist.includeVod) {
+      runCatching { apiClient.fetchSeriesCategories(server, user, pass, ua) }.getOrDefault(emptyList())
+    } else emptyList()
+    val seriesList = if (playlist.includeVod) {
+      runCatching { apiClient.fetchSeries(server, user, pass, ua) }.getOrDefault(emptyList())
+    } else emptyList()
+
     db.channelDao().deleteByPlaylist(playlist.id)
     db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
     db.vodDao().deleteMoviesByPlaylist(playlist.id)
@@ -332,15 +353,14 @@ class PlaylistRepository(
 
     var chCount = 0
     if (playlist.includeTvChannels) {
-      val categories = apiClient.fetchLiveCategories(server, user, pass, ua)
+      val categories = liveCategories
       val groupEntities = categories.mapIndexed { idx, cat ->
         ChannelGroupEntity(playlistId = playlist.id, name = cat.categoryName, positionInPlaylist = idx)
       }
       val groupIds = db.channelGroupDao().insertAll(groupEntities)
       val catMap = categories.map { it.categoryId }.zip(groupIds).toMap().toMutableMap()
 
-      val streams = apiClient.fetchLiveStreams(server, user, pass, ua)
-      val uncategorizedId by lazy { -1L }
+      val streams = liveStreams
       var fallbackGroupId: Long? = null
       val channelEntities = mutableListOf<ChannelEntity>()
       for ((idx, s) in streams.withIndex()) {
@@ -376,13 +396,11 @@ class PlaylistRepository(
     var movieCount = 0
     var seriesCount = 0
     if (playlist.includeVod) {
-      val mCats = runCatching { apiClient.fetchVodCategories(server, user, pass, ua) }.getOrDefault(emptyList())
       val mCatEntities = mCats.mapIndexed { idx, c ->
         MovieCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
       }
       val mCatIds = db.vodDao().insertMovieCategories(mCatEntities)
       val mCatMap = mCats.map { it.categoryId }.zip(mCatIds).toMap()
-      val vods = runCatching { apiClient.fetchVodStreams(server, user, pass, ua) }.getOrDefault(emptyList())
       val movieEntities = vods.map { m ->
         val ext = m.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
         MovieEntity(
@@ -398,13 +416,11 @@ class PlaylistRepository(
       db.vodDao().insertMovies(movieEntities)
       movieCount = movieEntities.size
 
-      val sCats = runCatching { apiClient.fetchSeriesCategories(server, user, pass, ua) }.getOrDefault(emptyList())
       val sCatEntities = sCats.mapIndexed { idx, c ->
         SeriesCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
       }
       val sCatIds = db.vodDao().insertSeriesCategories(sCatEntities)
       val sCatMap = sCats.map { it.categoryId }.zip(sCatIds).toMap()
-      val seriesList = runCatching { apiClient.fetchSeries(server, user, pass, ua) }.getOrDefault(emptyList())
       val seriesEntities = seriesList.map { s ->
         SeriesEntity(
           playlistId = playlist.id,
