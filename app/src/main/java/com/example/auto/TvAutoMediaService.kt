@@ -270,7 +270,7 @@ class TvAutoMediaService : MediaLibraryService() {
             groupsTitle = getString(R.string.auto_groups_title),
           )
         } else {
-          val channels = db.channelDao().observeAll().first()
+          val channels = db.channelDao().observeAllLight().first()
           val groups = db.channelGroupDao().observeAll().first()
           cachedOrderedChannels = channels.filter { it.isVisible && !it.isBlocked }
           TvAutoBrowseTree.buildChildrenForParent(parentId, channels, groups)
@@ -303,7 +303,7 @@ class TvAutoMediaService : MediaLibraryService() {
     ): ListenableFuture<MutableList<MediaItem>> = futureResult {
       if (DrivingGuard.isGuarded(prefsRepo.current)) return@futureResult mutableListOf()
       val resolved = withContext(Dispatchers.IO) {
-        val channels = db.channelDao().observeAll().first()
+        val channels = db.channelDao().observeAllLight().first()
         cachedOrderedChannels = channels.filter { it.isVisible && !it.isBlocked }
         val groups = db.channelGroupDao().observeAll().first().associateBy({ it.id }, { it.customName ?: it.name })
         val udpProxy = prefsRepo.current.udpProxy
@@ -312,7 +312,8 @@ class TvAutoMediaService : MediaLibraryService() {
           val ch = chId?.let { id -> channels.find { it.id == id } } ?: return@mapNotNull null
           currentChannelId = ch.id
           prefsRepo.setLong("lastPlayedChannelId", ch.id)
-          val url = rewriteProxy(ch.url, udpProxy)
+          val fullUrl = db.channelDao().getUrlById(ch.id) ?: ch.url
+          val url = rewriteProxy(fullUrl, udpProxy)
           TvAutoBrowseTree.channelMediaItem(ch, groups[ch.groupId], url)
         }.toMutableList()
       }
@@ -326,7 +327,7 @@ class TvAutoMediaService : MediaLibraryService() {
       params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> = futureResult {
       val matches = withContext(Dispatchers.IO) {
-        db.channelDao().observeAll().first()
+        db.channelDao().observeAllLight().first()
           .filter { it.isVisible && !it.isBlocked && it.displayName.contains(query, ignoreCase = true) }
       }
       session.notifySearchResultChanged(browser, query, matches.size, params)
@@ -343,7 +344,7 @@ class TvAutoMediaService : MediaLibraryService() {
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = futureResult {
       val matches = withContext(Dispatchers.IO) {
         val groups = db.channelGroupDao().observeAll().first().associateBy({ it.id }, { it.customName ?: it.name })
-        db.channelDao().observeAll().first()
+        db.channelDao().observeAllLight().first()
           .filter { it.isVisible && !it.isBlocked && it.displayName.contains(query, ignoreCase = true) }
           .map { TvAutoBrowseTree.channelMediaItem(it, groups[it.groupId]) }
       }
@@ -356,7 +357,7 @@ class TvAutoMediaService : MediaLibraryService() {
   private suspend fun zapAutoChannel(delta: Int) {
     val channels = withContext(Dispatchers.IO) {
       cachedOrderedChannels.ifEmpty {
-        db.channelDao().observeAll().first().filter { it.isVisible && !it.isBlocked }
+        db.channelDao().observeAllLight().first().filter { it.isVisible && !it.isBlocked }
       }
     }
     if (channels.isEmpty()) return
@@ -368,7 +369,8 @@ class TvAutoMediaService : MediaLibraryService() {
     val nextIdx = if (curIdx == -1) 0 else ((curIdx + delta) % channels.size + channels.size) % channels.size
     val nextChannel = channels[nextIdx]
     currentChannelId = nextChannel.id
-    val url = rewriteProxy(nextChannel.url, prefsRepo.current.udpProxy)
+    val fullUrl = db.channelDao().getUrlById(nextChannel.id) ?: nextChannel.url
+    val url = rewriteProxy(fullUrl, prefsRepo.current.udpProxy)
     player.setMediaItem(TvAutoBrowseTree.channelMediaItem(nextChannel, null, url))
     player.prepare()
     player.play()

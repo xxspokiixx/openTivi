@@ -46,7 +46,7 @@ class PlaylistRepository(
 ) {
   val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().observeAll()
   val groups: Flow<List<ChannelGroupEntity>> = db.channelGroupDao().observeAll()
-  val channels: Flow<List<ChannelEntity>> = db.channelDao().observeAll()
+  val channels: Flow<List<ChannelEntity>> = db.channelDao().observeAllLight()
   val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
   val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
   val movies: Flow<List<MovieEntity>> = db.vodDao().observeMovies()

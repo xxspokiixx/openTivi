@@ -72,6 +72,28 @@ interface ChannelDao {
   @Query("SELECT * FROM channels ORDER BY positionInPlaylist ASC, id ASC")
   fun observeAll(): Flow<List<ChannelEntity>>
 
+  /** Light projection: a full-table read of 8k+ rows exceeds Android's 2 MB CursorWindow. */
+  @Query(
+    """
+    SELECT id, playlistId, groupId, xcId, name, customName,
+      substr(url, 1, 512) AS url,
+      substr(logo, 1, 256) AS logo,
+      substr(tvgId, 1, 128) AS tvgId,
+      substr(tvgName, 1, 128) AS tvgName,
+      tvgChNo, tvgShift, catchupType, catchupHours,
+      substr(catchupSource, 1, 256) AS catchupSource,
+      positionInPlaylist, positionInGroup, isVisible, isBlocked, isFavorite,
+      lastTurnOnTime, watchTimeSeconds, displayMode, audioOffsetMs,
+      substr(userTvgId, 1, 128) AS userTvgId,
+      useExternalPlayer, addedTime
+    FROM channels ORDER BY positionInPlaylist ASC, id ASC
+    """,
+  )
+  fun observeAllLight(): Flow<List<ChannelEntity>>
+
+  @Query("SELECT url FROM channels WHERE id = :id")
+  suspend fun getUrlById(id: Long): String?
+
   @Query("SELECT * FROM channels ORDER BY positionInPlaylist ASC, id ASC")
   suspend fun getAll(): List<ChannelEntity>
 
