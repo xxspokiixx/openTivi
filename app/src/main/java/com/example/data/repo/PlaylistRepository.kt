@@ -25,6 +25,7 @@ import com.example.data.parser.XmltvParser
 import com.example.data.prefs.PreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,7 +47,9 @@ class PlaylistRepository(
 ) {
   val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().observeAll()
   val groups: Flow<List<ChannelGroupEntity>> = db.channelGroupDao().observeAll()
-  val channels: Flow<List<ChannelEntity>> = db.channelDao().observeAllLight()
+  val channels: Flow<List<ChannelEntity>> = combine(
+    (0 until 10).map { db.channelDao().observeChunk(2_000, it * 2_000) },
+  ) { chunks -> chunks.flatMap { it } }
   val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
   val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
   val movies: Flow<List<MovieEntity>> = db.vodDao().observeMoviesLight()

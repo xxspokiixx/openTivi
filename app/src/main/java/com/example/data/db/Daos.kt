@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 @Dao
 interface PlaylistDao {
@@ -90,6 +91,31 @@ interface ChannelDao {
     """,
   )
   fun observeAllLight(): Flow<List<ChannelEntity>>
+
+  /** Chunked read: even a light projection of 8k+ rows overflows a 2 MB CursorWindow. */
+  @Query(
+    """
+    SELECT id, playlistId, groupId, xcId, name, customName,
+      substr(url, 1, 512) AS url,
+      substr(logo, 1, 256) AS logo,
+      substr(tvgId, 1, 128) AS tvgId,
+      substr(tvgName, 1, 128) AS tvgName,
+      tvgChNo, tvgShift, catchupType, catchupHours,
+      substr(catchupSource, 1, 256) AS catchupSource,
+      positionInPlaylist, positionInGroup, isVisible, isBlocked, isFavorite,
+      lastTurnOnTime, watchTimeSeconds, displayMode, audioOffsetMs,
+      substr(userTvgId, 1, 128) AS userTvgId,
+      useExternalPlayer, addedTime
+    FROM channels ORDER BY positionInPlaylist ASC, id ASC LIMIT :limit OFFSET :offset
+    """,
+  )
+  fun observeChunk(limit: Int, offset: Int): Flow<List<ChannelEntity>>
+
+  suspend fun getAllLight(): List<ChannelEntity> = buildList {
+    for (offset in 0 until 20_000 step 2_000) {
+      addAll(observeChunk(2_000, offset).first())
+    }
+  }
 
   @Query("SELECT url FROM channels WHERE id = :id")
   suspend fun getUrlById(id: Long): String?
