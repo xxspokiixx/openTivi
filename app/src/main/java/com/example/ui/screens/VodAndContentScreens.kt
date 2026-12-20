@@ -148,7 +148,7 @@ fun MoviesScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 2 else 5
+  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 4 else 5
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -279,7 +279,7 @@ fun ShowsScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 2 else 5
+  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 4 else 5
   val selectedCatId = when (val chosen = uiState.session.selectedSeriesCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -936,6 +936,7 @@ private fun VodPosterCard(
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
+  val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
   Card(
     modifier = modifier
       .fillMaxWidth()
@@ -951,7 +952,7 @@ private fun VodPosterCard(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .aspectRatio(2f / 3f)
+          .aspectRatio(if (compact) 1f else 2f / 3f)
           .background(palette.panelHeaderBg),
         contentAlignment = Alignment.Center,
       ) {
@@ -974,7 +975,7 @@ private fun VodPosterCard(
           )
         }
       }
-      Column(modifier = Modifier.padding(10.dp)) {
+      Column(modifier = Modifier.padding(if (compact) 6.dp else 10.dp)) {
         Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotBlank()) {
           Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
