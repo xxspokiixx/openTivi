@@ -1209,8 +1209,12 @@ fun filterAndSortChannels(uiState: TvPlayerScreenState): List<ChannelEntity> {
   val prefs = uiState.prefs
   val session = uiState.session
   val groupsById = uiState.groups.associateBy { it.id }
+  // A playlist sync recreates groups with new ids; a stale selection must not blank the guide.
+  val sel = session.groupSelection.let {
+    if (it is GroupSelection.CustomOrPlaylistGroup && groupsById[it.groupId] == null) GroupSelection.AllChannels else it
+  }
 
-  val base = when (val sel = session.groupSelection) {
+  val base = when (sel) {
     GroupSelection.AllChannels -> uiState.channels.filter { ch ->
       ch.isVisible && (prefs.showChannelsFromHiddenGroups || (groupsById[ch.groupId]?.isVisible != false))
     }
@@ -1225,9 +1229,9 @@ fun filterAndSortChannels(uiState: TvPlayerScreenState): List<ChannelEntity> {
     }
   }
 
-  if (session.groupSelection == GroupSelection.History) return base
+  if (sel == GroupSelection.History) return base
 
-  val sortOrder = when (val sel = session.groupSelection) {
+  val sortOrder = when (sel) {
     is GroupSelection.CustomOrPlaylistGroup -> {
       val groupSort = groupsById[sel.groupId]?.sorting ?: 0
       ChannelSortOrder.entries.find { it.id == groupSort } ?: prefs.globalChannelSorting
