@@ -148,6 +148,7 @@ fun MoviesScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
+  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 2 else 5
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -212,9 +213,9 @@ fun MoviesScreen(
         modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
           if (event.type == KeyEventType.KeyDown &&
             event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
-            focusedIndex + 5 <= filteredMovies.lastIndex
+            focusedIndex + columns <= filteredMovies.lastIndex
           ) {
-            val next = focusedIndex + 5
+            val next = focusedIndex + columns
             focusedIndex = next
             pendingFocus = next
             true
@@ -223,7 +224,7 @@ fun MoviesScreen(
       ) {
         LazyVerticalGrid(
           state = gridState,
-          columns = GridCells.Fixed(5),
+          columns = GridCells.Fixed(columns),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier = Modifier.fillMaxSize(),
@@ -278,6 +279,7 @@ fun ShowsScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
+  val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 2 else 5
   val selectedCatId = when (val chosen = uiState.session.selectedSeriesCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -342,9 +344,9 @@ fun ShowsScreen(
         modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
           if (event.type == KeyEventType.KeyDown &&
             event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
-            focusedIndex + 5 <= filteredSeries.lastIndex
+            focusedIndex + columns <= filteredSeries.lastIndex
           ) {
-            val next = focusedIndex + 5
+            val next = focusedIndex + columns
             focusedIndex = next
             pendingFocus = next
             true
@@ -353,7 +355,7 @@ fun ShowsScreen(
       ) {
         LazyVerticalGrid(
           state = gridState,
-          columns = GridCells.Fixed(5),
+          columns = GridCells.Fixed(columns),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier = Modifier.fillMaxSize(),
