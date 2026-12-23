@@ -219,7 +219,7 @@ interface EpgDao {
   @Query("DELETE FROM tvg_programs")
   suspend fun clearAllPrograms()
 
-  @Query("SELECT * FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC")
+  @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, title, substr(program_desc, 1, 160) AS program_desc, category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC")
   fun observeProgramsInWindow(windowStart: Long, windowEnd: Long): Flow<List<TvgProgramEntity>>
 
   @Query("SELECT * FROM tvg_programs WHERE (title LIKE '%' || :query || '%' OR program_desc LIKE '%' || :query || '%') AND stopEpochSeconds >= :minStop ORDER BY startEpochSeconds ASC LIMIT 100")

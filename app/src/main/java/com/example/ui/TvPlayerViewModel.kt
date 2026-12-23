@@ -218,8 +218,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   private val nowSec = System.currentTimeMillis() / 1000L
   private val epgProgramsFlow = playlistRepo.observeEpgProgramsWindow(
-    nowSec - 2 * 86400L,
-    nowSec + 3 * 86400L,
+    nowSec - 86400L,
+    nowSec + 2 * 86400L,
   )
 
   private val coreDataFlow = combine(
