@@ -238,10 +238,21 @@ fun FullscreenPlayerOverlay(
           return@onPreviewKeyEvent true
         }
         if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-          // OK toggles the player menu: show when hidden, hide when visible.
-          showOsd = !showOsd
-          interactionNonce++
-          return@onPreviewKeyEvent true
+          // Restore hidden controls; when visible, let the focused button handle OK.
+          if (!showOsd) {
+            showOsd = true
+            interactionNonce++
+            return@onPreviewKeyEvent true
+          }
+          return@onPreviewKeyEvent false
+        }
+        if (!showOsd && code in setOf(
+          KeyEvent.KEYCODE_DPAD_UP,
+          KeyEvent.KEYCODE_DPAD_DOWN,
+          KeyEvent.KEYCODE_DPAD_LEFT,
+          KeyEvent.KEYCODE_DPAD_RIGHT,
+        )) {
+          showOsd = true
         }
         if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
           val count = session.multiviewChannelIds.size

@@ -314,7 +314,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       val state = uiState.value
       val app = getApplication<Application>()
       val manager = app.getSystemService(ActivityManager::class.java)
-      val maxImages = if (manager?.isLowRamDevice == true) 4 else 16
+      val memInfo = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
+      val lowRam = manager?.isLowRamDevice == true || memInfo.totalMem < 2L * 1024 * 1024 * 1024
+      val maxImages = if (lowRam) 0 else 16
+      if (maxImages == 0) return@launch
       val images = (state.channels.mapNotNull { it.logo } +
         state.movies.mapNotNull { it.image } +
         state.series.mapNotNull { it.image })

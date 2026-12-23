@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -79,24 +80,28 @@ private fun loadXugarVod(context: android.content.Context): List<XugarVodItem> {
   cachedXugarVod?.let { return it }
   val text = context.assets.open("xugar_vod.json").bufferedReader().use { it.readText() }
   val array = JSONArray(text)
-  return (0 until array.length()).map { i ->
-    val o = array.getJSONObject(i)
-    XugarVodItem(
-      id = o.optString("id"),
-      name = o.optString("name"),
-      alias = o.optString("alias"),
-      type = o.optString("type"),
-      category = o.optString("category"),
-      score = o.optString("score"),
-      year = o.optString("year"),
-      director = o.optString("director"),
-      cast = o.optString("cast"),
-      plot = o.optString("plot"),
-      icon = o.optString("icon"),
-      backdrop = o.optString("backdrop"),
-      added = o.optString("added"),
-    )
-  }.also { cachedXugarVod = it }
+  return buildList {
+    for (i in 0 until array.length()) {
+      val o = array.getJSONObject(i)
+      add(
+        XugarVodItem(
+          id = o.optString("id"),
+          name = o.optString("name"),
+          alias = o.optString("alias"),
+          type = o.optString("type"),
+          category = o.optString("category"),
+          score = o.optString("score"),
+          year = o.optString("year"),
+          director = o.optString("director"),
+          cast = o.optString("cast"),
+          plot = o.optString("plot"),
+          icon = o.optString("icon"),
+          backdrop = o.optString("backdrop"),
+          added = o.optString("added"),
+        )
+      )
+    }
+  }.distinctBy { it.id }.also { cachedXugarVod = it }
 }
 
 private fun seriesBase(label: String): String =
@@ -119,16 +124,21 @@ fun VodXugarScreen(
   val palette = LocalTvPalette.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val bundled = remember { loadXugarVod(context) }
+  val bundled by produceState(initialValue = cachedXugarVod.orEmpty(), context) {
+    if (value.isEmpty()) value = withContext(Dispatchers.IO) { loadXugarVod(context) }
+  }
   val isSeries = kind == XugarVodKind.SERIES
-  var items by remember(kind) { mutableStateOf(bundled) }
-  LaunchedEffect(kind) {
+  var freshItems by remember(kind) { mutableStateOf(emptyList<XugarVodItem>()) }
+  val items = remember(bundled, freshItems) { (bundled + freshItems).distinctBy { it.id } }
+  LaunchedEffect(kind, bundled) {
+    if (bundled.isEmpty()) return@LaunchedEffect
     val fresh = withContext(Dispatchers.IO) {
+      MihogarDirectClient.init(context.applicationContext)
       MihogarDirectClient.nextColumnAssets(if (isSeries) "masnew_series" else "masnew_movies")
     }
     if (fresh.isNotEmpty()) {
       val known = bundled.map { it.id }.toSet()
-      val added = fresh.filter { it.id !in known }.map { a ->
+      val added = fresh.distinctBy { it.id }.filter { it.id !in known }.map { a ->
         XugarVodItem(
           id = a.id,
           name = a.name,
@@ -146,7 +156,7 @@ fun VodXugarScreen(
         )
       }
       android.util.Log.i("XugarFresh", "series=$isSeries bundled=${bundled.size} fresh=${fresh.size} added=${added.size}")
-      if (added.isNotEmpty()) items = bundled + added
+      if (added.isNotEmpty()) freshItems = added
     }
   }
   val sectionType = if (isSeries) "teleplay" else "movie"
@@ -157,6 +167,7 @@ fun VodXugarScreen(
   var loading by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf("") }
   var episodes by remember { mutableStateOf<List<VodEpisode>>(emptyList()) }
+  var episodeError by remember { mutableStateOf("") }
 
   val categories = remember(items, sectionType) {
     listOf(NOVEDADES) + items.filter { it.type == sectionType }.map { it.category }
@@ -236,8 +247,15 @@ fun VodXugarScreen(
 
   LaunchedEffect(selected?.id) {
     val current = selected
-    episodes = withContext(Dispatchers.IO) {
-      if (current?.type == "teleplay") MihogarDirectClient.episodes(current.id) else emptyList()
+    episodes = emptyList()
+    episodeError = ""
+    if (current?.type == "teleplay") {
+      val found = withContext(Dispatchers.IO) {
+        MihogarDirectClient.init(context.applicationContext)
+        MihogarDirectClient.episodes(current.id)
+      }
+      episodes = found
+      if (found.isEmpty()) episodeError = "Could not load episodes"
     }
   }
 
@@ -292,17 +310,21 @@ fun VodXugarScreen(
               }
             }
           }
-          if (item.type == "teleplay" && episodes.isNotEmpty()) {
+          if (item.type == "teleplay") {
             Spacer(Modifier.height(10.dp))
             Text("Episodes", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
             Spacer(Modifier.height(6.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              episodes.forEach { ep ->
-                CategoryChipXugar("E${ep.number}", false) { play(ep.id, ep.name, item.id) }
+            if (episodes.isNotEmpty()) {
+              Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                episodes.forEach { ep ->
+                  CategoryChipXugar("E${ep.number}", false) { play(ep.id, ep.name, item.id) }
+                }
               }
+            } else if (episodeError.isNotBlank()) {
+              Text(episodeError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
           }
           if (error.isNotBlank()) {

@@ -395,25 +395,29 @@ object MihogarDirectClient {
     return out
   }
 
-  /** Episodes of a season; getItemData needs type=0 and returns simpleProgramList. */
+  /** Episodes of a season; mirrors GetItemDataBean so the portal accepts the request. */
   fun episodes(seriesContentId: String): List<VodEpisode> {
     val (user, token) = session() ?: return emptyList()
-    val request = HashMap<String, Any>(device).apply {
-      put("contentId", seriesContentId); put("type", "0")
-      put("userId", user); put("userToken", token)
+    for (type in listOf("0", "1", "")) {
+      val request = HashMap<String, Any>(device).apply {
+        put("contentId", seriesContentId); put("type", type)
+        put("sortType", ""); put("language", "es"); put("macAddr", "02:00:00:00:00:00")
+        put("portalCode", device["portalCode"]?.toString().orEmpty().ifBlank { "masnew" })
+        put("userId", user); put("userToken", token)
+      }
+      val result = post("/v4/getItemData", request)
+      val list = result.optJSONObject("assetData")?.optJSONArray("simpleProgramList") ?: continue
+      return (0 until list.length()).map { i ->
+        val e = list.getJSONObject(i)
+        VodEpisode(
+          id = e.optString("contentId"),
+          number = e.optInt("seriesNumber"),
+          name = e.optString("name"),
+          quality = e.optString("quality"),
+        )
+      }
     }
-    val result = post("/v4/getItemData", request)
-    if (result.has("error")) return emptyList()
-    val list = result.optJSONObject("assetData")?.optJSONArray("simpleProgramList") ?: return emptyList()
-    return (0 until list.length()).map { i ->
-      val e = list.getJSONObject(i)
-      VodEpisode(
-        id = e.optString("contentId"),
-        number = e.optInt("seriesNumber"),
-        name = e.optString("name"),
-        quality = e.optString("quality"),
-      )
-    }
+    return emptyList()
   }
 
   /** Returns the license/media pair for a VOD content id, without any helper app. */
