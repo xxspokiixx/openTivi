@@ -63,6 +63,7 @@ import androidx.core.graphics.toRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
+import com.example.data.network.UpdateChecker
 import com.example.ui.ActiveOverlay
 import com.example.ui.excludingMihogar
 import com.example.ui.GroupSelection
@@ -184,6 +185,7 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+    runCatching { UpdateChecker.deleteStaleApks(this) }
     val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
       val writer = StringWriter()

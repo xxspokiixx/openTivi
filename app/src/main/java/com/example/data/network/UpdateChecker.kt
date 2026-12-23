@@ -68,11 +68,26 @@ class UpdateChecker(
     }
   }
 
+  companion object {
+    /** Removes leftover update APKs from app-private directories on startup and before a new download. */
+    fun deleteStaleApks(context: Context): Int {
+      var deleted = 0
+      val dirs = listOfNotNull(context.cacheDir, context.filesDir, context.getExternalFilesDir(null))
+      for (dir in dirs) {
+        dir.walkTopDown().maxDepth(3)
+          .filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+          .forEach { if (it.delete()) deleted++ }
+      }
+      return deleted
+    }
+  }
+
   suspend fun downloadApk(
     context: Context,
     url: String,
     onProgress: (Float) -> Unit = {},
   ): File = withContext(Dispatchers.IO) {
+    deleteStaleApks(context)
     val request = Request.Builder().url(url).header("User-Agent", "openTivi").build()
     val file = File(context.cacheDir, "openTivi-update.apk")
     client.newCall(request).execute().use { response ->
