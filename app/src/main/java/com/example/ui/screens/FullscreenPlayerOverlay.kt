@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -95,17 +96,40 @@ import java.util.Locale
 private fun PlaybackControlButton(
   onClick: () -> Unit,
   contentDescription: String,
+  label: String = contentDescription,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  IconButton(
-    onClick = onClick,
-    modifier = modifier
-      .onFocusChanged { focused = it.isFocused }
-      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp)),
-  ) { content() }
+  Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 68.dp)) {
+    IconButton(
+      onClick = onClick,
+      modifier = modifier
+        .onPreviewKeyEvent { event ->
+          if (focused &&
+            event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.nativeKeyEvent.keyCode in setOf(
+              android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+              android.view.KeyEvent.KEYCODE_ENTER,
+              android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+            )
+          ) {
+            onClick()
+            true
+          } else false
+        }
+        .onFocusChanged { focused = it.isFocused }
+        .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp)),
+    ) { content() }
+    Text(
+      text = label,
+      color = if (focused) Color.White else palette.textSecondary,
+      style = MaterialTheme.typography.labelSmall,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
 }
 
 @Composable
@@ -601,6 +625,7 @@ fun FullscreenPlayerOverlay(
                 PlaybackControlButton(
                   onClick = { viewModel.zapChannel(-1, visibleChannels); interactionNonce++ },
                   contentDescription = stringResource(R.string.previous_channel),
+                  label = "Prev",
                 ) {
                   Icon(Icons.Default.SkipPrevious, contentDescription = null, tint = Color.White)
                 }
@@ -608,6 +633,7 @@ fun FullscreenPlayerOverlay(
               PlaybackControlButton(
                 onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ },
                 contentDescription = "Rewind",
+                label = "Rew",
               ) {
                 Icon(Icons.Default.FastRewind, contentDescription = null, tint = Color.White)
               }
@@ -626,6 +652,7 @@ fun FullscreenPlayerOverlay(
               PlaybackControlButton(
                 onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ },
                 contentDescription = "Fast forward",
+                label = "FF",
               ) {
                 Icon(Icons.Default.FastForward, contentDescription = null, tint = Color.White)
               }
@@ -633,6 +660,7 @@ fun FullscreenPlayerOverlay(
                 PlaybackControlButton(
                   onClick = { viewModel.zapChannel(1, visibleChannels); interactionNonce++ },
                   contentDescription = stringResource(R.string.next_channel),
+                  label = "Next",
                 ) {
                   Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
                 }
@@ -646,6 +674,7 @@ fun FullscreenPlayerOverlay(
               PlaybackControlButton(
                 onClick = { modal = FullscreenModal.MPVRX_FILTERS },
                 contentDescription = stringResource(R.string.mpvrx_filters),
+                label = "Filters",
                 modifier = Modifier.testTag("player_mpvrx_filters_button"),
               ) {
                 Icon(
@@ -654,22 +683,22 @@ fun FullscreenPlayerOverlay(
                   tint = if (playback.activeEngine == PlayerEngine.MPVRX) palette.accentLight else Color.White,
                 )
               }
-              PlaybackControlButton(onClick = { modal = FullscreenModal.AUDIO_TRACKS }, contentDescription = stringResource(R.string.audio_tracks)) {
+              PlaybackControlButton(onClick = { modal = FullscreenModal.AUDIO_TRACKS }, contentDescription = stringResource(R.string.audio_tracks), label = "Audio") {
                 Icon(Icons.Default.Audiotrack, contentDescription = null, tint = Color.White)
               }
-              PlaybackControlButton(onClick = { modal = FullscreenModal.VIDEO_TRACKS }, contentDescription = stringResource(R.string.video_tracks)) {
+              PlaybackControlButton(onClick = { modal = FullscreenModal.VIDEO_TRACKS }, contentDescription = stringResource(R.string.video_tracks), label = "Video") {
                 Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White)
               }
-              PlaybackControlButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }, contentDescription = stringResource(R.string.closed_captions)) {
+              PlaybackControlButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }, contentDescription = stringResource(R.string.closed_captions), label = "CC") {
                 Icon(Icons.Default.ClosedCaption, contentDescription = null, tint = Color.White)
               }
-              PlaybackControlButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }, contentDescription = stringResource(R.string.display_mode)) {
+              PlaybackControlButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }, contentDescription = stringResource(R.string.display_mode), label = "Display") {
                 Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White)
               }
-              PlaybackControlButton(onClick = { modal = FullscreenModal.SPEED }, contentDescription = stringResource(R.string.playback_speed)) {
+              PlaybackControlButton(onClick = { modal = FullscreenModal.SPEED }, contentDescription = stringResource(R.string.playback_speed), label = "Speed") {
                 Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White)
               }
-              PlaybackControlButton(onClick = { modal = FullscreenModal.SLEEP_TIMER }, contentDescription = stringResource(R.string.sleep_timer)) {
+              PlaybackControlButton(onClick = { modal = FullscreenModal.SLEEP_TIMER }, contentDescription = stringResource(R.string.sleep_timer), label = "Sleep") {
                 Icon(Icons.Default.Bedtime, contentDescription = null, tint = Color.White)
               }
               if (!session.isVodFullscreen && playingChannel != null) {
@@ -688,6 +717,7 @@ fun FullscreenPlayerOverlay(
                     }
                   },
                   contentDescription = stringResource(if (activeRecording != null) R.string.stop_recording else R.string.record),
+                  label = if (activeRecording != null) "Stop rec" else "Record",
                 ) {
                   Icon(
                     imageVector = if (activeRecording != null) Icons.Default.Stop else Icons.Default.FiberManualRecord,
@@ -704,6 +734,7 @@ fun FullscreenPlayerOverlay(
                     }
                   },
                   contentDescription = stringResource(R.string.multiview),
+                  label = "Multi",
                   modifier = Modifier.testTag("player_multiview_button"),
                 ) {
                   Icon(
@@ -713,7 +744,7 @@ fun FullscreenPlayerOverlay(
                   )
                 }
               }
-              PlaybackControlButton(onClick = onEnterPip, contentDescription = stringResource(R.string.pip_mode)) {
+              PlaybackControlButton(onClick = onEnterPip, contentDescription = stringResource(R.string.pip_mode), label = "PiP") {
                 Icon(Icons.Default.PictureInPictureAlt, contentDescription = null, tint = Color.White)
               }
               PlaybackControlButton(
@@ -725,6 +756,7 @@ fun FullscreenPlayerOverlay(
                   }
                 },
                 contentDescription = stringResource(R.string.open_in_external_player),
+                label = "Open",
               ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White)
               }
@@ -732,6 +764,7 @@ fun FullscreenPlayerOverlay(
                 PlaybackControlButton(
                   onClick = { viewModel.openChannelOptions(playingChannel.id) },
                   contentDescription = stringResource(R.string.channel_options),
+                  label = "Options",
                 ) {
                   Icon(Icons.Default.MoreVert, contentDescription = null, tint = Color.White)
                 }

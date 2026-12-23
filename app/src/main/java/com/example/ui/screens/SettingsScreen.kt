@@ -250,7 +250,12 @@ fun SettingsDrawerOverlay(
               TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add", modifier = Modifier.focusRequester(firstRowFocus)) {
                 viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard)
               }
-              TvSelectableRow(stringResource(R.string.update_all_playlists), leadingIcon = Icons.Default.Refresh, tag = "pl_update_all") {
+              TvSelectableRow(
+                stringResource(R.string.update_all_playlists),
+                valueText = "${uiState.playlists.sumOf { it.channelCount }} ch • ${uiState.playlists.sumOf { it.movieCount }} movies • ${uiState.playlists.sumOf { it.seriesCount }} series",
+                leadingIcon = Icons.Default.Refresh,
+                tag = "pl_update_all",
+              ) {
                 viewModel.updateAllPlaylists()
               }
               HorizontalDivider(color = palette.dividerStrong, modifier = Modifier.padding(vertical = 6.dp))
@@ -267,7 +272,7 @@ fun SettingsDrawerOverlay(
                 ) {
                   Column(modifier = Modifier.weight(1f)) {
                     Text(pl.name, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                    Text("${pl.playlistType} • ${pl.channelCount} ch • ${pl.movieCount} VOD", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                    Text("${pl.playlistType} • ${pl.channelCount} ch • ${pl.movieCount} movies • ${pl.seriesCount} series", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
                   }
                   Row {
                     IconButton(onClick = { viewModel.updatePlaylist(pl) }, modifier = Modifier.testTag("pl_upd_${pl.id}")) {

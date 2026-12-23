@@ -4,11 +4,14 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
@@ -160,14 +163,27 @@ object MihogarDirectClient {
     return JSONObject(text)
   }
 
-  private fun post(path: String, values: Map<String, Any>): JSONObject = try {
+  private fun post(path: String, values: Map<String, Any>): JSONObject {
+    var lastError: Throwable? = null
+    repeat(2) { attempt ->
+      try {
+        return postOnce(path, values)
+      } catch (t: Throwable) {
+        lastError = t
+        if (attempt == 1) Log.e(TAG, "POST $path failed", t)
+      }
+    }
+    return JSONObject().put("error", lastError?.message ?: lastError.toString())
+  }
+
+  private fun postOnce(path: String, values: Map<String, Any>): JSONObject = try {
     val json = JSONObject().apply { values.forEach { (k, v) -> put(k, v) } }.toString()
     Log.d(TAG, "REQ $path $json")
     val conn = URL(BASE + path).openConnection() as HttpURLConnection
     conn.requestMethod = "POST"
     conn.doOutput = true
-    conn.connectTimeout = 8000
-    conn.readTimeout = 15000
+    conn.connectTimeout = 10000
+    conn.readTimeout = 25000
     val trace = UUID.randomUUID().toString()
     val meta = java.security.MessageDigest.getInstance("MD5")
       .digest((trace + SECRET).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -189,8 +205,7 @@ object MihogarDirectClient {
     val data = envelope.optString("data")
     if (data.isBlank()) envelope else firstObject(decrypt(data))
   } catch (t: Throwable) {
-    Log.e(TAG, "POST $path failed", t)
-    JSONObject().put("error", t.message ?: t.toString())
+    throw t
   }
 
   fun session(): Pair<String, String>? {
@@ -211,31 +226,89 @@ object MihogarDirectClient {
     return cachedToken
   }
 
-  /** All provider live channels, paginated: a single page did not include the full lineup. */
+  private fun columnContents(user: String, token: String, columnId: Int?): JSONArray? {
+    val request = HashMap<String, Any>(device).apply {
+      put("userId", user); put("userToken", token)
+      if (columnId != null) put("columnId", columnId)
+      put("specialFlag", if (columnId == null) "" else "0")
+      put("pageNum", 1); put("pageSize", 100); put("numDisplay", 0); put("isAv1", "")
+    }
+    return post("/v3/getColumnContents", request).optJSONArray("childColumnList")
+  }
+
+  /** Mirrors the portal's all_Column_key: live root and its child columns are dynamic. */
+  private fun liveColumnIds(user: String, token: String): List<Int> {
+    val root = columnContents(user, token, null) ?: return listOf(76182)
+    val liveRoot = (0 until root.length()).mapNotNull { root.optJSONObject(it) }
+      .firstOrNull { it.optString("code").equals("masnew_live", true) }
+      ?.optInt("id", 76175) ?: 76175
+    val children = columnContents(user, token, liveRoot) ?: return listOf(76182)
+    return (0 until children.length()).mapNotNull { children.optJSONObject(it)?.optInt("id", -1)?.takeIf { it > 0 } }
+      .ifEmpty { listOf(76182) }
+  }
+
+  private fun cachedLiveChannels(): List<LiveChannel> = runCatching {
+    val text = appContext?.openFileInput("mihogar_live_cache.json")?.bufferedReader()?.use { it.readText() }.orEmpty()
+    val arr = JSONArray(text)
+    (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let { c ->
+      LiveChannel(c.optString("code"), c.optString("name"), c.optString("logo"), c.optString("license"))
+    } }
+  }.getOrElse { emptyList() }
+
+  private fun saveLiveCache(channels: List<LiveChannel>) {
+    runCatching {
+      val arr = JSONArray()
+      channels.forEach { arr.put(JSONObject().put("code", it.code).put("name", it.name).put("logo", it.logo).put("license", it.license)) }
+      appContext?.openFileOutput("mihogar_live_cache.json", Context.MODE_PRIVATE)?.use {
+        it.write(arr.toString().toByteArray(Charsets.UTF_8))
+      }
+    }
+  }
+
+  /** All provider live channels across the dynamic live columns, deduplicated and cached. */
   fun liveChannels(): List<LiveChannel> {
-    val (user, token) = session() ?: return emptyList()
+    val (user, token) = session() ?: return cachedLiveChannels()
+    val columns = runCatching { liveColumnIds(user, token) }.getOrDefault(listOf(76182))
     val out = mutableListOf<LiveChannel>()
     val seen = HashSet<String>()
-    for (page in 1..10) {
-      val request = HashMap<String, Any>(device).apply {
-        put("userId", user); put("userToken", token)
-        put("columnId", 76182); put("dataVersion", "")
-        put("expireTimeStr", ""); put("pageSize", 3000); put("pageNum", page)
+    val pool = Executors.newFixedThreadPool(4)
+    try {
+      val futures = columns.map { columnId ->
+        pool.submit<List<LiveChannel>> {
+          val pageOut = mutableListOf<LiveChannel>()
+          val localSeen = HashSet<String>()
+          for (page in 1..10) {
+            val request = HashMap<String, Any>(device).apply {
+              put("userId", user); put("userToken", token)
+              put("columnId", columnId); put("dataVersion", "")
+              put("expireTimeStr", ""); put("pageSize", 3000); put("pageNum", page)
+            }
+            val list = post("/v6/getLiveData", request).optJSONArray("channelList") ?: break
+            var added = 0
+            for (i in 0 until list.length()) {
+              val c = list.getJSONObject(i)
+              val code = c.optString("channelCode")
+              val name = c.optString("alias").ifBlank { c.optString("name") }
+              val license = c.optJSONArray("liveAddressList")?.optJSONObject(0)?.optString("license").orEmpty()
+              if (code.isBlank() || name.isBlank() || license.isBlank() || !localSeen.add(code)) continue
+              pageOut += LiveChannel(code, name, c.optString("posterUrl"), license)
+              added++
+            }
+            if (added == 0) break
+          }
+          pageOut
+        }
       }
-      val result = post("/v6/getLiveData", request)
-      val list = result.optJSONArray("channelList") ?: break
-      var added = 0
-      for (i in 0 until list.length()) {
-        val c = list.getJSONObject(i)
-        val code = c.optString("channelCode")
-        val name = c.optString("alias").ifBlank { c.optString("name") }
-        val license = c.optJSONArray("liveAddressList")?.optJSONObject(0)?.optString("license").orEmpty()
-        if (code.isBlank() || name.isBlank() || license.isBlank() || !seen.add(code)) continue
-        out += LiveChannel(code, name, c.optString("posterUrl"), license)
-        added++
+      futures.forEach { future ->
+        runCatching { future.get(30, TimeUnit.SECONDS) }.getOrNull()?.let { pageOut ->
+          pageOut.forEach { if (seen.add(it.code)) out += it }
+        }
       }
-      if (added == 0) break
+    } finally {
+      pool.shutdownNow()
     }
+    if (out.isEmpty()) return cachedLiveChannels()
+    saveLiveCache(out)
     return out
   }
 
