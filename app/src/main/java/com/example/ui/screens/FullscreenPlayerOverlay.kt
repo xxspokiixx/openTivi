@@ -120,7 +120,8 @@ private fun PlaybackControlButton(
           } else false
         }
         .onFocusChanged { focused = it.isFocused }
-        .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp)),
+        .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp))
+        .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier),
     ) { content() }
     Text(
       text = label,

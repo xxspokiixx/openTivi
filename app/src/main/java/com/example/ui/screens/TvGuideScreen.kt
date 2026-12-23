@@ -104,6 +104,8 @@ import com.example.ui.GroupSelection
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.tvDpadActivate
+import com.example.ui.theme.tvFocusRing
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -509,6 +511,7 @@ fun TvGuideScreen(
                       },
                       onLongClick = { viewModel.openChannelOptions(channel.id) },
                     )
+                    .then(if (rowFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
                     .padding(horizontal = 8.dp, vertical = 6.dp)
                     .testTag("channel_row_${channel.id}"),
                   verticalAlignment = Alignment.CenterVertically,
@@ -934,6 +937,8 @@ private fun GroupSidebarRow(
       .fillMaxWidth()
       .minimumInteractiveComponentSize()
       .background(bg)
+      .tvDpadActivate(focused, onClick)
+      .tvFocusRing(focused)
       .focusRequester(requester)
       .onFocusChanged { focused = it.isFocused }
       .focusable()

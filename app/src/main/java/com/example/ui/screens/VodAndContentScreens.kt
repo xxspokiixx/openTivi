@@ -137,6 +137,7 @@ private fun FocusableFilterChip(
     ),
     modifier = Modifier
       .onFocusChanged { focused = it.isFocused }
+      .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(20.dp)) else Modifier)
       .testTag(tag),
   )
 }

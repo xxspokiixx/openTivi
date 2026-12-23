@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.tvDpadActivate
+import com.example.ui.theme.tvFocusRing
 import org.json.JSONArray
 
 data class XugarVodItem(
@@ -359,9 +361,11 @@ private fun VodCardXugar(item: XugarVodItem, onClick: () -> Unit) {
     modifier = Modifier
       .clip(RoundedCornerShape(8.dp))
       .background(if (focused) palette.focusHighlight else palette.panelBg)
-      .clickable(onClick = onClick)
-      .focusable()
+      .tvDpadActivate(focused, onClick)
+      .tvFocusRing(focused)
       .onFocusChanged { focused = it.isFocused }
+      .focusable()
+      .clickable(onClick = onClick)
       .padding(8.dp)
       .testTag("xugar_vod_${item.id}"),
   ) {
@@ -466,14 +470,23 @@ private fun CategoryChipsXugar(
 @Composable
 private fun CategoryChipXugar(label: String, selected: Boolean, onClick: () -> Unit) {
   val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
   Box(
     modifier = Modifier
       .clip(RoundedCornerShape(16.dp))
-      .background(if (selected) palette.logoBlue else palette.panelBg)
+      .background(if (focused) palette.focusHighlight else if (selected) palette.logoBlue else palette.panelBg)
+      .tvDpadActivate(focused, onClick)
+      .tvFocusRing(focused, 16.dp)
+      .onFocusChanged { focused = it.isFocused }
+      .focusable()
       .clickable(onClick = onClick)
       .padding(horizontal = 14.dp, vertical = 8.dp),
     contentAlignment = Alignment.Center,
   ) {
-    Text(label, color = if (selected) palette.windowBg else palette.textPrimary, style = MaterialTheme.typography.bodySmall)
+    Text(
+      label,
+      color = if (focused) palette.selectedItemText else if (selected) palette.windowBg else palette.textPrimary,
+      style = MaterialTheme.typography.bodySmall,
+    )
   }
 }

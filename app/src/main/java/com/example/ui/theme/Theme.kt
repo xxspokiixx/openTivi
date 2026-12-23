@@ -9,7 +9,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.unit.Dp
 
 @Immutable
 data class TvPalette(
@@ -41,6 +45,26 @@ data class TvPalette(
 )
 
 val LocalTvPalette = staticCompositionLocalOf { TvPalette() }
+
+/** High-contrast TV focus ring; static so reduced-motion settings need no special path. */
+fun Modifier.tvFocusRing(focused: Boolean, corner: Dp = 8.dp): Modifier =
+  this.then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(corner)) else Modifier)
+
+/** DPAD OK/ENTER activation; must precede focusable() in the modifier chain on TVs. */
+fun Modifier.tvDpadActivate(focused: Boolean, onClick: () -> Unit): Modifier =
+  this.onPreviewKeyEvent { event ->
+    if (focused &&
+      event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
+      event.nativeKeyEvent.keyCode in setOf(
+        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+        android.view.KeyEvent.KEYCODE_ENTER,
+        android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+      )
+    ) {
+      onClick()
+      true
+    } else false
+  }
 
 private val TvShapes = Shapes(
   extraSmall = RoundedCornerShape(4.dp),

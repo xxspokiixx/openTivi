@@ -85,6 +85,7 @@ import com.example.ui.MainSection
 import com.example.ui.PendingPinAction
 import com.example.ui.PinDialogMode
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.tvDpadActivate
 import kotlinx.coroutines.delay
 
 @Composable
@@ -303,6 +304,8 @@ private fun NavRailItem(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(8.dp))
       .background(bg)
+      .tvDpadActivate(isFocused, onClick)
+      .then(if (isFocused) Modifier.border(2.dp, palette.accentLight, RoundedCornerShape(8.dp)) else Modifier)
       .onFocusChanged { isFocused = it.isFocused }
       .focusable()
       .clickable { onClick() }
@@ -354,7 +357,7 @@ fun TvSelectableRow(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .then(if (focused) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(6.dp)) else Modifier)
+      .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
       .onPreviewKeyEvent { event ->
         if (focused &&
           event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
@@ -434,7 +437,7 @@ fun TvSwitchRow(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .then(if (focused) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(6.dp)) else Modifier)
+      .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
       .onPreviewKeyEvent { event ->
         if (focused &&
           event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
