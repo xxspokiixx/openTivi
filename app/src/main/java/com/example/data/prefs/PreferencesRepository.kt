@@ -156,6 +156,12 @@ class PreferencesRepository(context: Context) {
     update { putLong(key, value) }
   }
 
+  fun lastPlaylistSyncMs(): Long = prefs.getLong("lastPlaylistSyncMs", 0L)
+
+  fun setLastPlaylistSyncMs(value: Long) {
+    prefs.edit().putLong("lastPlaylistSyncMs", value).apply()
+  }
+
   fun setString(key: String, value: String) {
     update { putString(key, value) }
   }

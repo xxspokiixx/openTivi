@@ -30,6 +30,7 @@
         android:required="false" />
 
     <application
+        android:name=".OpenTiviApplication"
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"

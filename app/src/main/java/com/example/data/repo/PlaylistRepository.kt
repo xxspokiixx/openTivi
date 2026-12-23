@@ -104,30 +104,30 @@ class PlaylistRepository(
         group = group.copy(positionInPlaylist = 0)
         db.channelGroupDao().update(group)
       }
-      val existing = db.channelDao().getAll()
-        .filter { it.playlistId == playlist.id && it.url.startsWith("titan://") }
-        .associateBy { it.name }
-      var added = 0
+      val existing = db.channelDao().getTitanByPlaylist(playlist.id).associateBy { it.name }
+      val toInsert = mutableListOf<ChannelEntity>()
+      val toUpdate = mutableListOf<ChannelEntity>()
       live.forEachIndexed { idx, ch ->
         val enc = java.util.Base64.getUrlEncoder().withoutPadding()
           .encodeToString(ch.license.toByteArray(Charsets.UTF_8))
         val url = "titan://${ch.code}?lic=$enc"
         val current = existing[ch.name]
         if (current == null) {
-          db.channelDao().insert(
+          toInsert.add(
             ChannelEntity(
               playlistId = playlist.id, groupId = group.id, name = capped(ch.name) ?: "Channel", url = capped(url) ?: "",
               logo = capped(ch.logo), tvgChNo = idx + 1,
               positionInPlaylist = 10000 + idx, positionInGroup = idx,
             )
           )
-          added++
         } else if (current.url != url || current.logo != ch.logo) {
-          db.channelDao().update(current.copy(url = url, logo = ch.logo))
+          toUpdate.add(current.copy(url = url, logo = ch.logo))
         }
       }
-      Log.i("MihogarLive", "synced=${live.size} added=$added")
-      added
+      if (toInsert.isNotEmpty()) db.channelDao().insertAll(toInsert)
+      if (toUpdate.isNotEmpty()) db.channelDao().updateAll(toUpdate)
+      Log.i("MihogarLive", "synced=${live.size} added=${toInsert.size} updated=${toUpdate.size}")
+      toInsert.size
     }.getOrElse {
       Log.e("MihogarLive", "sync failed", it)
       0
@@ -144,7 +144,6 @@ class PlaylistRepository(
           syncMihogarLive(fixed)
           return@runCatching fixed
         }
-        syncMihogarLive(existing)
         return@runCatching existing
       }
       // The bundled catalog uses direct HLS URLs, so there are no expiring tokens to refresh.
@@ -206,6 +205,10 @@ class PlaylistRepository(
     }
   }
 
+  suspend fun syncMihogarLivePlaylists() {
+    db.playlistDao().getAll().filter { isMihogarPlaylist(it) }.forEach { syncMihogarLive(it) }
+  }
+
   suspend fun updateAllPlaylists(): Result<Int> = withContext(Dispatchers.IO) {
     runCatching {
       val list = db.playlistDao().getAll().filter { it.isEnabled }
@@ -217,7 +220,7 @@ class PlaylistRepository(
         }
       }
       // M3U sync deletes stale channels/groups, including the titan:// live set.
-      list.filter { isMihogarPlaylist(it) }.forEach { syncMihogarLive(it) }
+      syncMihogarLivePlaylists()
       list.size
     }
   }

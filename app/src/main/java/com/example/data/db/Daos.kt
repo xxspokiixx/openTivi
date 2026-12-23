@@ -129,6 +129,9 @@ interface ChannelDao {
   @Query("SELECT * FROM channels WHERE groupId = :groupId ORDER BY positionInGroup ASC, positionInPlaylist ASC")
   suspend fun getByGroup(groupId: Long): List<ChannelEntity>
 
+  @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND url LIKE 'titan://%'")
+  suspend fun getTitanByPlaylist(playlistId: Long): List<ChannelEntity>
+
   @Query("SELECT * FROM channels WHERE name LIKE '%' || :query || '%' OR customName LIKE '%' || :query || '%' ORDER BY isFavorite DESC, positionInPlaylist ASC LIMIT 120")
   suspend fun search(query: String): List<ChannelEntity>
 
@@ -140,6 +143,9 @@ interface ChannelDao {
 
   @Update
   suspend fun update(channel: ChannelEntity)
+
+  @Update
+  suspend fun updateAll(channels: List<ChannelEntity>)
 
   @Query("UPDATE channels SET isFavorite = :favorite WHERE id = :id")
   suspend fun setFavorite(id: Long, favorite: Boolean)

@@ -215,11 +215,21 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
   private var autoStartedLastChannel = false
+  private var cachedProgramsRef: List<TvgProgramEntity>? = null
+  private var cachedProgramMap: Map<String, List<TvgProgramEntity>> = emptyMap()
+
+  private val lowRamDevice: Boolean by lazy {
+    val app = getApplication<Application>()
+    val manager = app.getSystemService(ActivityManager::class.java)
+    val memInfo = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
+    manager?.isLowRamDevice == true || memInfo.totalMem < 2L * 1024 * 1024 * 1024
+  }
 
   private val nowSec = System.currentTimeMillis() / 1000L
+  // Weak 32-bit TVs cannot hold a 3-day EPG (129k rows) plus 16k channels without GC storms.
   private val epgProgramsFlow = playlistRepo.observeEpgProgramsWindow(
-    nowSec - 86400L,
-    nowSec + 2 * 86400L,
+    nowSec - if (lowRamDevice) 6 * 3600L else 86400L,
+    nowSec + if (lowRamDevice) 18 * 3600L else 2 * 86400L,
   )
 
   private val coreDataFlow = combine(
@@ -258,7 +268,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     playerController.uiState,
     sessionState,
   ) { core, vodEpg, act, playback, session ->
-    val progMap = vodEpg.programs.groupBy { it.xmltvChannelId }
+    // Playback ticks and session state emit frequently; avoid re-grouping 100k+ EPG rows each time.
+    val progMap = if (vodEpg.programs === cachedProgramsRef) {
+      cachedProgramMap
+    } else {
+      cachedProgramsRef = vodEpg.programs
+      cachedProgramMap = vodEpg.programs.groupBy { it.xmltvChannelId }
+      cachedProgramMap
+    }
     TvPlayerScreenState(
       prefs = core.prefs,
       playlists = core.playlists,
@@ -311,13 +328,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       // Warm a bounded set of images so the first section render is instant.
       delay(300L)
+      if (lowRamDevice) return@launch
       val state = uiState.value
       val app = getApplication<Application>()
-      val manager = app.getSystemService(ActivityManager::class.java)
-      val memInfo = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
-      val lowRam = manager?.isLowRamDevice == true || memInfo.totalMem < 2L * 1024 * 1024 * 1024
-      val maxImages = if (lowRam) 0 else 16
-      if (maxImages == 0) return@launch
+      val maxImages = 16
       val images = (state.channels.mapNotNull { it.logo } +
         state.movies.mapNotNull { it.image } +
         state.series.mapNotNull { it.image })
@@ -333,10 +347,17 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
     }
     viewModelScope.launch(Dispatchers.IO) {
-      // Refresh lists and VOD off the first frame; Room flows update the UI when data arrives.
-      // Refresh every launch, even while a channel is playing: live channel and VOD data
-      // must be current on each app start. Fetch-first sync keeps the old catalog visible.
+      // On weak TVs avoid wiping/reinserting the whole catalog on every launch; manual
+      // refresh and the 12h timer keep it current. Mi Hogar live licenses still refresh
+      // on every launch because they are reissued per run.
+      val nowMs = System.currentTimeMillis()
+      val minIntervalMs = if (lowRamDevice) 12 * 60 * 60 * 1000L else 0L
+      if (nowMs - prefsRepo.lastPlaylistSyncMs() < minIntervalMs) {
+        runCatching { playlistRepo.syncMihogarLivePlaylists() }
+        return@launch
+      }
       runCatching { playlistRepo.updateAllPlaylists() }
+        .onSuccess { prefsRepo.setLastPlaylistSyncMs(nowMs) }
         .onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
     }
     viewModelScope.launch {
@@ -1093,6 +1114,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       sessionState.update { it.copy(isLoading = true) }
       val res = playlistRepo.updateAllPlaylists()
+      if (res.isSuccess) prefsRepo.setLastPlaylistSyncMs(System.currentTimeMillis())
       sessionState.update { it.copy(isLoading = false) }
       showStatus(if (res.isSuccess) "Playlists updated" else "Failed updating playlists")
     }

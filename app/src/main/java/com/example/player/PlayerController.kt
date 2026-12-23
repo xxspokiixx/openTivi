@@ -53,6 +53,11 @@ data class TrackOption(
   val mpvId: Int? = null,
 )
 
+data class PlaybackProgress(
+  val positionMs: Long = 0L,
+  val durationMs: Long = 0L,
+)
+
 data class PlaybackUiState(
   val activeEngine: PlayerEngine = PlayerEngine.EXOPLAYER,
   val isPlaying: Boolean = false,
@@ -103,6 +108,8 @@ class PlayerController(private val context: Context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val _uiState = MutableStateFlow(PlaybackUiState())
   val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
+  private val _progress = MutableStateFlow(PlaybackProgress())
+  val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
 
   val mpvController = MpvRxController(context)
 
@@ -119,20 +126,25 @@ class PlayerController(private val context: Context) {
     scope.launch {
       mpvController.snapshot.collect { snap ->
         if (_uiState.value.activeEngine == PlayerEngine.MPVRX) {
-          _uiState.update {
-            it.copy(
-              isPlaying = snap.isPlaying,
-              isBuffering = snap.isBuffering,
-              positionMs = snap.positionMs,
-              durationMs = snap.durationMs,
-              videoWidth = snap.videoWidth,
-              videoHeight = snap.videoHeight,
-              videoFrameRate = snap.fps,
-              errorMessage = snap.errorMessage,
-              audioTracks = snap.audioTracks,
-              videoTracks = snap.videoTracks,
-              subtitleTracks = snap.subtitleTracks,
-            )
+          val prev = _uiState.value
+          val next = prev.copy(
+            isPlaying = snap.isPlaying,
+            isBuffering = snap.isBuffering,
+            positionMs = snap.positionMs,
+            durationMs = snap.durationMs,
+            videoWidth = snap.videoWidth,
+            videoHeight = snap.videoHeight,
+            videoFrameRate = snap.fps,
+            errorMessage = snap.errorMessage,
+            audioTracks = snap.audioTracks,
+            videoTracks = snap.videoTracks,
+            subtitleTracks = snap.subtitleTracks,
+          )
+          val nextProgress = PlaybackProgress(next.positionMs, next.durationMs)
+          if (_progress.value != nextProgress) _progress.value = nextProgress
+          // Position-only ticks must not invalidate the global uiState tree on low-RAM TVs.
+          if (next.copy(positionMs = prev.positionMs, durationMs = prev.durationMs) != prev) {
+            _uiState.value = next
           }
         }
       }
@@ -420,6 +432,7 @@ class PlayerController(private val context: Context) {
       return
     }
     CarPlaybackSource.set(url)
+    _progress.value = PlaybackProgress(startPositionMs)
     if (!isFallbackRetry) {
       retriedFallbackUrlFor = null
     }
@@ -476,7 +489,7 @@ class PlayerController(private val context: Context) {
       PlayerEngine.EXOPLAYER
     }
     if (state.activeEngine == effectiveEngine) return
-    val pos = state.positionMs
+    val pos = _progress.value.positionMs
     if (state.currentUrl.isNotBlank()) {
       playMedia(state.currentUrl, state.currentTitle, prefs.copy(playerEngine = effectiveEngine), pos)
     } else {
@@ -632,12 +645,11 @@ class PlayerController(private val context: Context) {
         if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
           val p = _exoPlayer
           if (p != null) {
-            _uiState.update {
-              it.copy(
-                positionMs = p.currentPosition.coerceAtLeast(0L),
-                durationMs = p.duration.takeIf { d -> d > 0 } ?: 0L,
-              )
-            }
+            val next = PlaybackProgress(
+              positionMs = p.currentPosition.coerceAtLeast(0L),
+              durationMs = p.duration.takeIf { d -> d > 0 } ?: 0L,
+            )
+            if (_progress.value != next) _progress.value = next
           }
         }
         delay(500L)

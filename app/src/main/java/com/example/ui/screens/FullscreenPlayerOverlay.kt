@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.auto.DrivingGuard
 import com.example.auto.VideoMotionGuard
@@ -147,6 +148,7 @@ fun FullscreenPlayerOverlay(
   val prefs = uiState.prefs
   val session = uiState.session
   val playback = uiState.playback
+  val progress by viewModel.playerController.progress.collectAsStateWithLifecycle()
   val drivingGuardActive = DrivingGuard.isGuarded(prefs)
 
   BackHandler {
@@ -613,17 +615,17 @@ fun FullscreenPlayerOverlay(
             }
           }
 
-          if (playback.durationMs > 0L) {
+          if (progress.durationMs > 0L) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Text(formatDurationMs(playback.positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+              Text(formatDurationMs(progress.positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
               Slider(
-                value = playback.positionMs.toFloat().coerceIn(0f, playback.durationMs.toFloat()),
+                value = progress.positionMs.toFloat().coerceIn(0f, progress.durationMs.toFloat()),
                 onValueChange = { viewModel.playerController.seekTo(it.toLong()) },
-                valueRange = 0f..playback.durationMs.toFloat().coerceAtLeast(1f),
+                valueRange = 0f..progress.durationMs.toFloat().coerceAtLeast(1f),
                 colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
                 modifier = Modifier.weight(1f),
               )
-              Text(formatDurationMs(playback.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+              Text(formatDurationMs(progress.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
           }
 

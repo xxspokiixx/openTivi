@@ -570,11 +570,15 @@ private fun TiviPlayerRoot(
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-          val scoped = uiState.excludingMihogar()
+          val scoped = remember(
+            uiState.playlists, uiState.channels, uiState.groups, uiState.epgSources,
+            uiState.movieCategories, uiState.movies, uiState.seriesCategories, uiState.series,
+            uiState.history, uiState.recordings, uiState.reminders,
+          ) { uiState.excludingMihogar() }
           when (session.section) {
             MainSection.TV -> {
               // TV shows only the TV provider's channels; XuGar TV has its own section.
-              val tvState = uiState.excludingMihogar()
+              val tvState = scoped
               // Open on a real category instead of an unwieldy all-channels list.
               var needsDefaultGroup by remember { mutableStateOf(true) }
               LaunchedEffect(tvState.groups.size, uiState.session.groupSelection) {

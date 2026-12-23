@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.tvplayer.k7m2vx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 38
-    versionName = "0.1.38"
+    versionCode = 39
+    versionName = "0.1.39"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -49,6 +49,9 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      // Ship a non-debuggable APK signed with the debug key: ART AOT-compiles it at install
+      // instead of JIT-compiling huge Compose composables during navigation on 32-bit TVs.
+      isDebuggable = false
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
