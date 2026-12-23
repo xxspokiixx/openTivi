@@ -120,11 +120,14 @@ fun SettingsDrawerOverlay(
   val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
   var debridKey by remember { mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty()) }
   val paneFocus = remember { FocusRequester() }
+  val firstRowFocus = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
   LaunchedEffect(category) {
     delay(200)
     focusManager.clearFocus()
     runCatching { paneFocus.requestFocus() }
+    delay(100)
+    runCatching { firstRowFocus.requestFocus() }
   }
 
   BackHandler {
@@ -188,7 +191,7 @@ fun SettingsDrawerOverlay(
         when (category) {
           SettingsCategory.ROOT -> {
             item {
-              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general") {
+              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general", modifier = Modifier.focusRequester(firstRowFocus)) {
                 viewModel.navigateSettingsCategory(SettingsCategory.GENERAL)
               }
               TvSelectableRow(stringResource(R.string.settings_playlists), valueText = "${uiState.playlists.size}", leadingIcon = Icons.AutoMirrored.Filled.PlaylistPlay, tag = "set_playlists") {
@@ -220,7 +223,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.GENERAL -> {
             item {
-              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch") {
+              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch", modifier = Modifier.focusRequester(firstRowFocus)) {
                 prefsRepo.setBoolean("turnOnLastChannel", it)
               }
               TvSwitchRow(stringResource(R.string.switch_to_pip_on_home), checked = prefs.switchToPipOnHome, tag = "gen_pip") {
@@ -244,7 +247,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.PLAYLISTS -> {
             item {
-              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add") {
+              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add", modifier = Modifier.focusRequester(firstRowFocus)) {
                 viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard)
               }
               TvSelectableRow(stringResource(R.string.update_all_playlists), leadingIcon = Icons.Default.Refresh, tag = "pl_update_all") {
@@ -281,7 +284,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.EPG -> {
             item {
-              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add") {
+              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add", modifier = Modifier.focusRequester(firstRowFocus)) {
                 viewModel.openOverlay(ActiveOverlay.AddEpgSource)
               }
               TvSelectableRow(stringResource(R.string.update_epg), leadingIcon = Icons.Default.Refresh, tag = "epg_update") {
@@ -326,7 +329,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.APPEARANCE -> {
             item {
-              TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme") {
+              TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme", modifier = Modifier.focusRequester(firstRowFocus)) {
                 showThemePicker = true
               }
               TvSelectableRow(stringResource(R.string.font_size), valueText = prefs.fontSize, tag = "app_font") {
@@ -397,6 +400,7 @@ fun SettingsDrawerOverlay(
                   if (prefs.playerEngine == PlayerEngine.MPVRX) R.string.engine_mpvrx else R.string.engine_exoplayer,
                 ),
                 tag = "pb_engine",
+                modifier = Modifier.focusRequester(firstRowFocus),
               ) {
                 val next = if (prefs.playerEngine == PlayerEngine.EXOPLAYER) PlayerEngine.MPVRX else PlayerEngine.EXOPLAYER
                 viewModel.setPlayerEngine(next)
@@ -456,7 +460,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.REMOTE_CONTROL -> {
             item {
-              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff") {
+              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff", modifier = Modifier.focusRequester(firstRowFocus)) {
                 prefsRepo.setBoolean("useRwFfPauseInCatchup", it)
               }
               TvSwitchRow(stringResource(R.string.use_left_right_seeking), checked = prefs.useLeftRightForVideoSeeking, tag = "rc_lr") {
@@ -481,7 +485,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.PARENTAL_CONTROLS -> {
             item {
-              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable") { enabled ->
+              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable", modifier = Modifier.focusRequester(firstRowFocus)) { enabled ->
                 if (enabled && prefs.pinHash.isBlank()) {
                   viewModel.requestPinFor(PendingPinAction.SETUP_PIN, context.getString(R.string.create_pin), PinDialogMode.CREATE_NEW)
                 } else {
@@ -536,7 +540,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.OTHER -> {
             item {
-              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { "App private" }, tag = "oth_rec_folder") {
+              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { "App private" }, tag = "oth_rec_folder", modifier = Modifier.focusRequester(firstRowFocus)) {
                 onPickRecordingsFolder()
               }
               TvSelectableRow(stringResource(R.string.channels_sorting), valueText = prefs.globalChannelSorting.name, tag = "oth_sort") {
@@ -563,7 +567,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.ABOUT -> {
             item {
-              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver") {}
+              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver", modifier = Modifier.focusRequester(firstRowFocus)) {}
               TvSelectableRow(stringResource(R.string.update_check), tag = "abt_check_update") { onCheckForUpdates() }
               TvSelectableRow(stringResource(R.string.terms_title), tag = "abt_terms") { showTermsViewer = true }
               TvSelectableRow(stringResource(R.string.privacy_policy), tag = "abt_privacy") {

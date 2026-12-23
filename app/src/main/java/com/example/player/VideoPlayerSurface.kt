@@ -13,6 +13,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,23 +113,30 @@ fun VideoPlayerSurface(
     }
 
     if (isBuffering) {
-      CircularProgressIndicator(
-        color = palette.accent,
-        strokeWidth = 3.dp,
-      )
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CircularProgressIndicator(
+          color = palette.accent,
+          strokeWidth = 3.dp,
+        )
+        Text("Connecting...", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+      }
     }
 
     if (!errorMessage.isNullOrBlank()) {
       Box(
         modifier = Modifier
-          .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+          .background(Color.Black.copy(alpha = 0.82f), RoundedCornerShape(8.dp))
           .padding(horizontal = 16.dp, vertical = 10.dp),
       ) {
-        Text(
-          text = errorMessage,
-          color = palette.danger,
-          style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("Playback problem", color = Color.White, style = MaterialTheme.typography.titleSmall)
+          Text(
+            text = errorMessage,
+            color = palette.danger,
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Text("Try another channel or stream", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+        }
       }
     }
 

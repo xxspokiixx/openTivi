@@ -63,7 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -337,6 +337,7 @@ fun TvSelectableRow(
   valueText: String? = null,
   leadingIcon: ImageVector? = null,
   selected: Boolean = false,
+  modifier: Modifier = Modifier,
   tag: String,
   onClick: () -> Unit,
 ) {
@@ -348,17 +349,15 @@ fun TvSelectableRow(
   val secondaryText = if (focused || selected) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .onFocusChanged { focused = it.isFocused }
-      .focusable()
-      .clickable { onClick() }
-      .onKeyEvent { event ->
-        if (
-          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP &&
+      .then(if (focused) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(6.dp)) else Modifier)
+      .onPreviewKeyEvent { event ->
+        if (focused &&
+          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
           event.nativeKeyEvent.keyCode in setOf(
             android.view.KeyEvent.KEYCODE_DPAD_CENTER,
             android.view.KeyEvent.KEYCODE_ENTER,
@@ -369,6 +368,9 @@ fun TvSelectableRow(
           true
         } else false
       }
+      .onFocusChanged { focused = it.isFocused }
+      .focusable()
+      .clickable { onClick() }
       .padding(horizontal = 16.dp, vertical = 12.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -416,6 +418,7 @@ fun TvSwitchRow(
   title: String,
   subtitle: String? = null,
   checked: Boolean,
+  modifier: Modifier = Modifier,
   tag: String,
   onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -426,17 +429,15 @@ fun TvSwitchRow(
   val secondaryText = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .onFocusChanged { focused = it.isFocused }
-      .focusable()
-      .clickable { onCheckedChange(!checked) }
-      .onKeyEvent { event ->
-        if (
-          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP &&
+      .then(if (focused) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(6.dp)) else Modifier)
+      .onPreviewKeyEvent { event ->
+        if (focused &&
+          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
           event.nativeKeyEvent.keyCode in setOf(
             android.view.KeyEvent.KEYCODE_DPAD_CENTER,
             android.view.KeyEvent.KEYCODE_ENTER,
@@ -447,6 +448,9 @@ fun TvSwitchRow(
           true
         } else false
       }
+      .onFocusChanged { focused = it.isFocused }
+      .focusable()
+      .clickable { onCheckedChange(!checked) }
       .padding(horizontal = 16.dp, vertical = 10.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,

@@ -238,7 +238,7 @@ fun MoviesScreen(
                 Text(
                   "$name (${group.size})",
                   style = MaterialTheme.typography.titleMedium,
-                  color = palette.accentLight,
+                  color = palette.textPrimary,
                   modifier = Modifier.padding(vertical = 6.dp),
                 )
               }
@@ -371,7 +371,7 @@ fun ShowsScreen(
                 Text(
                   "$name (${group.size})",
                   style = MaterialTheme.typography.titleMedium,
-                  color = palette.accentLight,
+                  color = palette.textPrimary,
                   modifier = Modifier.padding(vertical = 6.dp),
                 )
               }

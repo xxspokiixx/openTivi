@@ -65,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -130,7 +131,10 @@ fun TvGuideScreen(
       )
     } else {
       Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Loading playlists...", color = palette.textSecondary)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          CircularProgressIndicator(color = palette.accent)
+          Text("Loading playlists and catalog...", color = palette.textSecondary)
+        }
       }
     }
     return
@@ -403,7 +407,7 @@ fun TvGuideScreen(
         }
 
         // Timeline Header Row
-        val channelColWidth = if (isWide) 248.dp else 172.dp
+        val channelColWidth = if (isWide) 300.dp else 210.dp
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -451,7 +455,13 @@ fun TvGuideScreen(
         // Channels & Programs Grid
         if (visibleChannels.isEmpty()) {
           Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.no_channels), color = palette.textSecondary)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Text(stringResource(R.string.no_channels), color = palette.textPrimary)
+              Text("Try another group or refresh playlists", color = palette.textSecondary)
+              TextButton(onClick = { viewModel.updateAllPlaylists() }) {
+                Text("Update playlists")
+              }
+            }
           }
         } else {
           LazyColumn(
