@@ -60,6 +60,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.graphics.toRect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
@@ -345,7 +347,23 @@ private fun TiviPlayerRoot(
     }
   }
 
+  fun launchUpdateInstall(path: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, "application/vnd.android.package-archive")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+    viewModel.clearPendingInstall()
+  }
+
   LaunchedEffect(Unit) { viewModel.checkForUpdates() }
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    val path = session.pendingInstallPath ?: return@LifecycleEventEffect
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) {
+      launchUpdateInstall(path)
+    }
+  }
   LaunchedEffect(session.pendingInstallPath) {
     val path = session.pendingInstallPath
     if (path.isNullOrBlank()) return@LaunchedEffect
@@ -361,15 +379,10 @@ private fun TiviPlayerRoot(
           ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
       }
+      // Keep pendingInstallPath so ON_RESUME installs once the user grants permission.
     } else {
-      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
-      val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-      }
-      runCatching { context.startActivity(intent) }
+      launchUpdateInstall(path)
     }
-    viewModel.clearPendingInstall()
   }
 
   val visibleChannels = remember(
