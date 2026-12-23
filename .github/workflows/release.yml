@@ -32,8 +32,11 @@ jobs:
 
       - name: Verify OTA signing certificate
         run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          CERT=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep 'Signer #1 certificate SHA-256 digest' | awk '{print $NF}')
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          echo "Using apksigner: $APKSIGNER"
+          CERTS=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk 2>&1)
+          echo "$CERTS"
+          CERT=$(echo "$CERTS" | grep 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr -d '\r')
           EXPECTED=fe52609104e8113c89ee1ac07601a50b5b69a689d8debb55c60856c37c6345c8
           echo "APK signer SHA-256: $CERT"
           [ "$CERT" = "$EXPECTED" ] || { echo "Signing certificate mismatch: in-app updates would fail" >&2; exit 1; }
