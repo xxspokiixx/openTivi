@@ -56,6 +56,11 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    // Local development build with run-as / debugger enabled (same package and signature).
+    create("devDebug") {
+      initWith(getByName("debug"))
+      isDebuggable = true
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
