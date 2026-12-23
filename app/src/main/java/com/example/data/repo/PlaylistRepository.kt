@@ -49,7 +49,7 @@ class PlaylistRepository(
   val groups: Flow<List<ChannelGroupEntity>> = db.channelGroupDao().observeAll()
   val channels: Flow<List<ChannelEntity>> = combine(
     (0 until 10).map { db.channelDao().observeChunk(2_000, it * 2_000) },
-  ) { chunks -> chunks.flatMap { it } }
+  ) { chunks -> chunks.flatMap { it }.distinctBy { it.id } }
   val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
   val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
   val movies: Flow<List<MovieEntity>> = db.vodDao().observeMoviesLight()

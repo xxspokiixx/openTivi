@@ -115,7 +115,7 @@ interface ChannelDao {
     for (offset in 0 until 20_000 step 2_000) {
       addAll(observeChunk(2_000, offset).first())
     }
-  }
+  }.distinctBy { it.id }
 
   @Query("SELECT url FROM channels WHERE id = :id")
   suspend fun getUrlById(id: Long): String?
