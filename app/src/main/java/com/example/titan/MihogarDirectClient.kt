@@ -112,6 +112,7 @@ object MihogarDirectClient {
     }
     body.remove("sn")
     body.remove("dev_id")
+    body.remove("snToken")
     val result = post("/v3/snToken", body)
     val token = result.optString("snToken")
     val sn = java.security.MessageDigest.getInstance("MD5")
@@ -208,14 +209,39 @@ object MihogarDirectClient {
     throw t
   }
 
-  fun session(): Pair<String, String>? {
-    cachedToken?.let { return it }
+  private fun activate(): JSONObject {
     val active = HashMap<String, Any>(device).apply {
       put("authCode", ""); put("authVersion", ""); put("channel", "default")
       put("macAddr", "02:00:00:00:00:00"); put("matadata", "")
       put("openNum", 1); put("signdata", ""); put("snToken", device["snToken"]?.toString().orEmpty())
     }
-    val result = post("/v8/active", active)
+    return post("/v8/active", active)
+  }
+
+  private fun isExpiredToken(result: JSONObject): Boolean {
+    val text = result.toString()
+    return result.optString("returnCode") == "aaa100080" ||
+      (text.contains("snToken", true) && (text.contains("失效", true) || text.contains("expired", true)))
+  }
+
+  private fun refreshDeviceToken() {
+    val prefs = appContext?.getSharedPreferences("mihogar_device", Context.MODE_PRIVATE) ?: return
+    cachedToken = null
+    val sn = registerDevice(prefs)
+    device["sn"] = sn
+    device["dev_id"] = sn
+    device["snToken"] = prefs.getString("snToken", "").orEmpty()
+    Log.i(TAG, "device re-registered sn=$sn")
+  }
+
+  @Synchronized fun session(): Pair<String, String>? {
+    cachedToken?.let { return it }
+    var result = activate()
+    // The portal rotates snToken; re-register once and retry instead of leaving XuGar dead.
+    if (isExpiredToken(result)) {
+      refreshDeviceToken()
+      result = activate()
+    }
     val user = result.optString("userId")
     val token = result.optString("userToken")
     if (user.isBlank() || token.isBlank()) {
