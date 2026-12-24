@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.strorrent.StremioAddon
 import com.example.strorrent.StremioClient
 import com.example.strorrent.StremioEpisode
 import com.example.strorrent.StremioMeta
@@ -87,9 +89,9 @@ fun StrorrentScreen(
   val debridPrefs = remember {
     context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE)
   }
-  var debridKey by remember {
-    mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty())
-  }
+  // Re-read on every recomposition so a key entered in Settings takes effect immediately.
+  val debridKey = debridPrefs.getString("realdebrid_key", "").orEmpty()
+  var activeTab by remember { mutableStateOf(StremioAddon.TORRENTIO) }
 
   var results by remember { mutableStateOf<List<StremioMeta>>(emptyList()) }
   var catalogs by remember { mutableStateOf<List<StrorrentCatalog>>(emptyList()) }
@@ -146,6 +148,12 @@ fun StrorrentScreen(
     }
     if (streams.isEmpty()) status = "No streams in Spanish/English for this selection"
     loading = false
+  }
+
+  LaunchedEffect(streams) {
+    if (streams.isNotEmpty() && streams.none { it.addon == activeTab }) {
+      activeTab = streams.first().addon
+    }
   }
 
   fun openMeta(item: StremioMeta) {
@@ -316,8 +324,40 @@ fun StrorrentScreen(
           } else {
             if (loading) Text("Loading streams...", color = palette.textSecondary)
             if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.error)
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              StremioAddon.entries.forEach { addon ->
+                val count = streams.count { it.addon == addon }
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (activeTab == addon) palette.accent else palette.panelBg)
+                    .clickable { activeTab = addon }
+                    .focusable()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                  Text(
+                    "${addon.label} ($count)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (activeTab == addon) palette.textPrimary else palette.textSecondary,
+                  )
+                }
+              }
+            }
+            Spacer(Modifier.height(8.dp))
+            val visibleStreams = streams.filter { it.addon == activeTab }.take(60)
+            if (!loading && visibleStreams.isEmpty()) {
+              Text(
+                if (activeTab == StremioAddon.REAL_DEBRID && debridKey.isBlank())
+                  "Add a RealDebrid API key in Settings to see Real-Debrid streams"
+                else "No streams from ${activeTab.label} for this selection",
+                color = palette.textSecondary,
+              )
+            }
             LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-              items(streams.take(40), key = { it.infoHash ?: it.title }) { stream ->
+              itemsIndexed(visibleStreams, key = { idx, s -> "${s.addon.name}:$idx" }) { _, stream ->
                 Column(
                   modifier = Modifier
                     .fillMaxWidth()
@@ -345,7 +385,7 @@ fun StrorrentScreen(
                     .focusable()
                     .padding(vertical = 8.dp),
                 ) {
-                  Text(stream.name, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                  Text("${stream.addon.label}: ${stream.name}", style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
                   Text(
                     stream.title.take(120),
                     style = MaterialTheme.typography.bodySmall,

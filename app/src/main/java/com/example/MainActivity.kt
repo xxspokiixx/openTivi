@@ -572,8 +572,9 @@ private fun TiviPlayerRoot(
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
           val scoped = remember(
             uiState.playlists, uiState.channels, uiState.groups, uiState.epgSources,
-            uiState.movieCategories, uiState.movies, uiState.seriesCategories, uiState.series,
-            uiState.history, uiState.recordings, uiState.reminders,
+            uiState.programsByChannelXmlId, uiState.movieCategories, uiState.movies,
+            uiState.seriesCategories, uiState.series, uiState.history, uiState.recordings,
+            uiState.reminders, uiState.prefs, uiState.playback, uiState.session,
           ) { uiState.excludingMihogar() }
           when (session.section) {
             MainSection.TV -> {
@@ -581,8 +582,13 @@ private fun TiviPlayerRoot(
               val tvState = scoped
               // Open on a real category instead of an unwieldy all-channels list.
               var needsDefaultGroup by remember { mutableStateOf(true) }
-              LaunchedEffect(tvState.groups.size, uiState.session.groupSelection) {
-                if (!needsDefaultGroup || uiState.session.groupSelection != GroupSelection.AllChannels) return@LaunchedEffect
+              LaunchedEffect(tvState.groups, uiState.session.groupSelection) {
+                val sel = uiState.session.groupSelection
+                // A playlist sync recreates groups with new ids; re-pick the default by name.
+                val staleGroup = sel is GroupSelection.CustomOrPlaylistGroup &&
+                  tvState.groups.isNotEmpty() && tvState.groups.none { it.id == sel.groupId }
+                if (!needsDefaultGroup && !staleGroup) return@LaunchedEffect
+                if (sel != GroupSelection.AllChannels && !staleGroup) return@LaunchedEffect
                 val group = tvState.groups.firstOrNull { it.name.equals("CANALES 24/7", true) }
                   ?: tvState.groups.firstOrNull()
                 if (group != null) {

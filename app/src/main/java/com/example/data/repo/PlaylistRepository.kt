@@ -3,6 +3,7 @@ package com.example.data.repo
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.room.withTransaction
 import com.example.data.db.ChannelEntity
 import com.example.data.db.ChannelGroupEntity
 import com.example.data.db.EpisodeEntity
@@ -124,8 +125,10 @@ class PlaylistRepository(
           toUpdate.add(current.copy(url = url, logo = ch.logo))
         }
       }
-      if (toInsert.isNotEmpty()) db.channelDao().insertAll(toInsert)
-      if (toUpdate.isNotEmpty()) db.channelDao().updateAll(toUpdate)
+      db.withTransaction {
+        if (toInsert.isNotEmpty()) db.channelDao().insertAll(toInsert)
+        if (toUpdate.isNotEmpty()) db.channelDao().updateAll(toUpdate)
+      }
       Log.i("MihogarLive", "synced=${live.size} added=${toInsert.size} updated=${toUpdate.size}")
       toInsert.size
     }.getOrElse {
@@ -245,6 +248,9 @@ class PlaylistRepository(
       )
     }
 
+    val effectiveTvgUrl = playlist.tvgUrl.ifBlank { parsed.headerTvgUrls.firstOrNull().orEmpty() }
+    // Atomic replace: never expose an empty catalog between delete and reinsert.
+    db.withTransaction {
     db.channelDao().deleteByPlaylist(playlist.id)
     db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
     db.vodDao().deleteMoviesByPlaylist(playlist.id)
@@ -303,7 +309,6 @@ class PlaylistRepository(
       vodCount = movies.size
     }
 
-    val effectiveTvgUrl = playlist.tvgUrl.ifBlank { parsed.headerTvgUrls.firstOrNull().orEmpty() }
     db.playlistDao().update(
       playlist.copy(
         tvgUrl = effectiveTvgUrl,
@@ -314,6 +319,7 @@ class PlaylistRepository(
         lastUpdateSuccess = true,
       ),
     )
+    }
 
     if (effectiveTvgUrl.isNotBlank()) {
       ensureAndSyncEpgSource(playlist.id, playlist.name, effectiveTvgUrl)
@@ -353,6 +359,7 @@ class PlaylistRepository(
       return
     }
 
+    db.withTransaction {
     db.channelDao().deleteByPlaylist(playlist.id)
     db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
     db.vodDao().deleteMoviesByPlaylist(playlist.id)
@@ -457,6 +464,7 @@ class PlaylistRepository(
         lastUpdateSuccess = true,
       ),
     )
+    }
 
     if (playlist.tvgUrl.isNotBlank()) {
       ensureAndSyncEpgSource(playlist.id, "${playlist.name} EPG", playlist.tvgUrl)

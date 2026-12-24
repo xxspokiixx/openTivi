@@ -28,6 +28,13 @@ data class StremioEpisode(
   val title: String,
 )
 
+enum class StremioAddon(val label: String, val baseUrl: String) {
+  TORRENTIO("Torrentio", "https://torrentio.strem.fun"),
+  REAL_DEBRID("Real-Debrid", "https://torrentio.strem.fun"),
+  SPANISH_STREAMS("Spanish Streams", "https://965d83ef8484-stremio-latino.baby-beamup.club"),
+  ENOROZCO("Addon Latam", "https://addonlatam.duckdns.org/Gi-Ipl_szz0ltFgZvyLWfWjp"),
+}
+
 data class StremioStream(
   val name: String,
   val title: String,
@@ -36,14 +43,13 @@ data class StremioStream(
   val url: String?,
   val sources: List<String>,
   val bingeGroup: String,
+  val addon: StremioAddon,
 )
 
-/** Reads Cinemeta metadata and the two allowed Stremio addons. */
+/** Reads Cinemeta metadata and the allowed Stremio addons. */
 object StremioClient {
   private const val TAG = "StremioClient"
   private const val CINEMETA = "https://v3-cinemeta.strem.io"
-  private const val SPANISH_STREAMS = "https://965d83ef8484-stremio-latino.baby-beamup.club"
-  private const val TORRENTIO = "https://torrentio.strem.fun"
 
   val GENRES = listOf(
     "Acción" to "Action", "Aventura" to "Adventure", "Animación" to "Animation",
@@ -181,41 +187,60 @@ object StremioClient {
     return hasWanted || !hasOther
   }
 
-  fun streams(meta: StremioMeta, season: Int, episode: Int, debridKey: String = ""): List<StremioStream> {
-    val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
-    val bases = mutableListOf(SPANISH_STREAMS)
-    bases += if (debridKey.isBlank()) TORRENTIO else "$TORRENTIO/limit=3|realdebrid=$debridKey"
-    val out = mutableListOf<StremioStream>()
-    bases.forEach { base ->
-      val array = get("$base/stream/$resource.json")?.optJSONArray("streams") ?: return@forEach
-      for (i in 0 until array.length()) {
-        val o = array.getJSONObject(i)
-        val sources = mutableListOf<String>()
-        o.optJSONArray("sources")?.let { arr ->
-          for (j in 0 until arr.length()) sources += arr.optString(j)
-        }
-        val s = StremioStream(
-          name = o.optString("name"),
-          title = o.optString("title"),
-          infoHash = o.optString("infoHash").ifBlank { null },
-          fileIdx = o.optInt("fileIdx", -1).takeIf { it >= 0 },
-          url = o.optString("url").ifBlank { null },
-          sources = sources,
-          bingeGroup = o.optString("behaviorHints").let { hints ->
-            runCatching { JSONObject(hints).optString("bingeGroup") }.getOrDefault("")
-          },
-        )
-        if (languageAllowed(s) && (s.url != null || s.infoHash != null)) out += s
+  internal fun parseStreams(array: JSONArray?, addon: StremioAddon): List<StremioStream> {
+    array ?: return emptyList()
+    val seen = HashSet<String>()
+    return (0 until array.length()).mapNotNull { i ->
+      val o = array.getJSONObject(i)
+      val name = o.optString("name")
+      val title = o.optString("title")
+      // Torrentio returns a fake playable stream when the RD key is invalid.
+      if (name.contains("RD error", true) || title.contains("Invalid RealDebrid", true)) return@mapNotNull null
+      val sources = mutableListOf<String>()
+      o.optJSONArray("sources")?.let { arr ->
+        for (j in 0 until arr.length()) sources += arr.optString(j)
       }
-    }
-    // Lighter streams first: 4K/HDR sources buffer too slowly for sequential torrent playback.
-    return out.sortedBy {
-      when {
-        it.title.contains("720", true) || it.title.contains("480", true) -> 0
-        it.title.contains("1080", true) -> 1
-        it.title.contains("4K", true) || it.title.contains("2160", true) || it.title.contains("HDR", true) -> 3
-        else -> 2
-      }
+      val s = StremioStream(
+        name = name,
+        title = title,
+        infoHash = o.optString("infoHash").ifBlank { null },
+        fileIdx = o.optInt("fileIdx", -1).takeIf { it >= 0 },
+        url = o.optString("url").ifBlank { null },
+        sources = sources,
+        bingeGroup = o.optString("behaviorHints").let { hints ->
+          runCatching { JSONObject(hints).optString("bingeGroup") }.getOrDefault("")
+        },
+        addon = addon,
+      )
+      if (!languageAllowed(s) || (s.url == null && s.infoHash == null)) return@mapNotNull null
+      if (!seen.add(s.infoHash ?: s.title)) return@mapNotNull null
+      s
     }
   }
+
+  suspend fun streams(meta: StremioMeta, season: Int, episode: Int, debridKey: String = ""): List<StremioStream> =
+    withContext(Dispatchers.IO) {
+      val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
+      val requests = listOfNotNull(
+        StremioAddon.TORRENTIO to StremioAddon.TORRENTIO.baseUrl,
+        StremioAddon.REAL_DEBRID.takeIf { debridKey.isNotBlank() }?.let {
+          it to "${StremioAddon.TORRENTIO.baseUrl}/limit=3|realdebrid=$debridKey"
+        },
+        StremioAddon.SPANISH_STREAMS to StremioAddon.SPANISH_STREAMS.baseUrl,
+        StremioAddon.ENOROZCO to StremioAddon.ENOROZCO.baseUrl,
+      )
+      coroutineScope {
+        requests.map { (addon, base) ->
+          async { parseStreams(get("$base/stream/$resource.json")?.optJSONArray("streams"), addon) }
+        }.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
+      }.sortedBy {
+        // Lighter streams first: 4K/HDR sources buffer too slowly for sequential torrent playback.
+        when {
+          it.title.contains("720", true) || it.title.contains("480", true) -> 0
+          it.title.contains("1080", true) -> 1
+          it.title.contains("4K", true) || it.title.contains("2160", true) || it.title.contains("HDR", true) -> 3
+          else -> 2
+        }
+      }
+    }
 }
