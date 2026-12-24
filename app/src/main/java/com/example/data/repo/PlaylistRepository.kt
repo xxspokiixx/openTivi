@@ -27,6 +27,7 @@ import com.example.data.prefs.PreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,8 +62,19 @@ class PlaylistRepository(
   val history: Flow<List<HistoryProgramEntity>> = db.userActivityDao().observeHistory()
   val searchQueries: Flow<List<SearchQueryEntity>> = db.userActivityDao().observeSearchQueries()
 
+  /** Emits once and on tvg_programs changes, reading in bounded chunks to avoid CursorWindow overflow. */
   fun observeEpgProgramsWindow(startSec: Long, endSec: Long): Flow<List<TvgProgramEntity>> =
-    db.epgDao().observeProgramsInWindow(startSec, endSec)
+    db.invalidationTracker.createFlow("tvg_programs", emitInitialState = true).map {
+      buildList {
+        var offset = 0
+        while (true) {
+          val chunk = db.epgDao().getProgramsChunk(startSec, endSec, 20_000, offset)
+          addAll(chunk)
+          if (chunk.size < 20_000) break
+          offset += 20_000
+        }
+      }
+    }
 
   suspend fun addM3uPlaylist(
     name: String,

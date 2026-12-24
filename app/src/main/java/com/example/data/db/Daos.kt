@@ -225,8 +225,9 @@ interface EpgDao {
   @Query("DELETE FROM tvg_programs")
   suspend fun clearAllPrograms()
 
-  @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, title, substr(program_desc, 1, 160) AS program_desc, category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC")
-  fun observeProgramsInWindow(windowStart: Long, windowEnd: Long): Flow<List<TvgProgramEntity>>
+  /** Chunked read: a single 150k-row Cursor blows past Android's 2 MB CursorWindow. */
+  @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, title, substr(program_desc, 1, 160) AS program_desc, category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC LIMIT :limit OFFSET :offset")
+  suspend fun getProgramsChunk(windowStart: Long, windowEnd: Long, limit: Int, offset: Int): List<TvgProgramEntity>
 
   @Query("SELECT * FROM tvg_programs WHERE (title LIKE '%' || :query || '%' OR program_desc LIKE '%' || :query || '%') AND stopEpochSeconds >= :minStop ORDER BY startEpochSeconds ASC LIMIT 100")
   suspend fun searchPrograms(query: String, minStop: Long): List<TvgProgramEntity>
