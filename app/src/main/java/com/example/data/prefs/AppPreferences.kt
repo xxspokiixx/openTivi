@@ -167,7 +167,7 @@ data class AppPreferences(
   val mpvDeinterlace: Boolean = false,
   val mpvHwDec: String = "auto-copy-safe",
   val videoInMotion: Boolean = false,
-  val videoMotionThresholdKmh: Int = 1,
+  val videoMotionThresholdKmh: Int = 150,
   val carHostAllowAny: Boolean = true,
 
   // EPG

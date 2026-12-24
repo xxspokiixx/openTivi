@@ -26,11 +26,12 @@ object DrivingGuard : LocationListener {
   val locationPermissionGranted = _locationPermissionGranted.asStateFlow()
   private var locationManager: LocationManager? = null
   private var tvDevice = false
+  private var appContext: Context? = null
+  private var firstFastRealtimeMs = 0L
 
   fun start(context: Context) {
-    tvDevice = (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
-      Configuration.UI_MODE_TYPE_TELEVISION ||
-      context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+    appContext = context.applicationContext
+    tvDevice = isTv(context)
     if (tvDevice) {
       Log.w("DrivingGuard", "TV device: video-in-motion guard disabled")
       return
@@ -56,7 +57,6 @@ object DrivingGuard : LocationListener {
     val available = runCatching { manager.allProviders }.getOrDefault(emptyList())
     if (hasFinePermission(context) && LocationManager.GPS_PROVIDER in available) {
       try {
-        manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(::onLocationChanged)
         manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
       } catch (e: Exception) {
         Log.w("DrivingGuard", "GPS speed source unavailable", e)
@@ -64,7 +64,6 @@ object DrivingGuard : LocationListener {
     }
     if (LocationManager.NETWORK_PROVIDER in available) {
       try {
-        manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.let(::onLocationChanged)
         manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1_000L, 0f, this)
       } catch (e: Exception) {
         Log.w("DrivingGuard", "Network speed source unavailable", e)
@@ -75,12 +74,18 @@ object DrivingGuard : LocationListener {
   private fun hasFinePermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+  private fun isTv(context: Context): Boolean =
+    (context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+      Configuration.UI_MODE_TYPE_TELEVISION ||
+      context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+
   fun stop() {
     locationManager?.removeUpdates(this)
     locationManager = null
     _locationPermissionGranted.value = false
     _lastSpeedTimeMs.value = 0L
     _speedMetersPerSecond.value = Float.NaN
+    firstFastRealtimeMs = 0L
   }
 
   fun currentSpeedMetersPerSecond(): Float = if (
@@ -92,17 +97,25 @@ object DrivingGuard : LocationListener {
     _speedMetersPerSecond.value
   }
 
-  fun isGuarded(prefs: AppPreferences): Boolean = if (tvDevice) false else VideoMotionGuard.isGuarded(
-    currentSpeedMetersPerSecond(),
-    prefs.videoInMotion,
-    prefs.videoMotionThresholdKmh,
-  )
+  fun isGuarded(prefs: AppPreferences): Boolean {
+    if (tvDevice || (appContext?.let(::isTv) == true)) return false
+    val speed = currentSpeedMetersPerSecond()
+    val guarded = VideoMotionGuard.isGuarded(speed, prefs.videoInMotion, prefs.videoMotionThresholdKmh)
+    // Require sustained motion: a single GPS jitter or stale fix must not block playback.
+    val now = SystemClock.elapsedRealtime()
+    if (!guarded) {
+      firstFastRealtimeMs = 0L
+      return false
+    }
+    if (firstFastRealtimeMs == 0L) firstFastRealtimeMs = now
+    return now - firstFastRealtimeMs >= 2_000L
+  }
 
   override fun onLocationChanged(location: Location) {
-    if (location.hasSpeed()) {
-      _speedMetersPerSecond.value = location.getSpeed()
-      _lastSpeedTimeMs.value = SystemClock.elapsedRealtime()
-    }
+    // Only live fixes: cached last-known locations may carry an old speed while parked.
+    if (!location.hasSpeed() || System.currentTimeMillis() - location.time > SPEED_MAX_AGE_MS) return
+    _speedMetersPerSecond.value = location.getSpeed()
+    _lastSpeedTimeMs.value = SystemClock.elapsedRealtime()
   }
 
   override fun onProviderDisabled(provider: String) = Unit

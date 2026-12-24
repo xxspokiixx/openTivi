@@ -75,6 +75,7 @@ import androidx.compose.ui.window.Dialog
 import coil.imageLoader
 import com.example.BuildConfig
 import com.example.R
+import com.example.auto.VideoMotionGuard
 import com.example.data.prefs.BufferSizeOption
 import com.example.data.prefs.ChannelSortOrder
 import com.example.data.prefs.DecoderMode
@@ -115,6 +116,7 @@ fun SettingsDrawerOverlay(
   var showTermsViewer by remember { mutableStateOf(false) }
   var showMpvFilters by remember { mutableStateOf(false) }
   var showVideoInMotionDisclaimer by remember { mutableStateOf(false) }
+  var showThresholdPicker by remember { mutableStateOf(false) }
   var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
   val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
@@ -454,8 +456,7 @@ fun SettingsDrawerOverlay(
                 valueText = "${prefs.videoMotionThresholdKmh} km/h",
                 tag = "pb_video_motion_threshold",
               ) {
-                val next = if (prefs.videoMotionThresholdKmh >= 20) 1 else prefs.videoMotionThresholdKmh + 1
-                prefsRepo.setInt("videoMotionThresholdKmh", next)
+                showThresholdPicker = true
               }
               TvSwitchRow(stringResource(R.string.car_host_allow_any), checked = prefs.carHostAllowAny, tag = "pb_car_host_any") {
                 prefsRepo.setBoolean("carHostAllowAny", it)
@@ -624,6 +625,33 @@ fun SettingsDrawerOverlay(
         }
       },
     )
+  }
+
+  if (showThresholdPicker) {
+    Dialog(onDismissRequest = { showThresholdPicker = false }) {
+      Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            stringResource(R.string.video_motion_threshold),
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.textPrimary,
+          )
+          LazyColumn(modifier = Modifier.fillMaxWidth().height(360.dp)) {
+            items((VideoMotionGuard.MIN_THRESHOLD_KMH..VideoMotionGuard.MAX_THRESHOLD_KMH step 5).toList()) { kmh ->
+              TvSelectableRow(
+                "$kmh km/h",
+                selected = kmh == prefs.videoMotionThresholdKmh,
+                tag = "threshold_$kmh",
+              ) {
+                prefsRepo.setInt("videoMotionThresholdKmh", kmh)
+                showThresholdPicker = false
+              }
+            }
+          }
+          TextButton(onClick = { showThresholdPicker = false }) { Text(stringResource(R.string.cancel)) }
+        }
+      }
+    }
   }
 
   editStringDialog?.let { (key, label, current) ->
