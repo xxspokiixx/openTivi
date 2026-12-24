@@ -63,6 +63,8 @@ import com.example.data.prefs.PlayerEngine
 import com.example.player.MpvRxController
 import com.example.player.VideoPlayerSurface
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.tvDpadActivate
+import com.example.ui.theme.tvFocusRing
 
 @Composable
 fun MultiviewGrid(
@@ -104,6 +106,10 @@ fun MultiviewGrid(
     // Invisible anchor: DPAD then reaches the tiles and their action buttons.
     Box(modifier = Modifier.size(1.dp).focusable().focusRequester(gridFocus))
     if (menuVisible) {
+      val menuFocus = remember { List(5) { FocusRequester() } }
+      LaunchedEffect(menuFocusIndex) {
+        if (menuFocusIndex in 0..4) runCatching { menuFocus[menuFocusIndex].requestFocus() }
+      }
       Row(
         modifier = Modifier
           .align(Alignment.TopCenter)
@@ -113,16 +119,21 @@ fun MultiviewGrid(
       ) {
         listOf("Add screen", "Change channel", "Enlarge screen", "Full screen", "Exit multiview")
           .forEachIndexed { index, label ->
+            val selected = index == menuFocusIndex
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (index == menuFocusIndex) palette.focusHighlight else palette.panelBg)
+                .background(if (selected) palette.focusHighlight else palette.panelBg)
+                .focusRequester(menuFocus[index])
+                .tvDpadActivate(selected) { onMenuClick(index) }
+                .tvFocusRing(selected, 16.dp)
+                .focusable()
                 .clickable { onMenuClick(index) }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
               Text(
                 label,
-                color = if (index == menuFocusIndex) palette.selectedItemText else Color.White,
+                color = if (selected) palette.selectedItemText else Color.White,
                 style = MaterialTheme.typography.bodySmall,
               )
             }
@@ -392,7 +403,7 @@ private fun MultiviewTile(
 
   Box(
     modifier = modifier
-      .border(BorderStroke(if (isActive || isFocused) 2.5.dp else 1.dp, borderColor))
+      .border(BorderStroke(if (isFocused) 3.dp else if (isActive) 2.5.dp else 1.dp, if (isFocused) Color.White else borderColor))
       .onFocusChanged {
         isFocused = it.isFocused
         if (it.isFocused && !isActive) onSelect()
@@ -503,7 +514,10 @@ private fun TvTileIcon(
     onClick = onClick,
     modifier = Modifier
       .size(22.dp)
+      .tvDpadActivate(focused, onClick)
+      .tvFocusRing(focused, 4.dp)
       .onFocusChanged { focused = it.isFocused }
+      .focusable()
       .background(if (focused) palette.focusHighlight else Color.Transparent, RoundedCornerShape(4.dp))
       .testTag(tag),
   ) {

@@ -111,8 +111,10 @@ class MainActivity : ComponentActivity() {
   // Multiview tiles host native surfaces that keep Android focus; handle DPAD at Activity level.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN) {
-      val s = viewModel.uiState.value.session
-      if (s.isFullscreen && s.isMultiview && s.multiviewChannelIds.size >= 2) {
+      val ui = viewModel.uiState.value
+      val s = ui.session
+      // Let Compose dialogs/pickers handle their own keys while open.
+      if (s.activeOverlay == ActiveOverlay.None && s.isFullscreen && s.isMultiview && s.multiviewChannelIds.size >= 2) {
         val count = s.multiviewChannelIds.size
         val menuFocused = s.multiviewMenuFocusIndex >= 0
         when (event.keyCode) {
@@ -126,17 +128,20 @@ class MainActivity : ComponentActivity() {
             }
             return true
           }
-          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-            if (menuFocused) {
+          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MENU -> {
+            if (menuFocused && event.keyCode != KeyEvent.KEYCODE_MENU) {
               when (s.multiviewMenuFocusIndex) {
                 0, 1 -> viewModel.requestMultiviewMenuAction(s.multiviewMenuFocusIndex)
                 2 -> viewModel.toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
-                3 -> viewModel.promoteMultiviewSlotToFullscreen(s.activeMultiviewSlot, viewModel.uiState.value.channels)
+                3 -> viewModel.promoteMultiviewSlotToFullscreen(s.activeMultiviewSlot, ui.channels)
                 4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
               }
+            } else if (s.multiviewPlayerButtonsVisible || s.multiviewMenuVisible) {
+              viewModel.setMultiviewPlayerButtons(false)
+              viewModel.hideMultiviewMenu()
             } else {
               viewModel.setMultiviewPlayerButtons(true)
-              viewModel.showMultiviewMenu()
+              viewModel.focusMultiviewMenu()
             }
             return true
           }

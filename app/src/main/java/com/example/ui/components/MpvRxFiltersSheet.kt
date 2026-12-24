@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +32,12 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -47,7 +53,19 @@ import com.example.data.prefs.PlayerEngine
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.tvDpadActivate
+import com.example.ui.theme.tvFocusRing
 import kotlin.math.roundToInt
+
+@Composable
+private fun Modifier.filterFocus(onClick: () -> Unit = {}): Modifier {
+  var focused by remember { mutableStateOf(false) }
+  return this
+    .tvDpadActivate(focused, onClick)
+    .tvFocusRing(focused, 12.dp)
+    .onFocusChanged { focused = it.isFocused }
+    .focusable()
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,7 +101,7 @@ fun MpvRxFiltersDialog(
           }
           TextButton(
             onClick = { viewModel.resetMpvFilters() },
-            modifier = Modifier.testTag("mpv_reset_filters_button"),
+            modifier = Modifier.filterFocus { viewModel.resetMpvFilters() }.testTag("mpv_reset_filters_button"),
           ) {
             Icon(Icons.Default.RestartAlt, contentDescription = null, tint = palette.accentLight)
             Spacer(Modifier.width(4.dp))
@@ -182,7 +200,7 @@ fun MpvRxFiltersDialog(
               onValueChange = { viewModel.updateMpvFilter { setFloat("mpvSharpness", it) } },
               valueRange = 0f..2f,
               colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
-              modifier = Modifier.testTag("mpv_slider_sharpness"),
+              modifier = Modifier.filterFocus().testTag("mpv_slider_sharpness"),
             )
           }
 
@@ -271,7 +289,7 @@ fun MpvRxFiltersDialog(
           Button(
             onClick = onDismiss,
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-            modifier = Modifier.testTag("mpv_filters_close_button"),
+            modifier = Modifier.filterFocus(onDismiss).testTag("mpv_filters_close_button"),
           ) {
             Text(stringResource(R.string.close), color = Color.White)
           }
@@ -299,7 +317,7 @@ private fun MpvOptionChip(
       containerColor = palette.panelHeaderBg,
       labelColor = palette.textPrimary,
     ),
-    modifier = Modifier.testTag(tag),
+    modifier = Modifier.filterFocus(onClick).testTag(tag),
   )
 }
 
@@ -322,7 +340,7 @@ private fun FilterIntSlider(
       onValueChange = { onValueChange(it.roundToInt().coerceIn(range.first, range.last)) },
       valueRange = range.first.toFloat()..range.last.toFloat(),
       colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
-      modifier = Modifier.testTag(tag),
+      modifier = Modifier.filterFocus().testTag(tag),
     )
   }
 }

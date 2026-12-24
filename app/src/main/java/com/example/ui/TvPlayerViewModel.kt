@@ -817,21 +817,35 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun showMultiviewMenu() {
-    sessionState.update { it.copy(multiviewMenuVisible = true) }
+    sessionState.update {
+      it.copy(
+        multiviewPlayerButtonsVisible = true,
+        multiviewMenuVisible = true,
+        multiviewMenuFocusIndex = if (it.multiviewMenuFocusIndex < 0) 0 else it.multiviewMenuFocusIndex,
+      )
+    }
   }
 
   fun focusMultiviewMenu() {
-    sessionState.update { it.copy(multiviewMenuVisible = true, multiviewMenuFocusIndex = 0) }
+    sessionState.update {
+      it.copy(multiviewPlayerButtonsVisible = true, multiviewMenuVisible = true, multiviewMenuFocusIndex = 0)
+    }
   }
 
   fun hideMultiviewMenu() {
-    sessionState.update { it.copy(multiviewMenuVisible = false, multiviewMenuFocusIndex = -1) }
+    sessionState.update {
+      it.copy(multiviewPlayerButtonsVisible = false, multiviewMenuVisible = false, multiviewMenuFocusIndex = -1)
+    }
   }
 
   fun moveMultiviewMenuFocus(delta: Int) {
     sessionState.update { s ->
       val current = if (s.multiviewMenuFocusIndex < 0) 0 else s.multiviewMenuFocusIndex
-      s.copy(multiviewMenuFocusIndex = (current + delta).coerceIn(0, 4), multiviewMenuVisible = true)
+      s.copy(
+        multiviewPlayerButtonsVisible = true,
+        multiviewMenuFocusIndex = (current + delta).coerceIn(0, 4),
+        multiviewMenuVisible = true,
+      )
     }
   }
 

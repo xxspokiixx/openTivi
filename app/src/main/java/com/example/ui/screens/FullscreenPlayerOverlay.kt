@@ -88,6 +88,8 @@ import com.example.ui.components.FullscreenModal
 import com.example.ui.components.FullscreenModalHost
 import com.example.ui.components.MultiviewGrid
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.tvDpadActivate
+import com.example.ui.theme.tvFocusRing
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -107,22 +109,11 @@ private fun PlaybackControlButton(
     IconButton(
       onClick = onClick,
       modifier = modifier
-        .onPreviewKeyEvent { event ->
-          if (focused &&
-            event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
-            event.nativeKeyEvent.keyCode in setOf(
-              android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-              android.view.KeyEvent.KEYCODE_ENTER,
-              android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
-            )
-          ) {
-            onClick()
-            true
-          } else false
-        }
+        .tvDpadActivate(focused, onClick)
+        .tvFocusRing(focused, 8.dp)
         .onFocusChanged { focused = it.isFocused }
-        .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp))
-        .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier),
+        .focusable()
+        .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(8.dp)),
     ) { content() }
     Text(
       text = label,
@@ -172,10 +163,15 @@ fun FullscreenPlayerOverlay(
     }
     if (session.pendingMultiviewMenuAction != null) viewModel.clearMultiviewMenuAction()
   }
-  LaunchedEffect(session.multiviewMenuVisible, session.multiviewMenuFocusIndex) {
-    if (!session.multiviewMenuVisible) return@LaunchedEffect
-    delay(3_000L)
-    viewModel.hideMultiviewMenu()
+  // Multiview menu/controls auto-hide like the normal player OSD, re-armed by any menu move.
+  LaunchedEffect(
+    session.multiviewPlayerButtonsVisible, session.multiviewMenuVisible,
+    session.multiviewMenuFocusIndex, interactionNonce, prefs.infoPanelTimeoutSec,
+  ) {
+    if ((session.multiviewPlayerButtonsVisible || session.multiviewMenuVisible) && modal == FullscreenModal.NONE) {
+      delay(prefs.infoPanelTimeoutSec.coerceAtLeast(3) * 1000L)
+      viewModel.hideMultiviewMenu()
+    }
   }
 
   // The first OSD state is the initial one; only later toggles mean the user asked for the bars.
@@ -189,7 +185,7 @@ fun FullscreenPlayerOverlay(
   }
   val playerControlsFocus = remember { FocusRequester() }
   LaunchedEffect(showOsd, modal) {
-    if (showOsd && modal == FullscreenModal.NONE && !session.isMultiview) {
+    if (showOsd && modal == FullscreenModal.NONE) {
       runCatching { playerControlsFocus.requestFocus() }
     }
   }
@@ -256,38 +252,6 @@ fun FullscreenPlayerOverlay(
           KeyEvent.KEYCODE_DPAD_RIGHT,
         )) {
           showOsd = true
-        }
-        if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
-          val count = session.multiviewChannelIds.size
-          when (code) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-              viewModel.selectMultiviewSlot((session.activeMultiviewSlot - 1 + count) % count)
-              return@onPreviewKeyEvent true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-              viewModel.selectMultiviewSlot((session.activeMultiviewSlot + 1) % count)
-              return@onPreviewKeyEvent true
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-              viewModel.toggleEnlargeMultiviewSlot(session.activeMultiviewSlot)
-              return@onPreviewKeyEvent true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-              swapTargetSlot = session.activeMultiviewSlot
-              modal = FullscreenModal.MULTIVIEW_SWAP_PICKER
-              return@onPreviewKeyEvent true
-            }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-              if (!session.multiviewPlayerButtonsVisible) {
-                viewModel.setMultiviewPlayerButtons(true)
-                viewModel.showMultiviewMenu()
-              } else {
-                viewModel.setMultiviewPlayerButtons(false)
-                viewModel.hideMultiviewMenu()
-              }
-              return@onPreviewKeyEvent true
-            }
-          }
         }
         if (!showOsd && !session.isMultiview) {
           when (code) {
@@ -369,57 +333,6 @@ fun FullscreenPlayerOverlay(
     val overlayFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { overlayFocus.requestFocus() } }
 
-    fun handleMultiviewKey(code: Int): Boolean {
-      val count = session.multiviewChannelIds.size
-      val menuFocused = session.multiviewMenuFocusIndex >= 0
-      when (code) {
-        KeyEvent.KEYCODE_BACK -> {
-          if (session.multiviewPlayerButtonsVisible || session.multiviewMenuVisible) {
-            viewModel.setMultiviewPlayerButtons(false)
-            viewModel.hideMultiviewMenu()
-          } else {
-            viewModel.exitMultiview()
-            viewModel.setFullscreen(false)
-          }
-        }
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-          if (menuFocused) {
-            when (session.multiviewMenuFocusIndex) {
-              0, 1 -> viewModel.requestMultiviewMenuAction(session.multiviewMenuFocusIndex)
-              2 -> viewModel.toggleEnlargeMultiviewSlot(session.activeMultiviewSlot)
-              3 -> viewModel.promoteMultiviewSlotToFullscreen(session.activeMultiviewSlot, uiState.channels)
-              4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
-            }
-          } else if (!session.multiviewPlayerButtonsVisible) {
-            viewModel.setMultiviewPlayerButtons(true)
-            viewModel.showMultiviewMenu()
-          } else {
-            viewModel.setMultiviewPlayerButtons(false)
-            viewModel.hideMultiviewMenu()
-          }
-        }
-        KeyEvent.KEYCODE_DPAD_LEFT -> {
-          if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
-          else viewModel.selectMultiviewSlot((session.activeMultiviewSlot - 1 + count) % count)
-        }
-        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-          if (menuFocused) viewModel.moveMultiviewMenuFocus(1)
-          else viewModel.selectMultiviewSlot((session.activeMultiviewSlot + 1) % count)
-        }
-        KeyEvent.KEYCODE_DPAD_UP -> {
-          if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
-          else if (session.activeMultiviewSlot < 2) viewModel.focusMultiviewMenu()
-          else viewModel.selectMultiviewSlot(session.activeMultiviewSlot - 2)
-        }
-        KeyEvent.KEYCODE_DPAD_DOWN -> {
-          if (menuFocused) viewModel.hideMultiviewMenu()
-          else if (session.activeMultiviewSlot + 2 < count) viewModel.selectMultiviewSlot(session.activeMultiviewSlot + 2)
-        }
-        else -> return false
-      }
-      return true
-    }
-
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -427,11 +340,9 @@ fun FullscreenPlayerOverlay(
         .focusRequester(overlayFocus)
         .onPreviewKeyEvent { event ->
           if (event.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
-          if (session.isMultiview && session.multiviewChannelIds.size >= 2) {
-            return@onPreviewKeyEvent handleMultiviewKey(event.nativeKeyEvent.keyCode)
-          }
           if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
             showOsd = true
+            interactionNonce++
             return@onPreviewKeyEvent true
           }
           false
