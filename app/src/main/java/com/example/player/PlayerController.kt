@@ -38,8 +38,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -110,6 +113,8 @@ class PlayerController(private val context: Context) {
   val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
   private val _progress = MutableStateFlow(PlaybackProgress())
   val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
+  private val _playbackEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+  val playbackEnded: SharedFlow<Unit> = _playbackEnded.asSharedFlow()
 
   val mpvController = MpvRxController(context)
 
@@ -123,6 +128,11 @@ class PlayerController(private val context: Context) {
 
   init {
     DrivingGuard.start(context)
+    scope.launch {
+      mpvController.playbackEnded.collect {
+        if (_uiState.value.activeEngine == PlayerEngine.MPVRX) _playbackEnded.tryEmit(Unit)
+      }
+    }
     scope.launch {
       mpvController.snapshot.collect { snap ->
         if (_uiState.value.activeEngine == PlayerEngine.MPVRX) {
@@ -303,6 +313,7 @@ class PlayerController(private val context: Context) {
                   errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
                 )
               }
+              if (playbackState == Player.STATE_ENDED) _playbackEnded.tryEmit(Unit)
             }
           }
 
@@ -524,6 +535,11 @@ class PlayerController(private val context: Context) {
     } else {
       _exoPlayer?.pause()
     }
+  }
+
+  /** Emits a synthetic end-of-playback event; both engine listeners feed the same flow. */
+  fun notifyPlaybackEnded() {
+    _playbackEnded.tryEmit(Unit)
   }
 
   fun stop() {

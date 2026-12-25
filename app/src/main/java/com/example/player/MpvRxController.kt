@@ -12,8 +12,11 @@ import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +47,8 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val _snapshot = MutableStateFlow(MpvRxSnapshot())
   val snapshot: StateFlow<MpvRxSnapshot> = _snapshot.asStateFlow()
+  private val _playbackEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+  val playbackEnded: SharedFlow<Unit> = _playbackEnded.asSharedFlow()
 
   private var mpv: MPVLib? = null
   private var attachedSurface: Surface? = null
@@ -398,6 +403,8 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
           if (!isPausedByEof) {
             isPausedByEof = true
             _snapshot.update { it.copy(isBuffering = false, isPlaying = false) }
+            // stop() clears currentLoadedUrl before issuing the command, so only natural EOF reaches here.
+            if (currentLoadedUrl != null) _playbackEnded.tryEmit(Unit)
           }
         }
       }

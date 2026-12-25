@@ -372,8 +372,18 @@ fun StrorrentScreen(
                             status = "Downloading torrent..."
                             TorrentStreamBridge.resolve(context, stream)
                           }
-                          if (url != null) viewModel.playVodUrl(url, current.name)
-                          else status = "Could not resolve this stream"
+                          if (url != null) {
+                            val epIndex = seriesEpisodes.indexOfFirst {
+                              it.season == season && it.number == episode
+                            }
+                            if (current.type == "series" && epIndex >= 0) {
+                              viewModel.playStrorrentStream(
+                                url, current, seriesEpisodes, epIndex, debridKey, stream,
+                              )
+                            } else {
+                              viewModel.playVodUrl(url, current.name)
+                            }
+                          } else status = "Could not resolve this stream"
                         } catch (t: Throwable) {
                           Log.e("StrorrentScreen", "playback failed", t)
                           status = "Playback failed: ${t.message ?: t::class.simpleName}"

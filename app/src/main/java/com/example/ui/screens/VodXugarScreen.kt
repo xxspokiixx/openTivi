@@ -121,7 +121,13 @@ enum class XugarVodKind { MOVIES, SERIES }
 fun VodXugarScreen(
   kind: XugarVodKind = XugarVodKind.MOVIES,
   modifier: Modifier = Modifier,
-  onPlay: (url: String, title: String) -> Unit = { _, _ -> },
+  onPlay: (
+    url: String,
+    title: String,
+    seriesId: String,
+    episodes: List<VodEpisode>,
+    episodeIndex: Int,
+  ) -> Unit = { _, _, _, _, _ -> },
 ) {
   val palette = LocalTvPalette.current
   val context = LocalContext.current
@@ -261,13 +267,19 @@ fun VodXugarScreen(
     }
   }
 
-  fun play(contentId: String, title: String, seriesId: String = "") {
+  fun play(
+    contentId: String,
+    title: String,
+    seriesId: String = "",
+    episodeQueue: List<VodEpisode> = emptyList(),
+    episodeIndex: Int = -1,
+  ) {
     loading = true
     error = ""
     scope.launch {
       val url = RangerVodBridge.playVod(context, contentId, title, seriesId)
       if (url != null) {
-        onPlay(url, title)
+        onPlay(url, title, seriesId, episodeQueue, episodeIndex)
         selected = null
       } else {
         error = "Could not start playback"
@@ -321,8 +333,10 @@ fun VodXugarScreen(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                episodes.forEach { ep ->
-                  CategoryChipXugar("E${ep.number}", false) { play(ep.id, ep.name, item.id) }
+                episodes.forEachIndexed { index, ep ->
+                  CategoryChipXugar("E${ep.number}", false) {
+                    play(ep.id, ep.name, item.id, episodes, index)
+                  }
                 }
               }
             } else if (episodeError.isNotBlank()) {
@@ -342,7 +356,7 @@ fun VodXugarScreen(
             val current = selected ?: return@TextButton
             if (current.type == "teleplay") {
               val first = episodes.firstOrNull()
-              if (first == null) error = "No episodes available" else play(first.id, first.name, current.id)
+              if (first == null) error = "No episodes available" else play(first.id, first.name, current.id, episodes, 0)
             } else {
               play(current.id, current.name)
             }

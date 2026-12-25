@@ -610,11 +610,15 @@ private fun TiviPlayerRoot(
             MainSection.MIHOGAR -> MiHogarScreen(uiState = uiState, viewModel = viewModel)
             MainSection.VODXUGAR -> VodXugarScreen(
               kind = XugarVodKind.MOVIES,
-              onPlay = { url, title -> viewModel.playVodUrl(url, title) },
+              onPlay = { url, title, seriesId, episodes, index ->
+                viewModel.playVodUrl(url, title, seriesId, episodes, index)
+              },
             )
             MainSection.SERIESXUGAR -> VodXugarScreen(
               kind = XugarVodKind.SERIES,
-              onPlay = { url, title -> viewModel.playVodUrl(url, title) },
+              onPlay = { url, title, seriesId, episodes, index ->
+                viewModel.playVodUrl(url, title, seriesId, episodes, index)
+              },
             )
             MainSection.STRORRENT -> StrorrentScreen(viewModel = viewModel)
             MainSection.MOVIES -> MoviesScreen(uiState = scoped, viewModel = viewModel)

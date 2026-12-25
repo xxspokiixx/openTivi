@@ -44,6 +44,14 @@ import com.example.player.TrackOption
 import com.example.reminders.RecordingManager
 import com.example.reminders.ReminderBus
 import com.example.reminders.ReminderScheduler
+import com.example.strorrent.StremioAddon
+import com.example.strorrent.StremioClient
+import com.example.strorrent.StremioEpisode
+import com.example.strorrent.StremioMeta
+import com.example.strorrent.StremioStream
+import com.example.strorrent.TorrentStreamBridge
+import com.example.titan.RangerVodBridge
+import com.example.titan.VodEpisode
 import com.example.workers.EpgSyncWorker
 import android.app.ActivityManager
 import android.util.Log
@@ -63,6 +71,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** Index of the episode following [currentIndex], or null when the current one is the last. */
+internal fun <T> nextEpisodeIndex(items: List<T>, currentIndex: Int): Int? =
+  (currentIndex + 1).takeIf { it in items.indices }
+
+/** Keeps the same release source across episodes when available. */
+internal fun selectNextStream(
+  streams: List<StremioStream>,
+  preferredAddon: StremioAddon?,
+  preferredBingeGroup: String,
+): StremioStream? =
+  streams.firstOrNull {
+    it.addon == preferredAddon && it.bingeGroup.isNotBlank() && it.bingeGroup == preferredBingeGroup
+  } ?: streams.firstOrNull { it.addon == preferredAddon }
+    ?: streams.firstOrNull()
+
+private data class StrorrentQueue(
+  val meta: StremioMeta,
+  val episodes: List<StremioEpisode>,
+  val index: Int,
+  val debridKey: String,
+  val addon: StremioAddon,
+  val bingeGroup: String,
+)
 
 /** Explicit "All" selection; null means "not chosen yet" and resolves to the first category. */
 const val ALL_CATEGORIES_ID = -1L
@@ -214,6 +246,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private val updateChecker = UpdateChecker()
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
+  private var xugarSeriesId = ""
+  private var xugarEpisodes: List<VodEpisode> = emptyList()
+  private var xugarEpisodeIndex = -1
+  private var strorrentQueue: StrorrentQueue? = null
   private var autoStartedLastChannel = false
   private var cachedProgramsRef: List<TvgProgramEntity>? = null
   private var cachedProgramMap: Map<String, List<TvgProgramEntity>> = emptyMap()
@@ -315,6 +351,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       ReminderBus.triggeredReminders.collect { rem ->
         sessionState.update { it.copy(activeReminderPopup = rem) }
       }
+    }
+    viewModelScope.launch {
+      playerController.playbackEnded.collect { onPlaybackEnded() }
     }
     viewModelScope.launch {
       // One-time terms gate, including installs made before termsAcceptedOnce existed.
@@ -555,6 +594,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       return
     }
     val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
+    clearSeriesQueues()
     sessionState.update {
       it.copy(
         inspectedMovie = null,
@@ -570,7 +610,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   /** Plays a loopback HLS URL produced by the Titan Ranger SDK for VOD xugar. */
-  fun playVodUrl(url: String, title: String) {
+  fun playVodUrl(
+    url: String,
+    title: String,
+    seriesId: String = "",
+    episodes: List<VodEpisode> = emptyList(),
+    episodeIndex: Int = -1,
+  ) {
+    xugarSeriesId = seriesId
+    xugarEpisodes = episodes
+    xugarEpisodeIndex = episodeIndex
     val prefs = prefsRepo.current
     sessionState.update {
       it.copy(
@@ -588,8 +637,24 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     playerController.playMedia(url, title, enginePrefs)
   }
 
+  /** Plays a resolved Stremio stream and remembers the series episode order for auto-advance. */
+  fun playStrorrentStream(
+    url: String,
+    meta: StremioMeta,
+    episodes: List<StremioEpisode>,
+    episodeIndex: Int,
+    debridKey: String,
+    stream: StremioStream,
+  ) {
+    strorrentQueue = StrorrentQueue(meta, episodes, episodeIndex, debridKey, stream.addon, stream.bingeGroup)
+    val ep = episodes.getOrNull(episodeIndex)
+    val title = if (ep != null) "${meta.name} S${ep.season}E${ep.number}" else meta.name
+    playVodUrl(url, title)
+  }
+
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
     val prefs = prefsRepo.current
+    clearSeriesQueues()
     val fullUrl = runBlocking(Dispatchers.IO) { db.vodDao().getEpisodeUrlById(episode.id) } ?: episode.url
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
@@ -611,7 +676,91 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  private fun clearSeriesQueues() {
+    xugarSeriesId = ""
+    xugarEpisodes = emptyList()
+    xugarEpisodeIndex = -1
+    strorrentQueue = null
+  }
+
+  private fun onPlaybackEnded() {
+    val state = sessionState.value
+    if (!state.isVodFullscreen || !prefsRepo.current.autoPlayNextEpisode) return
+    if (state.currentEpisodeId > 0L && state.currentSeriesId > 0L) {
+      advanceXtreamEpisode(state.currentSeriesId, state.currentEpisodeId)
+    } else if (xugarEpisodes.isNotEmpty()) {
+      advanceXugarEpisode()
+    } else if (strorrentQueue != null) {
+      advanceStrorrentEpisode()
+    }
+  }
+
+  private fun advanceXtreamEpisode(seriesId: Long, episodeId: Long) {
+    viewModelScope.launch {
+      val episodes = db.vodDao().getEpisodesForSeriesLight(seriesId)
+      val index = episodes.indexOfFirst { it.id == episodeId }
+      val next = if (index >= 0) nextEpisodeIndex(episodes, index)?.let { episodes[it] } else null
+      val series = db.vodDao().getSeriesById(seriesId)
+      val state = sessionState.value
+      if (next != null && series != null && state.isVodFullscreen && state.currentEpisodeId == episodeId) {
+        playEpisode(series, next, resume = false)
+      } else if (state.currentEpisodeId == episodeId) {
+        exitVodPlayback()
+      }
+    }
+  }
+
+  private fun advanceXugarEpisode() {
+    val nextIndex = nextEpisodeIndex(xugarEpisodes, xugarEpisodeIndex) ?: run {
+      exitVodPlayback()
+      return
+    }
+    val next = xugarEpisodes[nextIndex]
+    viewModelScope.launch {
+      if (!sessionState.value.isVodFullscreen) return@launch
+      val url = RangerVodBridge.playVod(getApplication(), next.id, next.name, xugarSeriesId)
+      if (url != null && sessionState.value.isVodFullscreen) {
+        playVodUrl(url, next.name, xugarSeriesId, xugarEpisodes, nextIndex)
+      } else if (url == null) {
+        showStatus("Could not start next episode")
+        exitVodPlayback()
+      }
+    }
+  }
+
+  private fun advanceStrorrentEpisode() {
+    val queue = strorrentQueue ?: return
+    val nextIndex = nextEpisodeIndex(queue.episodes, queue.index)
+    if (nextIndex == null) {
+      exitVodPlayback()
+      return
+    }
+    val nextEp = queue.episodes[nextIndex]
+    viewModelScope.launch {
+      if (!sessionState.value.isVodFullscreen || strorrentQueue !== queue) return@launch
+      val streams = runCatching {
+        StremioClient.streams(queue.meta, nextEp.season, nextEp.number, queue.debridKey)
+      }.getOrDefault(emptyList())
+      val chosen = selectNextStream(streams, queue.addon, queue.bingeGroup)
+      if (chosen == null) {
+        showStatus("No streams for next episode")
+        exitVodPlayback()
+        return@launch
+      }
+      TorrentStreamBridge.stop()
+      val url = if (chosen.url != null) chosen.url else TorrentStreamBridge.resolve(getApplication(), chosen)
+      if (url == null) {
+        showStatus("Could not start next episode")
+        exitVodPlayback()
+      } else if (sessionState.value.isVodFullscreen && strorrentQueue === queue) {
+        strorrentQueue = queue.copy(index = nextIndex)
+        playVodUrl(url, "${queue.meta.name} S${nextEp.season}E${nextEp.number}")
+      }
+    }
+  }
+
   fun exitVodPlayback() {
+    clearSeriesQueues()
     val state = sessionState.value
     val pb = playerController.uiState.value
     viewModelScope.launch {
