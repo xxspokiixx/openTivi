@@ -303,9 +303,6 @@ interface VodDao {
   @Query("SELECT url FROM episodes WHERE id = :id")
   suspend fun getEpisodeUrlById(id: Long): String?
 
-  @Query("SELECT * FROM series WHERE id = :id")
-  suspend fun getSeriesById(id: Long): SeriesEntity?
-
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertMovieCategories(list: List<MovieCategoryEntity>): List<Long>
 

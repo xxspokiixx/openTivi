@@ -59,6 +59,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
   private var userPaused = false
   private var pendingSeekOnLoadedSec: Double = 0.0
   private var isPausedByEof = false
+  private var loadStartedAtMs = 0L
 
   fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
@@ -101,6 +102,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
       instance.observeProperty("video-params/h", MPVLib.MpvFormat.MPV_FORMAT_INT64)
       instance.observeProperty("container-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
       instance.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+      instance.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
       instance.observeProperty("track-list/count", MPVLib.MpvFormat.MPV_FORMAT_INT64)
       instance.addObserver(this)
 
@@ -211,6 +213,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
       return
     }
     isPausedByEof = false
+    loadStartedAtMs = System.currentTimeMillis()
     userPaused = false
     currentLoadedUrl = url
     pendingSeekOnLoadedSec = startSec
@@ -377,6 +380,15 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
       when (property) {
         "pause" -> _snapshot.update { it.copy(isPlaying = !value) }
         "paused-for-cache" -> _snapshot.update { it.copy(isBuffering = value) }
+        // libmpv JNI does not forward MPV_EVENT_END_FILE to observers; eof-reached is reliable.
+        // Ignore the stale "true" carried over from the previous file right after loadfile.
+        "eof-reached" -> if (value && !isPausedByEof && currentLoadedUrl != null &&
+          System.currentTimeMillis() - loadStartedAtMs >= 1_500L
+        ) {
+          isPausedByEof = true
+          _snapshot.update { it.copy(isBuffering = false, isPlaying = false) }
+          _playbackEnded.tryEmit(Unit)
+        }
       }
     }
   }
@@ -398,14 +410,6 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
         MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
           _snapshot.update { it.copy(isBuffering = false, isPlaying = true, errorMessage = null) }
           refreshTrackList()
-        }
-        MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
-          if (!isPausedByEof) {
-            isPausedByEof = true
-            _snapshot.update { it.copy(isBuffering = false, isPlaying = false) }
-            // stop() clears currentLoadedUrl before issuing the command, so only natural EOF reaches here.
-            if (currentLoadedUrl != null) _playbackEnded.tryEmit(Unit)
-          }
         }
       }
     }

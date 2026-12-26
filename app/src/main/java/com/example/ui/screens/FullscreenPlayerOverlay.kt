@@ -141,6 +141,9 @@ fun FullscreenPlayerOverlay(
   val playback = uiState.playback
   val progress by viewModel.playerController.progress.collectAsStateWithLifecycle()
   val drivingGuardActive = DrivingGuard.isGuarded(prefs)
+  val creditsWindowMs = if (progress.durationMs > 0L) minOf(progress.durationMs / 10, 180_000L) else 0L
+  val showNextEpisodeButton = session.isVodFullscreen && session.hasNextEpisode &&
+    progress.durationMs > 0L && progress.positionMs >= progress.durationMs - creditsWindowMs
 
   BackHandler {
     when {
@@ -696,6 +699,25 @@ fun FullscreenPlayerOverlay(
               }
             }
           }
+        }
+      }
+    }
+
+    if (showNextEpisodeButton && !drivingGuardActive) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(top = 72.dp, end = 20.dp)
+          .background(palette.panelHeaderBg.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+          .padding(8.dp)
+          .testTag("next_episode_button"),
+      ) {
+        PlaybackControlButton(
+          onClick = { viewModel.skipToNextEpisode(); interactionNonce++ },
+          contentDescription = "Next episode",
+          label = "Next episode",
+        ) {
+          Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
         }
       }
     }

@@ -182,6 +182,7 @@ data class TvUiSessionState(
   val currentMovieId: Long = -1L,
   val currentEpisodeId: Long = -1L,
   val currentSeriesId: Long = -1L,
+  val hasNextEpisode: Boolean = false,
   val activeOverlay: ActiveOverlay = ActiveOverlay.None,
   val settingsCategory: SettingsCategory = SettingsCategory.ROOT,
   val pendingBlockedChannel: ChannelEntity? = null,
@@ -250,6 +251,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private var xugarEpisodes: List<VodEpisode> = emptyList()
   private var xugarEpisodeIndex = -1
   private var strorrentQueue: StrorrentQueue? = null
+  private var activeXtreamSeries: SeriesEntity? = null
   private var autoStartedLastChannel = false
   private var cachedProgramsRef: List<TvgProgramEntity>? = null
   private var cachedProgramMap: Map<String, List<TvgProgramEntity>> = emptyMap()
@@ -617,6 +619,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     episodes: List<VodEpisode> = emptyList(),
     episodeIndex: Int = -1,
   ) {
+    activeXtreamSeries = null
     xugarSeriesId = seriesId
     xugarEpisodes = episodes
     xugarEpisodeIndex = episodeIndex
@@ -629,6 +632,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentVodUrl = url,
         currentMovieId = -1L,
         currentEpisodeId = -1L,
+        hasNextEpisode = hasNextQueuedEpisode(),
       )
     }
     // Torrent files are sparse while libtorrent fills them; ExoPlayer's Matroska extractor
@@ -652,10 +656,24 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     playVodUrl(url, title)
   }
 
+  private fun hasNextQueuedEpisode(): Boolean {
+    if (xugarEpisodes.isNotEmpty()) {
+      return nextEpisodeIndex(xugarEpisodes, xugarEpisodeIndex) != null
+    }
+    val queue = strorrentQueue
+    return queue != null && nextEpisodeIndex(queue.episodes, queue.index) != null
+  }
+
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
     val prefs = prefsRepo.current
     clearSeriesQueues()
-    val fullUrl = runBlocking(Dispatchers.IO) { db.vodDao().getEpisodeUrlById(episode.id) } ?: episode.url
+    activeXtreamSeries = series
+    val (fullUrl, hasNext) = runBlocking(Dispatchers.IO) {
+      val eps = db.vodDao().getEpisodesForSeriesLight(series.id)
+      val idx = eps.indexOfFirst { it.id == episode.id }
+      val url = db.vodDao().getEpisodeUrlById(episode.id) ?: episode.url
+      url to (idx >= 0 && nextEpisodeIndex(eps, idx) != null)
+    }
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
     sessionState.update {
@@ -668,6 +686,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentMovieId = -1L,
         currentSeriesId = series.id,
         currentEpisodeId = episode.id,
+        hasNextEpisode = hasNext,
       )
     }
     playerController.playMedia(fullUrl, title, prefs, startMs)
@@ -681,11 +700,17 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     xugarEpisodes = emptyList()
     xugarEpisodeIndex = -1
     strorrentQueue = null
+    activeXtreamSeries = null
   }
 
-  private fun onPlaybackEnded() {
+  /** Manual "next episode" action from the credits button, independent of the autoplay setting. */
+  fun skipToNextEpisode() {
+    onPlaybackEnded(force = true)
+  }
+
+  private fun onPlaybackEnded(force: Boolean = false) {
     val state = sessionState.value
-    if (!state.isVodFullscreen || !prefsRepo.current.autoPlayNextEpisode) return
+    if (!state.isVodFullscreen || (!force && !prefsRepo.current.autoPlayNextEpisode)) return
     if (state.currentEpisodeId > 0L && state.currentSeriesId > 0L) {
       advanceXtreamEpisode(state.currentSeriesId, state.currentEpisodeId)
     } else if (xugarEpisodes.isNotEmpty()) {
@@ -700,7 +725,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       val episodes = db.vodDao().getEpisodesForSeriesLight(seriesId)
       val index = episodes.indexOfFirst { it.id == episodeId }
       val next = if (index >= 0) nextEpisodeIndex(episodes, index)?.let { episodes[it] } else null
-      val series = db.vodDao().getSeriesById(seriesId)
+      val series = activeXtreamSeries?.takeIf { it.id == seriesId }
       val state = sessionState.value
       if (next != null && series != null && state.isVodFullscreen && state.currentEpisodeId == episodeId) {
         playEpisode(series, next, resume = false)
@@ -711,16 +736,21 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   private fun advanceXugarEpisode() {
-    val nextIndex = nextEpisodeIndex(xugarEpisodes, xugarEpisodeIndex) ?: run {
+    val episodes = xugarEpisodes
+    val currentIndex = xugarEpisodeIndex
+    val seriesId = xugarSeriesId
+    val nextIndex = nextEpisodeIndex(episodes, currentIndex)
+    if (nextIndex == null) {
       exitVodPlayback()
       return
     }
-    val next = xugarEpisodes[nextIndex]
+    val next = episodes[nextIndex]
     viewModelScope.launch {
-      if (!sessionState.value.isVodFullscreen) return@launch
-      val url = RangerVodBridge.playVod(getApplication(), next.id, next.name, xugarSeriesId)
-      if (url != null && sessionState.value.isVodFullscreen) {
-        playVodUrl(url, next.name, xugarSeriesId, xugarEpisodes, nextIndex)
+      val state = sessionState.value
+      if (!state.isVodFullscreen || xugarEpisodes !== episodes || xugarEpisodeIndex != currentIndex) return@launch
+      val url = RangerVodBridge.playVod(getApplication(), next.id, next.name, seriesId)
+      if (url != null && sessionState.value.isVodFullscreen && xugarEpisodeIndex == currentIndex) {
+        playVodUrl(url, next.name, seriesId, episodes, nextIndex)
       } else if (url == null) {
         showStatus("Could not start next episode")
         exitVodPlayback()
@@ -778,6 +808,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         currentSeriesId = -1L,
+        hasNextEpisode = false,
         currentVodTitle = "",
         currentVodUrl = "",
         playingChannelId = -1L,

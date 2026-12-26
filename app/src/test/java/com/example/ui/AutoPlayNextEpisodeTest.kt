@@ -115,6 +115,26 @@ class AutoPlayNextEpisodeTest {
   }
 
   @Test
+  fun `hasNextEpisode tracks last episode and skip works when autoplay is off`() {
+    val (vm, series, episodes) = seedSeries()
+    val collectJob = CoroutineScope(Dispatchers.Main.immediate).launch { vm.uiState.collect {} }
+    vm.prefsRepo.setBoolean("autoPlayNextEpisode", false)
+
+    vm.playEpisode(series, episodes[0], resume = false)
+    settle()
+    assertTrue(vm.uiState.value.session.hasNextEpisode)
+
+    vm.skipToNextEpisode()
+    settle()
+    assertEquals(episodes[1].id, vm.uiState.value.session.currentEpisodeId)
+
+    vm.playEpisode(series, episodes[2], resume = false)
+    settle()
+    assertFalse(vm.uiState.value.session.hasNextEpisode)
+    collectJob.cancel()
+  }
+
+  @Test
   fun `strorrent playback registers series queue with episode title`() {
     val (vm, _, _) = seedSeries()
     val collectJob = CoroutineScope(Dispatchers.Main.immediate).launch { vm.uiState.collect {} }
@@ -129,6 +149,11 @@ class AutoPlayNextEpisodeTest {
     settle()
     assertEquals("Test Show S1E1", vm.uiState.value.session.currentVodTitle)
     assertTrue(vm.uiState.value.session.isVodFullscreen)
+    assertTrue(vm.uiState.value.session.hasNextEpisode)
+
+    vm.playStrorrentStream("http://test/2", meta, episodes, 1, "", stream)
+    settle()
+    assertFalse(vm.uiState.value.session.hasNextEpisode)
     collectJob.cancel()
   }
 }
