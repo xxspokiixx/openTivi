@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
       }
     }
     runCatching { UpdateChecker.deleteStaleApks(this) }
+    runCatching { com.example.strorrent.TorrentStreamBridge.clearOldDownloads(this) }
     val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
       val writer = StringWriter()

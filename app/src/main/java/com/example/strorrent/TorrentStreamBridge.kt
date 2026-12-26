@@ -1,5 +1,6 @@
 package com.example.strorrent
 
+import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,9 @@ object TorrentStreamBridge {
     stream: StremioStream,
   ): String? = withContext(Dispatchers.IO) {
     val hash = stream.infoHash ?: return@withContext null
+    // Only one torrent session at a time; weak 32-bit TVs stall and exhaust storage otherwise.
+    stop()
+    clearOldDownloads(context, hash)
     val session = synchronized(this) {
       if (manager == null) {
         manager = runCatching { SessionManager().also { it.start() } }.getOrNull()
@@ -37,6 +41,12 @@ object TorrentStreamBridge {
       Log.e(TAG, "could not start libtorrent session")
       return@withContext null
     }
+    val lowRam = runCatching {
+      val mgr = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+      val info = ActivityManager.MemoryInfo().also { mgr?.getMemoryInfo(it) }
+      mgr?.isLowRamDevice == true || info.totalMem < 2L * 1024 * 1024 * 1024
+    }.getOrDefault(false)
+    val prefixLimit = if (lowRam) 4L * 1024 * 1024 else 12L * 1024 * 1024
     val dir = File(context.cacheDir, "strorrent/$hash")
     if (!dir.exists()) dir.mkdirs()
     val trackers = stream.sources.filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") }
@@ -63,7 +73,7 @@ object TorrentStreamBridge {
           ?: (0 until count).maxByOrNull { runCatching { info.files().fileSize(it) }.getOrDefault(0) }
           ?: 0
         val total = runCatching { info.files().fileSize(idx) }.getOrDefault(0L)
-        val target = if (total in 1..12L * 1024 * 1024) total else 12L * 1024 * 1024
+        val target = if (total in 1..prefixLimit) total else prefixLimit
         val done = runCatching { status.totalDone() }.getOrDefault(0L)
         // Sparse files report full length with zero-filled holes before pieces arrive. ExoPlayer
         // fails on those holes, so require every piece covering the playback prefix to be present.
@@ -72,8 +82,18 @@ object TorrentStreamBridge {
         val prefixPieces = if (pieceLength > 0) ((target + pieceLength - 1) / pieceLength).toInt() else 0
         val prefixReady = handle != null && prefixPieces > 0 && prefixPieces <= numPieces &&
           (0 until prefixPieces).all { runCatching { handle.havePiece(it) }.getOrDefault(false) }
+        // Some peers deliver pieces out of order; request the prefix urgently so mpv can start.
+        if (handle != null && !prefixReady && prefixPieces > 0 && prefixPieces <= numPieces) {
+          runCatching {
+            for (p in 0 until prefixPieces) {
+              handle.piecePriority(p, org.libtorrent4j.Priority.TOP_PRIORITY)
+              handle.setPieceDeadline(p, 0)
+            }
+          }
+        }
+        val canPlay = prefixReady || status.isSeeding || status.isFinished
         val file = runCatching { File(dir, info.files().filePath(idx)) }.getOrNull()
-        if (file != null && file.exists() && (prefixReady || status.isSeeding || status.isFinished)) {
+        if (file != null && file.exists() && canPlay) {
           playable = "file://${file.absolutePath}"
           Log.d(TAG, "playable file ready ($done of $total bytes, prefix $prefixPieces pieces): $playable")
           break
@@ -88,6 +108,22 @@ object TorrentStreamBridge {
     }
     if (playable == null) Log.w(TAG, "no playable file for $hash")
     playable
+  }
+
+  /** Removes old torrent downloads so low-storage TVs do not fill up and stall new streams. */
+  fun clearOldDownloads(context: Context, activeHash: String? = null) {
+    val root = File(context.cacheDir, "strorrent")
+    val cutoff = System.currentTimeMillis() - 24 * 3600_000L
+    runCatching {
+      root.listFiles()?.forEach { entry ->
+        if (entry.name == activeHash) return@forEach
+        val lowSpace = root.usableSpace < 400L * 1024 * 1024
+        if (entry.lastModified() < cutoff || lowSpace) {
+          Log.d(TAG, "clearing old torrent cache: ${entry.name}")
+          entry.deleteRecursively()
+        }
+      }
+    }
   }
 
   fun stop() {
