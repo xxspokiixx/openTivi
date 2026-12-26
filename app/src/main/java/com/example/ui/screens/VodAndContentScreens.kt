@@ -144,6 +144,25 @@ private fun FocusableFilterChip(
 }
 
 @Composable
+private fun SectionSearchField(query: String, onQueryChange: (String) -> Unit) {
+  OutlinedTextField(
+    value = query,
+    onValueChange = onQueryChange,
+    placeholder = { Text("Search in this section") },
+    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+    trailingIcon = {
+      if (query.isNotEmpty()) {
+        IconButton(onClick = { onQueryChange("") }) {
+          Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+        }
+      }
+    },
+    singleLine = true,
+    modifier = Modifier.fillMaxWidth().testTag("section_search"),
+  )
+}
+
+@Composable
 fun MoviesScreen(
   uiState: TvPlayerScreenState,
   viewModel: TvPlayerViewModel,
@@ -153,16 +172,22 @@ fun MoviesScreen(
   val config = androidx.compose.ui.platform.LocalConfiguration.current
   val phone = config.smallestScreenWidthDp < 600
   val columns = if (phone) if (config.screenWidthDp < 600) 3 else 4 else 5
+  var query by remember { mutableStateOf("") }
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
     else -> chosen
   }
-  val filteredMovies = remember(uiState.movies, selectedCatId) {
-    if (selectedCatId == null) uiState.movies
+  val filteredMovies = remember(uiState.movies, selectedCatId, query) {
+    val q = query.trim().lowercase()
+    val byCat = if (selectedCatId == null) uiState.movies
     else uiState.movies.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
+    if (q.isBlank()) byCat
+    else byCat.filter {
+      it.name.contains(q, true) || it.genre.contains(q, true) || it.cast.contains(q, true)
+    }
   }
-  val groupedMovies = remember(uiState.movies, uiState.movieCategories, selectedCatId) {
+  val groupedMovies = remember(filteredMovies, uiState.movieCategories, selectedCatId) {
     if (selectedCatId != null) listOf(null to filteredMovies)
     else {
       val order = uiState.movieCategories.associateBy { it.id }
@@ -172,6 +197,8 @@ fun MoviesScreen(
   }
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_movies), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+    Spacer(Modifier.height(10.dp))
+    SectionSearchField(query) { query = it }
     Spacer(Modifier.height(10.dp))
 
     Row(
@@ -261,11 +288,17 @@ fun ShowsScreen(
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
     else -> chosen
   }
-  val filteredSeries = remember(uiState.series, selectedCatId) {
-    if (selectedCatId == null) uiState.series
+  var query by remember { mutableStateOf("") }
+  val filteredSeries = remember(uiState.series, selectedCatId, query) {
+    val q = query.trim().lowercase()
+    val byCat = if (selectedCatId == null) uiState.series
     else uiState.series.filter { it.categoryId == selectedCatId }.sortedBy { it.xcId }
+    if (q.isBlank()) byCat
+    else byCat.filter {
+      it.name.contains(q, true) || it.genre.contains(q, true) || it.cast.contains(q, true)
+    }
   }
-  val groupedSeries = remember(uiState.series, uiState.seriesCategories, selectedCatId) {
+  val groupedSeries = remember(filteredSeries, uiState.seriesCategories, selectedCatId) {
     if (selectedCatId != null) listOf(null to filteredSeries)
     else {
       val order = uiState.seriesCategories.associateBy { it.id }
@@ -275,6 +308,8 @@ fun ShowsScreen(
   }
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_shows), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+    Spacer(Modifier.height(10.dp))
+    SectionSearchField(query) { query = it }
     Spacer(Modifier.height(10.dp))
 
     Row(

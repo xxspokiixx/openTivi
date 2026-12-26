@@ -87,6 +87,20 @@ internal fun selectNextStream(
   } ?: streams.firstOrNull { it.addon == preferredAddon }
     ?: streams.firstOrNull()
 
+/** Dialog state lives here because MainActivity disposes section content during fullscreen playback. */
+data class StrorrentDialogState(
+  val meta: StremioMeta? = null,
+  val episodesMode: Boolean = true,
+  val season: Int = 1,
+  val episode: Int = 1,
+  val selectedEpisode: StremioEpisode? = null,
+  val seriesEpisodes: List<StremioEpisode> = emptyList(),
+  val streams: List<StremioStream> = emptyList(),
+  val activeTab: StremioAddon = StremioAddon.TORRENTIO,
+  val status: String = "",
+  val playbackOpen: Boolean = false,
+)
+
 private data class StrorrentQueue(
   val meta: StremioMeta,
   val episodes: List<StremioEpisode>,
@@ -247,6 +261,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private val updateChecker = UpdateChecker()
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
+  val strorrentDialog = MutableStateFlow(StrorrentDialogState())
   private var xugarSeriesId = ""
   private var xugarEpisodes: List<VodEpisode> = emptyList()
   private var xugarEpisodeIndex = -1

@@ -19,6 +19,8 @@ data class StremioMeta(
   val year: String,
   val type: String,
   val poster: String,
+  val plot: String = "",
+  val backdrop: String = "",
 )
 
 data class StremioEpisode(
@@ -26,6 +28,7 @@ data class StremioEpisode(
   val season: Int,
   val number: Int,
   val title: String,
+  val description: String = "",
 )
 
 enum class StremioAddon(val label: String, val baseUrl: String) {
@@ -84,6 +87,8 @@ object StremioClient {
         year = o.optString("releaseInfo"),
         type = o.optString("type").ifBlank { fallbackType },
         poster = o.optString("poster"),
+        plot = o.optString("description").ifBlank { o.optString("synopsis") },
+        backdrop = o.optString("background"),
       )
     }.filter { it.imdbId.isNotBlank() }
   }
@@ -127,6 +132,7 @@ object StremioClient {
           StremioMeta(
             m.optString("imdbId"), m.optString("name"), m.optString("year"),
             m.optString("type"), m.optString("poster"),
+            m.optString("plot"), m.optString("backdrop"),
           )
         }
         o.optString("title") to metas
@@ -144,7 +150,8 @@ object StremioClient {
           itemArr.put(
             JSONObject()
               .put("imdbId", m.imdbId).put("name", m.name).put("year", m.year)
-              .put("type", m.type).put("poster", m.poster),
+              .put("type", m.type).put("poster", m.poster)
+              .put("plot", m.plot).put("backdrop", m.backdrop),
           )
         }
         arr.put(o.put("items", itemArr))
@@ -168,8 +175,24 @@ object StremioClient {
       val e = o.optInt("episode", -1)
       val id = o.optString("id")
       if (s < 1 || e < 1 || id.isBlank()) null
-      else StremioEpisode(id, s, e, o.optString("title").ifBlank { "Episode $e" })
+      else StremioEpisode(
+        id, s, e,
+        o.optString("title").ifBlank { "Episode $e" },
+        o.optString("description"),
+      )
     }.sortedWith(compareBy({ it.season }, { it.number }))
+  }
+
+  /** Fills in synopsis/backdrop from the full Cinemeta meta when the catalog entry omits them. */
+  suspend fun details(meta: StremioMeta): StremioMeta = withContext(Dispatchers.IO) {
+    if (meta.plot.isNotBlank() && meta.backdrop.isNotBlank()) return@withContext meta
+    val o = get("$CINEMETA/meta/${meta.type}/${meta.imdbId}.json")?.optJSONObject("meta") ?: return@withContext meta
+    meta.copy(
+      plot = meta.plot.ifBlank {
+        o.optString("description").ifBlank { o.optString("synopsis") }
+      },
+      backdrop = meta.backdrop.ifBlank { o.optString("background").ifBlank { o.optString("poster") } },
+    )
   }
 
   /** Spanish/Latino/Mexican and English only, for audio and subtitles. */
