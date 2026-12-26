@@ -49,10 +49,33 @@ data class StremioStream(
   val addon: StremioAddon,
 )
 
+/** Intro/outro timestamps from the public IntroDB API (Netflix-style skip markers). */
+data class IntroSegment(val startMs: Long, val endMs: Long)
+
 /** Reads Cinemeta metadata and the allowed Stremio addons. */
 object StremioClient {
   private const val TAG = "StremioClient"
   private const val CINEMETA = "https://v3-cinemeta.strem.io"
+  private const val INTRODB = "https://api.introdb.app"
+  private val introCache = mutableMapOf<String, IntroSegment?>()
+
+  /** Returns an intro segment, a (0,-1) sentinel when verified no-intro, or null when unknown. */
+  fun introSegment(imdbId: String, season: Int, episode: Int): IntroSegment? {
+    if (imdbId.isBlank()) return null
+    val key = "$imdbId:$season:$episode"
+    synchronized(introCache) { introCache[key]?.let { return it } }
+    val json = get("$INTRODB/segments?imdb_id=$imdbId&season=$season&episode=$episode") ?: return null
+    val result = when {
+      json.optBoolean("no_intro") -> IntroSegment(0L, -1L)
+      else -> json.optJSONObject("intro")?.let { intro ->
+        val start = intro.optLong("start_ms", (intro.optDouble("start_sec", -1.0) * 1000).toLong())
+        val end = intro.optLong("end_ms", (intro.optDouble("end_sec", -1.0) * 1000).toLong())
+        IntroSegment(start, end).takeIf { it.endMs > it.startMs && it.endMs > 0L }
+      }
+    }
+    synchronized(introCache) { introCache[key] = result }
+    return result
+  }
 
   val GENRES = listOf(
     "Acción" to "Action", "Aventura" to "Adventure", "Animación" to "Animation",

@@ -26,8 +26,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.strorrent.StremioAddon
@@ -88,6 +89,7 @@ fun StrorrentScreen(
   var query by remember { mutableStateOf("") }
   var type by remember { mutableStateOf("movie") }
   var selectedSeason by remember { mutableIntStateOf(1) }
+  var lastDialogTransitionMs by remember { mutableStateOf(0L) }
   var loading by remember { mutableStateOf(false) }
   var isResolving by remember { mutableStateOf(false) }
   val debridPrefs = remember {
@@ -143,7 +145,7 @@ fun StrorrentScreen(
     }
   }
 
-  LaunchedEffect(d.meta, d.season, d.episode, debridKey, d.episodesMode) {
+  LaunchedEffect(d.meta?.imdbId, d.season, d.episode, debridKey, d.episodesMode) {
     val current = d.meta ?: return@LaunchedEffect
     if (d.episodesMode) return@LaunchedEffect
     loading = true
@@ -183,12 +185,15 @@ fun StrorrentScreen(
     if (uiState.playback.errorMessage?.isNotBlank() == true) {
       viewModel.exitVodPlayback()
       updateD { it.copy(playbackOpen = false) }
+      lastDialogTransitionMs = System.currentTimeMillis()
     } else if (!uiState.session.isVodFullscreen) {
       updateD { it.copy(playbackOpen = false) }
+      lastDialogTransitionMs = System.currentTimeMillis()
     }
   }
 
   fun openMeta(item: StremioMeta) {
+    lastDialogTransitionMs = System.currentTimeMillis()
     updateD {
       it.copy(
         meta = item,
@@ -305,20 +310,33 @@ fun StrorrentScreen(
   }
 
   d.meta?.let { current ->
-    AlertDialog(
-      onDismissRequest = {
-        if (!d.playbackOpen && !uiState.session.isVodFullscreen) updateD { it.copy(meta = null) }
-      },
-      title = {
-        Text(
-          if (!d.episodesMode && current.type == "series") {
-            val epLabel = d.selectedEpisode?.let { "S${it.season}E${it.number}" } ?: "S${d.season}E${d.episode}"
-            "${current.name} $epLabel"
-          } else current.name,
-        )
-      },
-      text = {
-        Column {
+    // Ignore focus-loss dismissals right after switching panels; otherwise BACK steps up one level.
+    Dialog(onDismissRequest = {
+      if (d.playbackOpen || uiState.session.isVodFullscreen) return@Dialog
+      if (System.currentTimeMillis() - lastDialogTransitionMs < 500L) return@Dialog
+      if (!d.episodesMode && current.type == "series") {
+        lastDialogTransitionMs = System.currentTimeMillis()
+        updateD { it.copy(episodesMode = true, status = "") }
+      } else {
+        updateD { it.copy(meta = null) }
+      }
+    }) {
+      Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = palette.panelBg,
+        modifier = Modifier.fillMaxWidth(0.92f),
+      ) {
+        Column(modifier = Modifier.padding(24.dp)) {
+          Text(
+            if (!d.episodesMode && current.type == "series") {
+              val epLabel = d.selectedEpisode?.let { "S${it.season}E${it.number}" } ?: "S${d.season}E${d.episode}"
+              "${current.name} $epLabel"
+            } else current.name,
+            style = MaterialTheme.typography.headlineSmall,
+            color = palette.textPrimary,
+          )
+          Spacer(Modifier.height(12.dp))
+          Column {
           if (d.episodesMode) {
             val image = current.backdrop.ifBlank { current.poster }
             if (image.isNotBlank()) {
@@ -363,12 +381,15 @@ fun StrorrentScreen(
                   title = "E${ep.number} — ${ep.title}",
                   tag = "strorrent_ep_${ep.id}",
                   onClick = {
+                    lastDialogTransitionMs = System.currentTimeMillis()
                     updateD {
                       it.copy(
                         season = ep.season,
                         episode = ep.number,
                         selectedEpisode = ep,
                         episodesMode = false,
+                        streams = emptyList(),
+                        status = "",
                       )
                     }
                   },
@@ -468,20 +489,24 @@ fun StrorrentScreen(
             }
           }
         }
-      },
-      confirmButton = {
-        Row {
-          if (!d.episodesMode) {
+          Spacer(Modifier.height(12.dp))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (!d.episodesMode) {
+              TextButton(onClick = {
+                lastDialogTransitionMs = System.currentTimeMillis()
+                if (current.type == "series") {
+                  updateD { it.copy(episodesMode = true, status = "") }
+                } else updateD { it.copy(meta = null) }
+              }) { Text("Back") }
+            }
             TextButton(onClick = {
-              if (current.type == "series") {
-                updateD { it.copy(episodesMode = true, status = "") }
-              } else updateD { it.copy(meta = null) }
-            }) { Text("Back") }
+              lastDialogTransitionMs = System.currentTimeMillis()
+              updateD { it.copy(playbackOpen = false, meta = null) }
+            }) { Text("Close") }
           }
-          TextButton(onClick = { updateD { it.copy(playbackOpen = false, meta = null) } }) { Text("Close") }
         }
-      },
-    )
+      }
+    }
   }
 }
 

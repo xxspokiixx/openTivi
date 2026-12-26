@@ -197,6 +197,8 @@ data class TvUiSessionState(
   val currentEpisodeId: Long = -1L,
   val currentSeriesId: Long = -1L,
   val hasNextEpisode: Boolean = false,
+  val introEndMs: Long = 0L,
+  val introSkipped: Boolean = false,
   val activeOverlay: ActiveOverlay = ActiveOverlay.None,
   val settingsCategory: SettingsCategory = SettingsCategory.ROOT,
   val pendingBlockedChannel: ChannelEntity? = null,
@@ -648,6 +650,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         hasNextEpisode = hasNextQueuedEpisode(),
+        // shortcut: 90s intro window when the provider exposes no intro markers.
+        introEndMs = if (episodes.isNotEmpty()) 90_000L else 0L,
+        introSkipped = false,
       )
     }
     // Torrent files are sparse while libtorrent fills them; ExoPlayer's Matroska extractor
@@ -669,6 +674,32 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val ep = episodes.getOrNull(episodeIndex)
     val title = if (ep != null) "${meta.name} S${ep.season}E${ep.number}" else meta.name
     playVodUrl(url, title)
+    if (ep != null) {
+      viewModelScope.launch(Dispatchers.IO) {
+        val segment = runCatching { StremioClient.introSegment(meta.imdbId, ep.season, ep.number) }
+          .getOrDefault(null)
+        val endMs = when {
+          segment == null -> 90_000L
+          segment.endMs < 0L -> 0L // IntroDB verified this episode has no intro
+          else -> segment.endMs
+        }
+        withContext(Dispatchers.Main.immediate) {
+          val state = sessionState.value
+          if (state.isVodFullscreen && state.currentVodTitle == title) {
+            sessionState.update { it.copy(introEndMs = endMs, introSkipped = false) }
+          }
+        }
+      }
+    }
+  }
+
+  /** Netflix-style one-click skip from the intro window to its end boundary. */
+  fun skipIntro() {
+    val endMs = sessionState.value.introEndMs
+    if (endMs > 0L) {
+      sessionState.update { it.copy(introSkipped = true) }
+      playerController.seekTo(endMs)
+    }
   }
 
   private fun hasNextQueuedEpisode(): Boolean {
@@ -702,6 +733,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentSeriesId = series.id,
         currentEpisodeId = episode.id,
         hasNextEpisode = hasNext,
+        introEndMs = 90_000L,
+        introSkipped = false,
       )
     }
     playerController.playMedia(fullUrl, title, prefs, startMs)
@@ -824,6 +857,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentEpisodeId = -1L,
         currentSeriesId = -1L,
         hasNextEpisode = false,
+        introEndMs = 0L,
+        introSkipped = false,
         currentVodTitle = "",
         currentVodUrl = "",
         playingChannelId = -1L,

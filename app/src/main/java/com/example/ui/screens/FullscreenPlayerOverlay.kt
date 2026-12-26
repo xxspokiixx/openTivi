@@ -144,6 +144,9 @@ fun FullscreenPlayerOverlay(
   val creditsWindowMs = if (progress.durationMs > 0L) minOf(progress.durationMs / 10, 180_000L) else 0L
   val showNextEpisodeButton = session.isVodFullscreen && session.hasNextEpisode &&
     progress.durationMs > 0L && progress.positionMs >= progress.durationMs - creditsWindowMs
+  val introEnd = if (progress.durationMs > 0L) minOf(session.introEndMs, progress.durationMs / 3) else 0L
+  val showSkipIntroButton = session.isVodFullscreen && introEnd > 0L && !session.introSkipped &&
+    progress.positionMs >= 1_000L && progress.positionMs < introEnd
 
   BackHandler {
     when {
@@ -234,6 +237,10 @@ fun FullscreenPlayerOverlay(
         if (keyEvent.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
         interactionNonce++
+        if (code == KeyEvent.KEYCODE_S && showSkipIntroButton && !drivingGuardActive) {
+          viewModel.skipIntro()
+          return@onPreviewKeyEvent true
+        }
         if (code == KeyEvent.KEYCODE_MENU) {
           showOsd = !showOsd
           interactionNonce++
@@ -343,6 +350,10 @@ fun FullscreenPlayerOverlay(
         .focusRequester(overlayFocus)
         .onPreviewKeyEvent { event ->
           if (event.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
+          if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_S && showSkipIntroButton && !drivingGuardActive) {
+            viewModel.skipIntro()
+            return@onPreviewKeyEvent true
+          }
           if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
             showOsd = true
             interactionNonce++
@@ -703,21 +714,44 @@ fun FullscreenPlayerOverlay(
       }
     }
 
-    if (showNextEpisodeButton && !drivingGuardActive) {
-      Box(
+    if ((showSkipIntroButton || showNextEpisodeButton) && !drivingGuardActive) {
+      Row(
         modifier = Modifier
           .align(Alignment.TopEnd)
-          .padding(top = 72.dp, end = 20.dp)
-          .background(palette.panelHeaderBg.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-          .padding(8.dp)
-          .testTag("next_episode_button"),
+          .padding(top = 72.dp, end = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        PlaybackControlButton(
-          onClick = { viewModel.skipToNextEpisode(); interactionNonce++ },
-          contentDescription = "Next episode",
-          label = "Next episode",
-        ) {
-          Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
+        if (showSkipIntroButton) {
+          Box(
+            modifier = Modifier
+              .background(palette.panelHeaderBg.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+              .padding(8.dp)
+              .testTag("skip_intro_button"),
+          ) {
+            PlaybackControlButton(
+              onClick = { viewModel.skipIntro(); interactionNonce++ },
+              contentDescription = "Skip intro",
+              label = "Skip intro",
+            ) {
+              Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
+            }
+          }
+        }
+        if (showNextEpisodeButton) {
+          Box(
+            modifier = Modifier
+              .background(palette.panelHeaderBg.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+              .padding(8.dp)
+              .testTag("next_episode_button"),
+          ) {
+            PlaybackControlButton(
+              onClick = { viewModel.skipToNextEpisode(); interactionNonce++ },
+              contentDescription = "Next episode",
+              label = "Next episode",
+            ) {
+              Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
+            }
+          }
         }
       }
     }

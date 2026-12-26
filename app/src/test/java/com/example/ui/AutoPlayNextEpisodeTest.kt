@@ -102,6 +102,28 @@ class AutoPlayNextEpisodeTest {
   }
 
   @Test
+  fun `skipIntro marks intro skipped while staying on the same episode`() {
+    val (vm, series, episodes) = seedSeries()
+    val collectJob = CoroutineScope(Dispatchers.Main.immediate).launch { vm.uiState.collect {} }
+
+    vm.playEpisode(series, episodes[0], resume = false)
+    settle()
+    assertEquals(90_000L, vm.uiState.value.session.introEndMs)
+    assertFalse(vm.uiState.value.session.introSkipped)
+
+    vm.skipIntro()
+    settle()
+    assertTrue(vm.uiState.value.session.introSkipped)
+    assertEquals(episodes[0].id, vm.uiState.value.session.currentEpisodeId)
+
+    vm.exitVodPlayback()
+    settle()
+    assertEquals(0L, vm.uiState.value.session.introEndMs)
+    assertFalse(vm.uiState.value.session.introSkipped)
+    collectJob.cancel()
+  }
+
+  @Test
   fun `strorrent next stream prefers same addon and binge group`() {
     val otherAddon = StremioStream("720p", "other addon", "h0", 0, "http://test/0", emptyList(), "grp", StremioAddon.SPANISH_STREAMS)
     val sameAddonOtherGroup = StremioStream("720p", "same addon", "h1", 0, "http://test/1", emptyList(), "other", StremioAddon.TORRENTIO)
