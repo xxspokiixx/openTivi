@@ -16,10 +16,10 @@ S5. "compara toda nuestra app en general y agrega todas las mejoras que encuentr
 ## Tasks
 
 - T1 (S1 P0) Canonical focus/DPAD helpers and migration, responsive form-factor provider + phone/tablet/TV layouts, accessibility semantics + reduced motion, localization switcher + string migration — inline, done.
-- T2 (S1 P1-P3) Contrast/theme tokens, navigation/back stack, performance, loading/error feedback, Settings/search/recording improvements — inline, done (except Settings two-pane/search, NAV-2 section disposal, PERF-5 runBlocking DAO refactor — see L6).
+- T2 (S1 P1-P3) Contrast/theme tokens, navigation/back stack, performance, loading/error feedback, Settings two-pane/search, recording delete confirmation — inline, done.
 - T3 (S2-S5) Stremio-inspired stream ranking, torrent progress + storage/bandwidth policies + MP4 moov handling, buffering overlay, structured errors — inline, done.
-- T4 (all) Unit tests (41 passed), assembleDebug + assembleDevDebug, native review assess (medium/under_budget, review_due=false on all slices), on-device verification on Hisense and P610 — inline, done.
-- T5 (all) Work-unit commits on feature branch; push/PR/release only on explicit user authorization — inline, done.
+- T4 (all) Unit tests (41 passed), assembleDebug + assembleDevDebug, native review assess, on-device verification on Hisense and P610 — inline, done.
+- T5 (all) Work-unit commits, push and release v0.1.50 (explicitly authorized in L8) — inline, in progress.
 
 ## Log
 
@@ -36,3 +36,15 @@ L5: UI/UX batch completed and verified — canonical `TvUi.kt` (`FormFactor`, `r
 L6: Deliberately deferred (ponytail, low value / high churn): NAV-2 fullscreen section disposal (would require hiding the entire composed subtree from DPAD traversal), PERF-5 `runBlocking` DAO refactor (12 synchronous call sites, ~1 ms single-row reads, not the Hisense bottleneck), SET-2 two-pane Settings/search, TVG-2 verified provider-side EPG alias map (the `CANALES 24/7` "Sin información" is provider `tvg-id` mismatch, not app code), PL-6 full overflow sheet on phone (replaced with weighted scroll row + 48dp buttons preventing clipping).
 
 L7: Work-unit commits on `feat/ui-ux-overhaul-stremio`: `688f6d8` (UI focus/responsive/contrast/localization, 409+151), `080b7a6` (Stremio-inspired playback/torrent/progress UX, 281+110), `15ed156` (navigation/prefs/clock + ODD docs, 539+29). `gentle-ai review assess` on every slice from `bd45a68`: `risk=medium`, `review_due=false` (`under_budget`); no native review ceremony required per ODD. No push, PR or release performed.
+
+L8 (2026-12-27): "continua con lo que puedas seguir de skipped. al tener 100% commit, push y release" — Reopen deferred items feasible without provider-side data changes: Settings two-pane/search, NAV-2 section state preservation, PERF-5 runBlocking DAO refactor, PL-6 phone OSD overflow sheet, plus remaining audit polish. Once complete: commit, push and release.
+
+L9: All reopened items implemented and verified:
+- PERF-5: `fullUrlFor`, `playChannel`, `playMovie`, `playEpisode`, 3 multiview methods now use `viewModelScope.launch` + `withContext(Dispatchers.IO)`; no `runBlocking` remains in ViewModel. Fixed a real TOCTOU race in `addMultiviewScreen` (reserve slot before IO suspension so 4-screen cap holds); Robolectric tests updated to settle async dispatch.
+- PL-6: phone OSD compact row with canonical "More controls" overflow sheet; TV/tablet keeps inline secondary controls.
+- NAV-2: section search queries/tabs preserved with `rememberSaveable` (scroll states already saveable) instead of keeping a hidden focusable subtree during fullscreen.
+- SET-2/SET-11: two-pane Settings on TV/tablet (200dp category master + detail) with global search across all categories via `LocalSettingsSearch`; fixed LazyColumn key collisions when all categories are composed; fixed DPAD focus loss into search field by moving `focusProperties { canFocus = false }` onto background content only while an overlay is active.
+- TV-9: removed `BoxWithConstraints` (SubcomposeLayout) from `TvNavigationRail` — root cause of DPAD_RIGHT focus trap; verified on Hisense that DPAD_RIGHT now enters content. Canonical 3dp white focus ring on rail items.
+- TVG-2: generic "No information" replaced with "EPG unavailable for this channel" / "Guía EPG no disponible para este canal".
+- Polish: OSD timeout setting (default 8s on TV), engine/car-host helper subtitles, Mi Hogar search keyboard options + clear button, dialog width caps (`UpdateDialog`, `RenameTextDialog`), delete confirmation for recordings/reminders.
+- Verification: `testDebugUnitTest` (41 tests) + `assembleDebug` + `assembleDevDebug` BUILD SUCCESSFUL; Hisense and P610 smoke tests with no new crashes; Settings two-pane/search and DPAD_RIGHT verified on Hisense.

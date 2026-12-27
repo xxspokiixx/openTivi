@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,7 +30,10 @@ fun UpdateDialog(
 ) {
   val palette = LocalTvPalette.current
   Dialog(onDismissRequest = onDismiss) {
-    Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+      modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 440.dp),
+    ) {
       Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.update_available), style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
         Text(

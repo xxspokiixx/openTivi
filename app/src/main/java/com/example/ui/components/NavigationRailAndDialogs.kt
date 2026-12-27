@@ -107,8 +107,8 @@ fun TvNavigationRail(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  BoxWithConstraints(modifier = modifier.fillMaxHeight()) {
-    val compact = maxHeight < 480.dp
+  Box(modifier = modifier.fillMaxHeight()) {
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     Column(
       modifier = Modifier
         .fillMaxHeight()
@@ -309,8 +309,8 @@ private fun NavRailItem(
 ) {
   val palette = LocalTvPalette.current
   var isFocused by remember { mutableStateOf(false) }
-  val bg = if (isFocused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
-  val fg = if (isFocused || selected) palette.selectedItemText else palette.textSecondary
+  val bg = if (isFocused) palette.panelHeaderBg else if (selected) palette.selectedItemBg else Color.Transparent
+  val fg = if (isFocused || selected) Color.White else palette.textSecondary
 
   Row(
     modifier = Modifier
@@ -319,7 +319,7 @@ private fun NavRailItem(
       .clip(RoundedCornerShape(8.dp))
       .background(bg)
       .tvDpadActivate(isFocused, onClick)
-      .then(if (isFocused) Modifier.border(2.dp, palette.accentLight, RoundedCornerShape(8.dp)) else Modifier)
+      .tvFocusRing(isFocused)
       .onFocusChanged { isFocused = it.isFocused }
       .focusable()
       .clickable { onClick() }
@@ -347,6 +347,9 @@ private fun NavRailItem(
   }
 }
 
+/** Active settings search term; rows filtered out when it does not match their label. */
+val LocalSettingsSearch = androidx.compose.runtime.staticCompositionLocalOf { "" }
+
 @Composable
 fun TvSelectableRow(
   title: String,
@@ -358,6 +361,12 @@ fun TvSelectableRow(
   tag: String,
   onClick: () -> Unit,
 ) {
+  val query = LocalSettingsSearch.current
+  if (query.isNotBlank() &&
+    !title.contains(query, ignoreCase = true) &&
+    !subtitle.orEmpty().contains(query, ignoreCase = true) &&
+    !valueText.orEmpty().contains(query, ignoreCase = true)
+  ) return
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
   val highlighted = selected || focused
@@ -439,11 +448,16 @@ fun TvSwitchRow(
   tag: String,
   onCheckedChange: (Boolean) -> Unit,
 ) {
+  val query = LocalSettingsSearch.current
+  if (query.isNotBlank() &&
+    !title.contains(query, ignoreCase = true) &&
+    !subtitle.orEmpty().contains(query, ignoreCase = true)
+  ) return
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  val bg = if (focused) palette.focusHighlight else Color.Transparent
-  val primaryText = if (focused) palette.selectedItemText else palette.textPrimary
-  val secondaryText = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.panelHeaderBg else Color.Transparent
+  val primaryText = if (focused) Color.White else palette.textPrimary
+  val secondaryText = if (focused) Color.White.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = modifier

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Info
@@ -52,11 +54,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,13 +93,16 @@ import com.example.ui.PinDialogMode
 import com.example.ui.SettingsCategory
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.ui.components.LocalSettingsSearch
 import com.example.ui.components.MpvRxFiltersDialog
 import com.example.ui.components.TermsOfUseDialog
 import com.example.ui.components.ThemeColorPickerDialog
 import com.example.ui.components.TvSelectableRow
 import com.example.ui.components.TvSwitchRow
 import kotlinx.coroutines.delay
+import com.example.ui.theme.FormFactor
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.rememberFormFactor
 
 @Composable
 fun SettingsDrawerOverlay(
@@ -107,6 +115,8 @@ fun SettingsDrawerOverlay(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
+  val wideSettings = rememberFormFactor() != FormFactor.PHONE
+  var settingsSearch by rememberSaveable { mutableStateOf("") }
   val category = uiState.session.settingsCategory
   val prefs = uiState.prefs
   val prefsRepo = viewModel.prefsRepo
@@ -147,21 +157,19 @@ fun SettingsDrawerOverlay(
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
-      ) { viewModel.closeOverlay() }
-      .focusProperties { canFocus = false },
+      ) { viewModel.closeOverlay() },
     contentAlignment = Alignment.CenterEnd,
   ) {
     Column(
       modifier = Modifier
-        .widthIn(max = 440.dp)
+        .widthIn(max = if (wideSettings) 820.dp else 440.dp)
         .fillMaxWidth(0.9f)
         .fillMaxHeight()
         .background(palette.panelBg)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
-        ) {}
-        .focusProperties { canFocus = false },
+        ) {},
     ) {
       // Header bar matching #333639 from runtime evidence
       Row(
@@ -189,11 +197,62 @@ fun SettingsDrawerOverlay(
       }
       HorizontalDivider(color = palette.dividerStrong)
 
-      LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
-        when (category) {
+      Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        if (wideSettings) {
+          LazyColumn(
+            modifier = Modifier
+              .width(200.dp)
+              .fillMaxHeight()
+              .background(palette.windowBg),
+          ) {
+            items(SettingsCategory.entries.filter { it != SettingsCategory.ROOT }, key = { it.name }) { cat ->
+              TvSelectableRow(
+                settingsCategoryTitle(cat),
+                selected = category == cat,
+                tag = "settings_nav_${cat.name}",
+              ) { viewModel.navigateSettingsCategory(cat) }
+            }
+          }
+          VerticalDivider(color = palette.dividerStrong)
+        }
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+          OutlinedTextField(
+            value = settingsSearch,
+            onValueChange = { settingsSearch = it },
+            placeholder = { Text(stringResource(R.string.search_settings)) },
+            singleLine = true,
+            trailingIcon = {
+              if (settingsSearch.isNotEmpty()) {
+                IconButton(onClick = { settingsSearch = "" }) {
+                  Icon(Icons.Default.Close, contentDescription = stringResource(R.string.clear_search))
+                }
+              }
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .testTag("settings_search"),
+          )
+          CompositionLocalProvider(LocalSettingsSearch provides settingsSearch) {
+            LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+              val scope = this
+              val cats = if (settingsSearch.isBlank()) listOf(category)
+                else SettingsCategory.entries.filter { it != SettingsCategory.ROOT }
+              for (cat in cats) {
+                if (settingsSearch.isNotBlank()) {
+                  scope.item(key = "cat_${cat.name}") {
+                    Text(
+                      settingsCategoryTitle(cat),
+                      color = palette.accentLight,
+                      style = MaterialTheme.typography.labelLarge,
+                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                  }
+                }
+                when (cat) {
           SettingsCategory.ROOT -> {
-            item {
-              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general", modifier = Modifier.focusRequester(firstRowFocus)) {
+            scope.item {
+              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 viewModel.navigateSettingsCategory(SettingsCategory.GENERAL)
               }
               TvSelectableRow(stringResource(R.string.settings_playlists), valueText = "${uiState.playlists.size}", leadingIcon = Icons.AutoMirrored.Filled.PlaylistPlay, tag = "set_playlists") {
@@ -224,8 +283,8 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.GENERAL -> {
-            item {
-              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch", modifier = Modifier.focusRequester(firstRowFocus)) {
+            scope.item {
+              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 prefsRepo.setBoolean("turnOnLastChannel", it)
               }
               TvSwitchRow(stringResource(R.string.switch_to_pip_on_home), checked = prefs.switchToPipOnHome, tag = "gen_pip") {
@@ -248,8 +307,8 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.PLAYLISTS -> {
-            item {
-              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add", modifier = Modifier.focusRequester(firstRowFocus)) {
+            scope.item {
+              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard)
               }
               TvSelectableRow(
@@ -262,7 +321,7 @@ fun SettingsDrawerOverlay(
               }
               HorizontalDivider(color = palette.dividerStrong, modifier = Modifier.padding(vertical = 6.dp))
             }
-            items(uiState.playlists, key = { it.id }) { pl ->
+            if (settingsSearch.isBlank()) scope.items(uiState.playlists, key = { "pl_${it.id}" }) { pl ->
               Card(
                 colors = CardDefaults.cardColors(containerColor = palette.panelHeaderBg),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -290,8 +349,8 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.EPG -> {
-            item {
-              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add", modifier = Modifier.focusRequester(firstRowFocus)) {
+            scope.item {
+              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 viewModel.openOverlay(ActiveOverlay.AddEpgSource)
               }
               TvSelectableRow(stringResource(R.string.update_epg), leadingIcon = Icons.Default.Refresh, tag = "epg_update") {
@@ -317,7 +376,7 @@ fun SettingsDrawerOverlay(
               }
               HorizontalDivider(color = palette.dividerStrong, modifier = Modifier.padding(vertical = 6.dp))
             }
-            items(uiState.epgSources, key = { it.id }) { src ->
+            if (settingsSearch.isBlank()) scope.items(uiState.epgSources, key = { "epg_${it.id}" }) { src ->
               Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -335,7 +394,7 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.APPEARANCE -> {
-            item {
+            scope.item {
               val languages = listOf("system" to R.string.language_system, "es" to R.string.language_es, "en" to R.string.language_en)
               val langIndex = languages.indexOfFirst { it.first == prefs.language }.coerceAtLeast(0)
               val activity = LocalContext.current as? android.app.Activity
@@ -343,7 +402,7 @@ fun SettingsDrawerOverlay(
                 stringResource(R.string.language_label),
                 subtitle = stringResource(languages[langIndex].second),
                 tag = "app_language",
-                modifier = Modifier.focusRequester(firstRowFocus),
+                modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier,
               ) {
                 prefsRepo.setString("language", languages[(langIndex + 1) % languages.size].first)
                 activity?.recreate()
@@ -414,14 +473,15 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.PLAYBACK -> {
-            item {
+            scope.item {
               TvSelectableRow(
                 title = stringResource(R.string.player_engine),
+                subtitle = stringResource(R.string.player_engine_hint),
                 valueText = stringResource(
                   if (prefs.playerEngine == PlayerEngine.MPVRX) R.string.engine_mpvrx else R.string.engine_exoplayer,
                 ),
                 tag = "pb_engine",
-                modifier = Modifier.focusRequester(firstRowFocus),
+                modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier,
               ) {
                 val next = if (prefs.playerEngine == PlayerEngine.EXOPLAYER) PlayerEngine.MPVRX else PlayerEngine.EXOPLAYER
                 viewModel.setPlayerEngine(next)
@@ -472,15 +532,20 @@ fun SettingsDrawerOverlay(
               ) {
                 showThresholdPicker = true
               }
-              TvSwitchRow(stringResource(R.string.car_host_allow_any), checked = prefs.carHostAllowAny, tag = "pb_car_host_any") {
+              TvSwitchRow(
+                stringResource(R.string.car_host_allow_any),
+                subtitle = stringResource(R.string.car_host_allow_any_hint),
+                checked = prefs.carHostAllowAny,
+                tag = "pb_car_host_any",
+              ) {
                 prefsRepo.setBoolean("carHostAllowAny", it)
               }
             }
           }
 
           SettingsCategory.REMOTE_CONTROL -> {
-            item {
-              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff", modifier = Modifier.focusRequester(firstRowFocus)) {
+            scope.item {
+              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 prefsRepo.setBoolean("useRwFfPauseInCatchup", it)
               }
               TvSwitchRow(stringResource(R.string.use_left_right_seeking), checked = prefs.useLeftRightForVideoSeeking, tag = "rc_lr") {
@@ -500,12 +565,16 @@ fun SettingsDrawerOverlay(
                 val opts = listOf(5, 10, 15, 30, 60)
                 prefsRepo.setInt("skipStepRwSeconds", opts[(opts.indexOf(prefs.skipStepRwSeconds) + 1) % opts.size])
               }
+              TvSelectableRow(stringResource(R.string.osd_timeout), valueText = "${prefs.infoPanelTimeoutSec}s", tag = "rc_osd_timeout") {
+                val opts = listOf(5, 8, 12, 20)
+                prefsRepo.setInt("infoPanelTimeoutSec", opts[(opts.indexOf(prefs.infoPanelTimeoutSec) + 1) % opts.size])
+              }
             }
           }
 
           SettingsCategory.PARENTAL_CONTROLS -> {
-            item {
-              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable", modifier = Modifier.focusRequester(firstRowFocus)) { enabled ->
+            scope.item {
+              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) { enabled ->
                 if (enabled && prefs.pinHash.isBlank()) {
                   viewModel.requestPinFor(PendingPinAction.SETUP_PIN, context.getString(R.string.create_pin), PinDialogMode.CREATE_NEW)
                 } else {
@@ -559,8 +628,8 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.OTHER -> {
-            item {
-              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { stringResource(R.string.app_private) }, tag = "oth_rec_folder", modifier = Modifier.focusRequester(firstRowFocus)) {
+            scope.item {
+              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { stringResource(R.string.app_private) }, tag = "oth_rec_folder", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 onPickRecordingsFolder()
               }
               TvSelectableRow(stringResource(R.string.channels_sorting), valueText = prefs.globalChannelSorting.name, tag = "oth_sort") {
@@ -586,12 +655,16 @@ fun SettingsDrawerOverlay(
           }
 
           SettingsCategory.ABOUT -> {
-            item {
-              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver", modifier = Modifier.focusRequester(firstRowFocus)) {}
+            scope.item {
+              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {}
               TvSelectableRow(stringResource(R.string.update_check), tag = "abt_check_update") { onCheckForUpdates() }
               TvSelectableRow(stringResource(R.string.terms_title), tag = "abt_terms") { showTermsViewer = true }
               TvSelectableRow(stringResource(R.string.privacy_policy), tag = "abt_privacy") {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/tiviplayer/privacy"))) }
+              }
+            }
+          }
+                }
               }
             }
           }
@@ -674,7 +747,17 @@ fun SettingsDrawerOverlay(
       Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Text(label, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-          OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+              keyboardType = if (key.contains("url", ignoreCase = true)) androidx.compose.ui.text.input.KeyboardType.Uri
+              else androidx.compose.ui.text.input.KeyboardType.Text,
+              imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+          )
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { editStringDialog = null }) { Text(stringResource(R.string.cancel)) }
             Button(

@@ -521,7 +521,10 @@ private fun RenameTextDialog(
   val palette = LocalTvPalette.current
   var text by remember { mutableStateOf(initial) }
   Dialog(onDismissRequest = onDismiss) {
-    Card(colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+    Card(
+      colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+      modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 440.dp),
+    ) {
       Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
         OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
