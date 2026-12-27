@@ -19,7 +19,7 @@ S5. "compara toda nuestra app en general y agrega todas las mejoras que encuentr
 - T2 (S1 P1-P3) Contrast/theme tokens, navigation/back stack, performance, loading/error feedback, Settings two-pane/search, recording delete confirmation — inline, done.
 - T3 (S2-S5) Stremio-inspired stream ranking, torrent progress + storage/bandwidth policies + MP4 moov handling, buffering overlay, structured errors — inline, done.
 - T4 (all) Unit tests (41 passed), assembleDebug + assembleDevDebug, native review assess, on-device verification on Hisense and P610 — inline, done.
-- T5 (all) Work-unit commits, push and release v0.1.50 (explicitly authorized in L8) — inline, in progress.
+- T5 (all) Work-unit commits, push and release v0.1.50 (explicitly authorized in L8) — inline, done.
 
 ## Log
 
@@ -48,3 +48,5 @@ L9: All reopened items implemented and verified:
 - TVG-2: generic "No information" replaced with "EPG unavailable for this channel" / "Guía EPG no disponible para este canal".
 - Polish: OSD timeout setting (default 8s on TV), engine/car-host helper subtitles, Mi Hogar search keyboard options + clear button, dialog width caps (`UpdateDialog`, `RenameTextDialog`), delete confirmation for recordings/reminders.
 - Verification: `testDebugUnitTest` (41 tests) + `assembleDebug` + `assembleDevDebug` BUILD SUCCESSFUL; Hisense and P610 smoke tests with no new crashes; Settings two-pane/search and DPAD_RIGHT verified on Hisense.
+
+L10: Work-unit commits `c00f9a6` (perf/viewmodel + multiview race + section state) and `eb63bcf` (Settings two-pane/search + focus/EPG/dialog polish + v0.1.50 bump); native `review assess`: `medium` / `under_budget`, `review_due=false` on both slices. Pushed `feat/ui-ux-overhaul-stremio` and tag `v0.1.50`; GitHub Actions `release.yml` run `52040378073` completed `success` and published Release `v0.1.50` with `app-debug.apk` (111,474,713 bytes). Only remaining unaddressed audit item is TVG-2's provider-side `tvg-id` correction (external to this repo).
