@@ -36,7 +36,7 @@ fun MiHogarScreen(
   viewModel: TvPlayerViewModel,
   modifier: Modifier = Modifier,
 ) {
-  var query by rememberSaveable { mutableStateOf(TextFieldValue("")) }
+  var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
 
   val playlist = uiState.playlists.firstOrNull { isMihogarPlaylist(it) }
   val groups = remember(uiState.groups, playlist?.id) {
