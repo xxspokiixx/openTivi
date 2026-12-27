@@ -264,7 +264,37 @@ object StremioClient {
     }
   }
 
-  suspend fun streams(meta: StremioMeta, season: Int, episode: Int, debridKey: String = ""): List<StremioStream> =
+  /** Ranks streams for playback reliability: direct URLs, single episodes, and weak-TV-safe codecs. */
+  internal fun rankStreams(streams: List<StremioStream>, lowRam: Boolean): List<StremioStream> {
+    fun score(s: StremioStream): Int {
+      val text = "${s.name} ${s.title}".lowercase()
+      var p = if (s.url != null) 100 else 0
+      val isSeasonPack = text.contains("complete") || text.contains("season") || text.contains("s01.e")
+      if (!isSeasonPack) p += 40
+      if (lowRam) {
+        if (text.contains("2160") || text.contains("4k") || text.contains("dolby vision") ||
+          text.contains("hdr") || text.contains("x265") || text.contains("hevc")
+        ) p -= 120
+        if (text.contains("720") || text.contains("480")) p += 35
+        else if (text.contains("1080")) p += 10
+      } else {
+        if (text.contains("720") || text.contains("480")) p += 35
+        else if (text.contains("1080")) p += 25
+        if (text.contains("2160") || text.contains("4k")) p -= 10
+      }
+      if (s.infoHash != null) p -= 15
+      return p
+    }
+    return streams.sortedByDescending { score(it) }
+  }
+
+  suspend fun streams(
+    meta: StremioMeta,
+    season: Int,
+    episode: Int,
+    debridKey: String = "",
+    lowRam: Boolean = false,
+  ): List<StremioStream> =
     withContext(Dispatchers.IO) {
       val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
       val requests = listOfNotNull(
@@ -279,14 +309,6 @@ object StremioClient {
         requests.map { (addon, base) ->
           async { parseStreams(get("$base/stream/$resource.json")?.optJSONArray("streams"), addon) }
         }.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
-      }.sortedBy {
-        // Lighter streams first: 4K/HDR sources buffer too slowly for sequential torrent playback.
-        when {
-          it.title.contains("720", true) || it.title.contains("480", true) -> 0
-          it.title.contains("1080", true) -> 1
-          it.title.contains("4K", true) || it.title.contains("2160", true) || it.title.contains("HDR", true) -> 3
-          else -> 2
-        }
-      }
+      }.let { rankStreams(it, lowRam) }
     }
 }

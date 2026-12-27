@@ -18,7 +18,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.R
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -43,6 +47,7 @@ fun VideoPlayerSurface(
   engine: PlayerEngine = PlayerEngine.EXOPLAYER,
   mpvController: MpvRxController? = null,
   prefs: AppPreferences = AppPreferences(),
+  onErrorBack: (() -> Unit)? = null,
 ) {
   val palette = LocalTvPalette.current
   val aspectModifier = when (displayMode) {
@@ -118,7 +123,7 @@ fun VideoPlayerSurface(
           color = palette.accent,
           strokeWidth = 3.dp,
         )
-        Text("Connecting...", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.connecting), color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
       }
     }
 
@@ -129,13 +134,21 @@ fun VideoPlayerSurface(
           .padding(horizontal = 16.dp, vertical = 10.dp),
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("Playback problem", color = Color.White, style = MaterialTheme.typography.titleSmall)
+          Text(stringResource(R.string.playback_problem), color = Color.White, style = MaterialTheme.typography.titleSmall)
           Text(
             text = errorMessage,
             color = palette.danger,
             style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics {
+              liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+            },
           )
-          Text("Try another channel or stream", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+          Text(stringResource(R.string.try_another_stream), color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+          if (onErrorBack != null) {
+            androidx.compose.material3.TextButton(onClick = onErrorBack) {
+              Text(stringResource(R.string.back), color = Color.White)
+            }
+          }
         }
       }
     }

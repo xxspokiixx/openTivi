@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -48,11 +49,18 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.strorrent.StremioAddon
 import com.example.strorrent.StremioClient
 import com.example.strorrent.StremioEpisode
@@ -62,12 +70,14 @@ import com.example.strorrent.TorrentStreamBridge
 import com.example.ui.StrorrentDialogState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.TvSelectableRow
+import com.example.ui.theme.FocusableTvBox
+import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.rememberCatalogColumns
 import com.example.ui.theme.tvDpadActivate
 import com.example.ui.theme.tvFocusRing
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -83,8 +93,9 @@ fun StrorrentScreen(
   val scope = rememberCoroutineScope()
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val d by viewModel.strorrentDialog.collectAsStateWithLifecycle()
+  val torrentProgress by TorrentStreamBridge.progress.collectAsStateWithLifecycle()
   fun updateD(transform: (StrorrentDialogState) -> StrorrentDialogState) {
-    viewModel.strorrentDialog.update(transform)
+    viewModel.updateStrorrentDialog(transform)
   }
   var query by remember { mutableStateOf("") }
   var type by remember { mutableStateOf("movie") }
@@ -92,6 +103,11 @@ fun StrorrentScreen(
   var lastDialogTransitionMs by remember { mutableStateOf(0L) }
   var loading by remember { mutableStateOf(false) }
   var isResolving by remember { mutableStateOf(false) }
+  val lowRam = remember(context) {
+    val mgr = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+    val info = android.app.ActivityManager.MemoryInfo().also { mgr?.getMemoryInfo(it) }
+    mgr?.isLowRamDevice == true || info.totalMem < 2L * 1024 * 1024 * 1024
+  }
   val debridPrefs = remember {
     context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE)
   }
@@ -101,8 +117,10 @@ fun StrorrentScreen(
 
   var results by remember { mutableStateOf<List<StremioMeta>>(emptyList()) }
   var catalogs by remember { mutableStateOf<List<StrorrentCatalog>>(emptyList()) }
+  var catalogLoading by remember { mutableStateOf(true) }
   var expanded by remember { mutableStateOf<StrorrentCatalog?>(null) }
   LaunchedEffect(type) {
+    catalogLoading = true
     catalogs = emptyList()
     // Show the cached catalogs immediately; refresh in the background.
     val cached = withContext(Dispatchers.IO) { StremioClient.readCache(context, type) }
@@ -113,6 +131,7 @@ fun StrorrentScreen(
     }
     catalogs = fresh.map { StrorrentCatalog(it.first, it.second) }
     withContext(Dispatchers.IO) { StremioClient.writeCache(context, type, fresh) }
+    catalogLoading = false
   }
   LaunchedEffect(query, type) {
     results = if (query.isBlank()) {
@@ -149,9 +168,9 @@ fun StrorrentScreen(
     val current = d.meta ?: return@LaunchedEffect
     if (d.episodesMode) return@LaunchedEffect
     loading = true
-    updateD { it.copy(status = "") }
+    updateD { it.copy(status = "", streams = emptyList()) }
     val found = runCatching {
-      withContext(Dispatchers.IO) { StremioClient.streams(current, d.season, d.episode, debridKey) }
+      withContext(Dispatchers.IO) { StremioClient.streams(current, d.season, d.episode, debridKey, lowRam) }
     }.getOrElse { err ->
       Log.e("StrorrentScreen", "stream lookup failed", err)
       updateD { it.copy(status = "Could not load streams: ${err.message ?: err::class.simpleName}") }
@@ -173,8 +192,11 @@ fun StrorrentScreen(
   }
 
   val visibleStreams = d.streams.filter { it.addon == d.activeTab }.take(60)
-  LaunchedEffect(d.episodesMode, d.activeTab, visibleStreams) {
-    if (!d.episodesMode && visibleStreams.isNotEmpty()) {
+  val streamFocusKey = "${d.meta?.imdbId}_${d.selectedEpisode?.id}_${d.episodesMode}"
+  var lastStreamFocusKey by remember { mutableStateOf("") }
+  LaunchedEffect(streamFocusKey, visibleStreams.isNotEmpty()) {
+    if (!d.episodesMode && visibleStreams.isNotEmpty() && lastStreamFocusKey != streamFocusKey) {
+      lastStreamFocusKey = streamFocusKey
       runCatching { firstStreamFocus.requestFocus() }
     }
   }
@@ -209,13 +231,36 @@ fun StrorrentScreen(
 
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     if (isResolving) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-        Text("Starting torrent...", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+      Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+          Text(
+            "${stringResource(R.string.starting_torrent)} ${torrentProgress.percent}% • " +
+              "${torrentProgress.doneBytes / (1024 * 1024)} MB • " +
+              "${torrentProgress.speedBps / 1024} KB/s • ${torrentProgress.peers} peers",
+            color = palette.textPrimary,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+              .weight(1f)
+              .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+          )
+          TextButton(onClick = {
+            scope.launch {
+              TorrentStreamBridge.stop()
+              isResolving = false
+              updateD { it.copy(playbackOpen = false, status = "Download cancelled") }
+            }
+          }) { Text(stringResource(R.string.cancel), color = palette.accentLight) }
+        }
+        androidx.compose.material3.LinearProgressIndicator(
+          progress = { torrentProgress.percent / 100f },
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+          color = palette.accent,
+        )
       }
     }
     Text("Strorrent", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
@@ -235,13 +280,13 @@ fun StrorrentScreen(
       }
       Spacer(Modifier.height(12.dp))
       LazyVerticalGrid(
-        columns = GridCells.Fixed(5),
+        columns = GridCells.Fixed(rememberCatalogColumns()),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
       ) {
         items(showing.all, key = { "${showing.title}_${it.imdbId}" }) { entry ->
-          StremioCard(entry) { openMeta(entry) }
+          StremioCard(entry, onClick = { openMeta(entry) })
         }
       }
     } else {
@@ -249,31 +294,45 @@ fun StrorrentScreen(
         value = query,
         onValueChange = { query = it },
         singleLine = true,
-        placeholder = { Text("Search movies or series") },
-        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text(stringResource(R.string.search_in_this_section)) },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+          imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("strorrent_search"),
       )
       Spacer(Modifier.height(8.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("movie" to "Movies", "series" to "Series").forEach { (value, label) ->
-          FocusableTvBox(
+          FocusableTvChip(
+            selected = type == value,
+            label = label,
+            tag = "strorrent_type_$value",
             onClick = { type = value; updateD { it.copy(meta = null) }; expanded = null },
-            modifier = Modifier
-              .clip(RoundedCornerShape(16.dp))
-              .background(if (type == value) palette.logoBlue else palette.panelBg)
-              .padding(horizontal = 14.dp, vertical = 8.dp),
-          ) {
-            Text(label, color = if (type == value) palette.windowBg else palette.textPrimary)
-          }
+          )
         }
       }
       Spacer(Modifier.height(12.dp))
       LazyVerticalGrid(
-        columns = GridCells.Fixed(5),
+        columns = GridCells.Fixed(rememberCatalogColumns()),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
       ) {
-        if (query.isBlank()) {
+        if (query.isBlank() && catalogs.isEmpty() && catalogLoading) {
+          item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              repeat(5) {
+                Box(
+                  modifier = Modifier
+                    .width(140.dp)
+                    .height(210.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.panelBg),
+                )
+              }
+            }
+          }
+        } else if (query.isBlank()) {
           catalogs.forEach { catalog ->
             item(span = { GridItemSpan(maxLineSpan) }) {
               Column {
@@ -281,7 +340,7 @@ fun StrorrentScreen(
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                   items(catalog.all.take(15), key = { "${catalog.title}_${it.imdbId}" }) { entry ->
-                    StremioCard(entry) { openMeta(entry) }
+                    StremioCard(entry, onClick = { openMeta(entry) }, modifier = Modifier.width(180.dp))
                   }
                   item {
                     FocusableTvBox(
@@ -302,7 +361,7 @@ fun StrorrentScreen(
           }
         } else {
           items(results, key = { it.imdbId }) { item ->
-            StremioCard(item) { openMeta(item) }
+            StremioCard(item, onClick = { openMeta(item) })
           }
         }
       }
@@ -324,9 +383,12 @@ fun StrorrentScreen(
       Surface(
         shape = RoundedCornerShape(20.dp),
         color = palette.panelBg,
-        modifier = Modifier.fillMaxWidth(0.92f),
+        modifier = Modifier
+          .fillMaxWidth(0.94f)
+          .fillMaxHeight(0.86f)
+          .widthIn(max = 760.dp),
       ) {
-        Column(modifier = Modifier.padding(24.dp)) {
+        Column(modifier = Modifier.fillMaxHeight().padding(20.dp)) {
           Text(
             if (!d.episodesMode && current.type == "series") {
               val epLabel = d.selectedEpisode?.let { "S${it.season}E${it.number}" } ?: "S${d.season}E${d.episode}"
@@ -361,21 +423,18 @@ fun StrorrentScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 seasons.forEach { s ->
-                  FocusableTvBox(
+                  FocusableTvChip(
+                    selected = s == selectedSeason,
+                    label = "T$s",
+                    tag = "strorrent_season_$s",
                     onClick = { selectedSeason = s },
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(16.dp))
-                      .background(if (s == selectedSeason) palette.logoBlue else palette.panelBg)
-                      .padding(horizontal = 12.dp, vertical = 6.dp),
-                  ) {
-                    Text("T$s", color = if (s == selectedSeason) palette.windowBg else palette.textPrimary)
-                  }
+                  )
                 }
               }
               Spacer(Modifier.height(8.dp))
             }
             val episodes = d.seriesEpisodes.filter { it.season == selectedSeason }
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
               items(episodes, key = { it.id }) { ep ->
                 TvSelectableRow(
                   title = "E${ep.number} — ${ep.title}",
@@ -415,19 +474,12 @@ fun StrorrentScreen(
             ) {
               StremioAddon.entries.forEach { addon ->
                 val count = d.streams.count { it.addon == addon }
-                FocusableTvBox(
+                FocusableTvChip(
+                  selected = d.activeTab == addon,
+                  label = "${addon.label} ($count)",
+                  tag = "strorrent_addon_${addon.name}",
                   onClick = { updateD { it.copy(activeTab = addon) } },
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (d.activeTab == addon) palette.accent else palette.panelBg)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                  Text(
-                    "${addon.label} ($count)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (d.activeTab == addon) palette.textPrimary else palette.textSecondary,
-                  )
-                }
+                )
               }
             }
             Spacer(Modifier.height(8.dp))
@@ -439,11 +491,19 @@ fun StrorrentScreen(
                 color = palette.textSecondary,
               )
             }
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-              itemsIndexed(visibleStreams, key = { idx, s -> "${s.addon.name}:$idx" }) { idx, stream ->
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+              itemsIndexed(
+                visibleStreams,
+                key = { idx, s -> "${s.addon.name}:${s.infoHash ?: s.url ?: s.name}:$idx" },
+              ) { idx, stream ->
                 TvSelectableRow(
                   title = "${stream.addon.label}: ${stream.name}",
-                  subtitle = stream.title.take(120),
+                  subtitle = buildList {
+                    if (stream.url != null) add("DIRECT")
+                    val text = stream.title.lowercase()
+                    if (text.contains("complete") || text.contains("season")) add("PACK")
+                    if (lowRam && (text.contains("2160") || text.contains("4k") || text.contains("dolby vision"))) add("4K")
+                  }.let { badges -> (badges.joinToString(" • ") + " " + stream.title).take(120) },
                   modifier = if (idx == 0) Modifier.focusRequester(firstStreamFocus) else Modifier,
                   tag = "strorrent_stream_${stream.addon.name}_$idx",
                   onClick = {
@@ -454,7 +514,6 @@ fun StrorrentScreen(
                         val url = if (stream.url != null) {
                           stream.url
                         } else {
-                          updateD { it.copy(status = "Downloading torrent...") }
                           TorrentStreamBridge.resolve(context, stream)
                         }
                         if (url != null) {
@@ -511,30 +570,11 @@ fun StrorrentScreen(
 }
 
 @Composable
-private fun FocusableTvBox(
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-  content: @Composable () -> Unit,
-) {
-  var focused by remember { mutableStateOf(false) }
-  Box(
-    modifier = modifier
-      .tvDpadActivate(focused, onClick)
-      .tvFocusRing(focused)
-      .onFocusChanged { focused = it.isFocused }
-      .focusable()
-      .clickable(onClick = onClick),
-    contentAlignment = Alignment.Center,
-  ) { content() }
-}
-
-@Composable
-private fun StremioCard(item: StremioMeta, onClick: () -> Unit) {
+private fun StremioCard(item: StremioMeta, onClick: () -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
   Column(
-    modifier = Modifier
-      .width(180.dp)
+    modifier = modifier
       .clip(RoundedCornerShape(8.dp))
       .background(if (focused) palette.focusHighlight else palette.panelBg)
       .tvDpadActivate(focused, onClick)
@@ -542,7 +582,8 @@ private fun StremioCard(item: StremioMeta, onClick: () -> Unit) {
       .onFocusChanged { focused = it.isFocused }
       .focusable()
       .clickable(onClick = onClick)
-      .padding(8.dp),
+      .padding(8.dp)
+      .semantics { role = androidx.compose.ui.semantics.Role.Button },
   ) {
     if (item.poster.isNotBlank()) {
       AsyncImage(
