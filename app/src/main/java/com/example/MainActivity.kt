@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -46,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -176,6 +179,19 @@ class MainActivity : ComponentActivity() {
   private val requestLocationPermissions = registerForActivityResult(
     ActivityResultContracts.RequestMultiplePermissions(),
   ) { DrivingGuard.start(this) }
+
+  override fun attachBaseContext(newBase: Context) {
+    val lang = newBase.getSharedPreferences("ar.tvplayer.tv_preferences", Context.MODE_PRIVATE)
+      .getString("language", "system") ?: "system"
+    val ctx = if (lang != "system") {
+      val locale = java.util.Locale.forLanguageTag(lang)
+      java.util.Locale.setDefault(locale)
+      val config = android.content.res.Configuration(newBase.resources.configuration)
+      config.setLocale(locale)
+      newBase.createConfigurationContext(config)
+    } else newBase
+    super.attachBaseContext(ctx)
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -331,6 +347,7 @@ private fun TiviPlayerRoot(
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val palette = LocalTvPalette.current
+  val formFactor = com.example.ui.theme.rememberFormFactor()
   val context = LocalContext.current
   val session = uiState.session
   val prefs = uiState.prefs
@@ -569,8 +586,8 @@ private fun TiviPlayerRoot(
         TvNavigationRail(
           currentSection = session.section,
           isSettingsOpen = session.activeOverlay is ActiveOverlay.Settings,
-          isExpanded = session.isNavExpanded,
-          onToggleExpand = { viewModel.toggleNavExpanded() },
+          isExpanded = session.isNavExpanded ?: (formFactor != com.example.ui.theme.FormFactor.PHONE),
+          onToggleExpand = { viewModel.toggleNavExpanded(formFactor != com.example.ui.theme.FormFactor.PHONE) },
           onSelectSection = { viewModel.selectSection(it) },
           onOpenSettings = { viewModel.openSettings() },
         )
@@ -773,7 +790,9 @@ private fun TiviPlayerRoot(
           text = session.statusBanner.orEmpty(),
           color = palette.textPrimary,
           style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+          modifier = Modifier
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
         )
       }
     }

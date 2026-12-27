@@ -61,6 +61,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -179,7 +181,7 @@ enum class PendingPinAction {
 
 data class TvUiSessionState(
   val section: MainSection = MainSection.TV,
-  val isNavExpanded: Boolean = false,
+  val isNavExpanded: Boolean? = null,
   val isGroupsPanelOpen: Boolean = false,
   val groupSelection: GroupSelection = GroupSelection.AllChannels,
   val selectedChannelId: Long = -1L,
@@ -206,7 +208,6 @@ data class TvUiSessionState(
   val pinErrorMessage: String? = null,
   val pinLockoutRemainingSec: Int = 0,
   val epgDayOffset: Int = 0, // -1 yesterday, 0 today, +1 tomorrow
-  val nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
   val isLoading: Boolean = false,
   val playlistsLoaded: Boolean = false,
   val multiviewMenuVisible: Boolean = false,
@@ -263,7 +264,13 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private val updateChecker = UpdateChecker()
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
-  val strorrentDialog = MutableStateFlow(StrorrentDialogState())
+  val clockSeconds = MutableStateFlow(System.currentTimeMillis() / 1000L)
+  private val _strorrentDialog = MutableStateFlow(StrorrentDialogState())
+  val strorrentDialog: StateFlow<StrorrentDialogState> = _strorrentDialog.asStateFlow()
+
+  fun updateStrorrentDialog(transform: (StrorrentDialogState) -> StrorrentDialogState) {
+    _strorrentDialog.update(transform)
+  }
   private var xugarSeriesId = ""
   private var xugarEpisodes: List<VodEpisode> = emptyList()
   private var xugarEpisodeIndex = -1
@@ -363,7 +370,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       while (isActive) {
         delay(15_000L)
-        sessionState.update { it.copy(nowEpochSeconds = System.currentTimeMillis() / 1000L) }
+        clockSeconds.value = System.currentTimeMillis() / 1000L
       }
     }
     viewModelScope.launch {
@@ -461,8 +468,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun toggleNavExpanded() {
-    sessionState.update { it.copy(isNavExpanded = !it.isNavExpanded) }
+  fun toggleNavExpanded(defaultExpanded: Boolean = false) {
+    sessionState.update { it.copy(isNavExpanded = !(it.isNavExpanded ?: defaultExpanded)) }
   }
 
   fun setNavExpanded(expanded: Boolean) {
@@ -1547,7 +1554,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       ?: channel.tvgId?.takeIf { it.isNotBlank() }
       ?: return null
     val list = uiState.value.programsByChannelXmlId[key] ?: return null
-    val now = sessionState.value.nowEpochSeconds
+    val now = clockSeconds.value
     return list.find { it.startEpochSeconds <= now && now < it.stopEpochSeconds }
   }
 

@@ -86,7 +86,7 @@ enum class MpvToneMapping(val id: String) {
 data class AppPreferences(
   // Appearance & Guide
   val colorBackgroundId: String = "dark",
-  val colorAccentId: String = "blue",
+  val colorAccentId: String = "burnt",
   val fontSize: String = "medium",
   val language: String = "system",
   val uiTransparencyPct: Int = 0,
@@ -130,7 +130,7 @@ data class AppPreferences(
   val turnOnLastChannel: Boolean = false,
   val lastPlayedChannelId: Long = -1L,
   val switchToPipOnHome: Boolean = false,
-  val confirmExitBySecondBack: Boolean = false,
+  val confirmExitBySecondBack: Boolean = true,
   val userAgent: String = "",
   val udpProxy: String = "",
   val acceptedTermsOfUseVersion: Int = 0,

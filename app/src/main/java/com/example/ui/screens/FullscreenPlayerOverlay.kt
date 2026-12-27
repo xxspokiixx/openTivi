@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,7 +106,8 @@ private fun PlaybackControlButton(
 ) {
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 68.dp)) {
+  val compact = com.example.ui.theme.rememberFormFactor() == com.example.ui.theme.FormFactor.PHONE
+  Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = if (compact) 48.dp else 68.dp)) {
     IconButton(
       onClick = onClick,
       modifier = modifier
@@ -140,6 +142,7 @@ fun FullscreenPlayerOverlay(
   val session = uiState.session
   val playback = uiState.playback
   val progress by viewModel.playerController.progress.collectAsStateWithLifecycle()
+  val nowSec by viewModel.clockSeconds.collectAsStateWithLifecycle()
   val drivingGuardActive = DrivingGuard.isGuarded(prefs)
   val creditsWindowMs = if (progress.durationMs > 0L) minOf(progress.durationMs / 10, 180_000L) else 0L
   val showNextEpisodeButton = session.isVodFullscreen && session.hasNextEpisode &&
@@ -416,6 +419,10 @@ fun FullscreenPlayerOverlay(
         engine = playback.activeEngine,
         mpvController = viewModel.playerController.mpvController,
         prefs = prefs,
+        onErrorBack = {
+          if (session.isVodFullscreen) viewModel.exitVodPlayback()
+          else viewModel.setFullscreen(false)
+        },
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -520,7 +527,7 @@ fun FullscreenPlayerOverlay(
               overflow = TextOverflow.Ellipsis,
             )
             val pct = if (activeProgram.stopEpochSeconds > activeProgram.startEpochSeconds) {
-              ((session.nowEpochSeconds - activeProgram.startEpochSeconds).toFloat() /
+              ((nowSec - activeProgram.startEpochSeconds).toFloat() /
                 (activeProgram.stopEpochSeconds - activeProgram.startEpochSeconds).toFloat()).coerceIn(0f, 1f)
             } else 0f
             LinearProgressIndicator(
@@ -608,7 +615,9 @@ fun FullscreenPlayerOverlay(
 
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
             ) {
               PlaybackControlButton(
                 onClick = { modal = FullscreenModal.MPVRX_FILTERS },
@@ -730,8 +739,8 @@ fun FullscreenPlayerOverlay(
           ) {
             PlaybackControlButton(
               onClick = { viewModel.skipIntro(); interactionNonce++ },
-              contentDescription = "Skip intro",
-              label = "Skip intro",
+              contentDescription = stringResource(R.string.skip_intro),
+              label = stringResource(R.string.skip_intro),
             ) {
               Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
             }
@@ -746,8 +755,8 @@ fun FullscreenPlayerOverlay(
           ) {
             PlaybackControlButton(
               onClick = { viewModel.skipToNextEpisode(); interactionNonce++ },
-              contentDescription = "Next episode",
-              label = "Next episode",
+              contentDescription = stringResource(R.string.next_episode),
+              label = stringResource(R.string.next_episode),
             ) {
               Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
             }

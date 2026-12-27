@@ -20,7 +20,7 @@ class PreferencesRepository(context: Context) {
   private fun loadFromPrefs(): AppPreferences =
     AppPreferences(
       colorBackgroundId = prefs.getString(KEY_COLOR_BG, "dark") ?: "dark",
-      colorAccentId = prefs.getString(KEY_COLOR_ACCENT, "blue") ?: "blue",
+      colorAccentId = prefs.getString(KEY_COLOR_ACCENT, "burnt") ?: "burnt",
       fontSize = prefs.getString(KEY_FONT_SIZE, "medium") ?: "medium",
       language = prefs.getString(KEY_LANGUAGE, "system") ?: "system",
       uiTransparencyPct = prefs.getInt(KEY_UI_TRANSPARENCY, 0),
@@ -62,7 +62,7 @@ class PreferencesRepository(context: Context) {
       turnOnLastChannel = prefs.getBoolean("turnOnLastChannel", false),
       lastPlayedChannelId = prefs.getLong("lastPlayedChannelId", -1L),
       switchToPipOnHome = prefs.getBoolean("switchToPipOnHome", false),
-      confirmExitBySecondBack = prefs.getBoolean("confirmExitBySecondBack", false),
+      confirmExitBySecondBack = prefs.getBoolean("confirmExitBySecondBack", true),
       userAgent = prefs.getString("userAgent", "") ?: "",
       udpProxy = prefs.getString("udpProxy", "") ?: "",
       acceptedTermsOfUseVersion = prefs.getInt("acceptedTermsOfUseVersion", 0),
@@ -139,17 +139,32 @@ class PreferencesRepository(context: Context) {
       channelSuffixesToRemove = prefs.getString("channelSuffixesToRemove", "") ?: "",
     )
 
+  private fun patchState(key: String) {
+    _state.value = when (key) {
+      "uiTransparencyPct" -> _state.value.copy(uiTransparencyPct = prefs.getInt(key, 0))
+      "fontSize" -> _state.value.copy(fontSize = prefs.getString(key, "medium") ?: "medium")
+      "colorBackgroundId" -> _state.value.copy(colorBackgroundId = prefs.getString(key, "dark") ?: "dark")
+      KEY_COLOR_ACCENT -> _state.value.copy(colorAccentId = prefs.getString(key, "burnt") ?: "burnt")
+      "language" -> _state.value.copy(language = prefs.getString(key, "system") ?: "system")
+      "autoPlayNextEpisode" -> _state.value.copy(autoPlayNextEpisode = prefs.getBoolean(key, true))
+      "videoInMotion" -> _state.value.copy(videoInMotion = prefs.getBoolean(key, false))
+      else -> loadFromPrefs()
+    }
+  }
+
   fun update(block: SharedPreferences.Editor.() -> Unit) {
     prefs.edit().apply(block).apply()
     _state.value = loadFromPrefs()
   }
 
   fun setBoolean(key: String, value: Boolean) {
-    update { putBoolean(key, value) }
+    prefs.edit().putBoolean(key, value).apply()
+    patchState(key)
   }
 
   fun setInt(key: String, value: Int) {
-    update { putInt(key, value) }
+    prefs.edit().putInt(key, value).apply()
+    patchState(key)
   }
 
   fun setLong(key: String, value: Long) {
@@ -163,7 +178,8 @@ class PreferencesRepository(context: Context) {
   }
 
   fun setString(key: String, value: String) {
-    update { putString(key, value) }
+    prefs.edit().putString(key, value).apply()
+    patchState(key)
   }
 
   fun setFloat(key: String, value: Float) {

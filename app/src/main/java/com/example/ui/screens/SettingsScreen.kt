@@ -211,7 +211,7 @@ fun SettingsDrawerOverlay(
               TvSelectableRow(stringResource(R.string.settings_remote_control), leadingIcon = Icons.Default.Gamepad, tag = "set_remote") {
                 viewModel.navigateSettingsCategory(SettingsCategory.REMOTE_CONTROL)
               }
-              TvSelectableRow(stringResource(R.string.settings_parental_controls), valueText = if (prefs.parentalEnabled) "ON" else "OFF", leadingIcon = Icons.Default.Lock, tag = "set_parental") {
+              TvSelectableRow(stringResource(R.string.settings_parental_controls), valueText = stringResource(if (prefs.parentalEnabled) R.string.state_on else R.string.state_off), leadingIcon = Icons.Default.Lock, tag = "set_parental") {
                 viewModel.navigateSettingsCategory(SettingsCategory.PARENTAL_CONTROLS)
               }
               TvSelectableRow(stringResource(R.string.settings_other), leadingIcon = Icons.Default.Tune, tag = "set_other") {
@@ -336,7 +336,19 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.APPEARANCE -> {
             item {
-              TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme", modifier = Modifier.focusRequester(firstRowFocus)) {
+              val languages = listOf("system" to R.string.language_system, "es" to R.string.language_es, "en" to R.string.language_en)
+              val langIndex = languages.indexOfFirst { it.first == prefs.language }.coerceAtLeast(0)
+              val activity = LocalContext.current as? android.app.Activity
+              TvSelectableRow(
+                stringResource(R.string.language_label),
+                subtitle = stringResource(languages[langIndex].second),
+                tag = "app_language",
+                modifier = Modifier.focusRequester(firstRowFocus),
+              ) {
+                prefsRepo.setString("language", languages[(langIndex + 1) % languages.size].first)
+                activity?.recreate()
+              }
+              TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme") {
                 showThemePicker = true
               }
               TvSelectableRow(stringResource(R.string.font_size), valueText = prefs.fontSize, tag = "app_font") {
@@ -346,9 +358,11 @@ fun SettingsDrawerOverlay(
               }
               Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("${stringResource(R.string.ui_transparency)}: ${prefs.uiTransparencyPct}%", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                var transparencyDraft by remember { mutableStateOf(prefs.uiTransparencyPct.toFloat()) }
                 Slider(
-                  value = prefs.uiTransparencyPct.toFloat(),
-                  onValueChange = { prefsRepo.setInt("uiTransparencyPct", it.toInt()) },
+                  value = transparencyDraft,
+                  onValueChange = { transparencyDraft = it },
+                  onValueChangeFinished = { prefsRepo.setInt("uiTransparencyPct", transparencyDraft.toInt()) },
                   valueRange = 0f..75f,
                   colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
                 )
@@ -546,7 +560,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.OTHER -> {
             item {
-              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { "App private" }, tag = "oth_rec_folder", modifier = Modifier.focusRequester(firstRowFocus)) {
+              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { stringResource(R.string.app_private) }, tag = "oth_rec_folder", modifier = Modifier.focusRequester(firstRowFocus)) {
                 onPickRecordingsFolder()
               }
               TvSelectableRow(stringResource(R.string.channels_sorting), valueText = prefs.globalChannelSorting.name, tag = "oth_sort") {
