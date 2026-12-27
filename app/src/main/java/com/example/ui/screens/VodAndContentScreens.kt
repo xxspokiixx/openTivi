@@ -60,6 +60,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -83,6 +84,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -157,7 +159,7 @@ fun MoviesScreen(
 ) {
   val palette = LocalTvPalette.current
   val columns = rememberCatalogColumns()
-  var query by remember { mutableStateOf("") }
+  var query by rememberSaveable { mutableStateOf("") }
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -271,7 +273,7 @@ fun ShowsScreen(
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
     else -> chosen
   }
-  var query by remember { mutableStateOf("") }
+  var query by rememberSaveable { mutableStateOf("") }
   val filteredSeries = remember(uiState.series, selectedCatId, query) {
     val q = query.trim().lowercase()
     val byCat = if (selectedCatId == null) uiState.series
@@ -375,7 +377,8 @@ fun RecordingsAndRemindersScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  var tab by remember { mutableIntStateOf(0) } // 0=All, 1=Ongoing, 2=Scheduled, 3=Reminders
+  var tab by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=Ongoing, 2=Scheduled, 3=Reminders
+  var pendingDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
   val dateFmt = remember { SimpleDateFormat("MMM d HH:mm", Locale.getDefault()) }
 
   val filteredRecordings = remember(uiState.recordings, tab) {
@@ -452,7 +455,7 @@ fun RecordingsAndRemindersScreen(
                     Text("${rem.channelName} • ${dateFmt.format(Date(rem.programStartSeconds * 1000L))}", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
                   }
                 }
-                IconButton(onClick = { viewModel.deleteReminder(rem.id) }) {
+                IconButton(onClick = { pendingDelete = rem.programTitle to { viewModel.deleteReminder(rem.id) } }) {
                   Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete), tint = palette.danger)
                 }
               }
@@ -494,7 +497,10 @@ fun RecordingsAndRemindersScreen(
                     Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play), tint = palette.accentLight)
                   }
                 }
-                IconButton(onClick = { viewModel.stopOrDeleteRecording(rec) }) {
+                IconButton(onClick = {
+                  if (rec.status == "RECORDING") viewModel.stopOrDeleteRecording(rec)
+                  else pendingDelete = rec.programTitle to { viewModel.stopOrDeleteRecording(rec) }
+                }) {
                   Icon(
                     imageVector = if (rec.status == "RECORDING") Icons.Default.Stop else Icons.Default.Delete,
                     contentDescription = stringResource(R.string.delete),
@@ -507,6 +513,22 @@ fun RecordingsAndRemindersScreen(
         }
       }
     }
+  }
+
+  pendingDelete?.let { (title, action) ->
+    AlertDialog(
+      onDismissRequest = { pendingDelete = null },
+      title = { Text(stringResource(R.string.confirm_delete)) },
+      text = { Text(title) },
+      confirmButton = {
+        TextButton(onClick = { action(); pendingDelete = null }) {
+          Text(stringResource(R.string.delete), color = palette.danger)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
   }
 }
 

@@ -38,7 +38,7 @@
     <string name="history">History</string>
     <string name="no_groups">No groups</string>
     <string name="no_channels">No channels</string>
-    <string name="no_information">No information</string>
+    <string name="no_information">EPG unavailable for this channel</string>
     <string name="no_catchup">No catch-up available</string>
     <string name="catchup">Catch-up</string>
     <string name="live">LIVE</string>
@@ -407,4 +407,10 @@
     <string name="state_on">ON</string>
     <string name="state_off">OFF</string>
     <string name="app_private">App private</string>
+    <string name="more_controls">More controls</string>
+    <string name="search_settings">Search settings</string>
+    <string name="osd_timeout">Player controls timeout</string>
+    <string name="player_engine_hint">MPVRX reads sparse torrent files; ExoPlayer is faster for direct links</string>
+    <string name="car_host_allow_any_hint">Accepts any Android Auto host; only enable on a trusted head unit</string>
+    <string name="confirm_delete">Delete this item?</string>
 </resources>

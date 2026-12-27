@@ -70,7 +70,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -252,8 +251,8 @@ data class TvPlayerScreenState(
 )
 
 class TvPlayerViewModel(application: Application) : AndroidViewModel(application) {
-  private fun fullUrlFor(channel: ChannelEntity): String =
-    runBlocking(Dispatchers.IO) { db.channelDao().getUrlById(channel.id) } ?: channel.url
+  private suspend fun fullUrlFor(channel: ChannelEntity): String =
+    withContext(Dispatchers.IO) { db.channelDao().getUrlById(channel.id) ?: channel.url }
 
   private val db = TvPlayerDatabase.getInstance(application)
   val prefsRepo = PreferencesRepository(application)
@@ -513,6 +512,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       sessionState.update { it.copy(isSessionPinUnlocked = false) }
     }
 
+    viewModelScope.launch {
     // The list query truncates long URL strings to stay under the 2 MB CursorWindow limit.
     val fullUrl = fullUrlFor(channel)
 
@@ -521,7 +521,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       if (!ok) {
         showStatus("No external players found for this format")
       }
-      return
+      return@launch
     }
 
     val prev = sessionState.value.playingChannelId.takeIf { it > 0L && it != channel.id }
@@ -562,7 +562,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
           showStatus("Could not start this channel")
         }
       }
-      return
+      return@launch
     }
     val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrl, prefs.udpProxy)
     playerController.playMedia(resolvedUrl, channel.displayName, playbackPrefs)
@@ -584,6 +584,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
           lastTurnOnTime = now,
         ),
       )
+    }
     }
   }
 
@@ -611,13 +612,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playMovie(movie: MovieEntity, resume: Boolean) {
+    viewModelScope.launch {
     val prefs = prefsRepo.current
-    val fullUrl = runBlocking(Dispatchers.IO) { db.vodDao().getMovieUrlById(movie.id) } ?: movie.url
+    val fullUrl = withContext(Dispatchers.IO) { db.vodDao().getMovieUrlById(movie.id) } ?: movie.url
     if (prefs.useExternalPlayer) {
       if (!playerController.openInExternalPlayer(fullUrl, movie.name)) {
         showStatus("No external players found for this format")
       }
-      return
+      return@launch
     }
     val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
     clearSeriesQueues()
@@ -633,6 +635,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       )
     }
     playerController.playMedia(fullUrl, movie.name, prefs, startMs)
+    }
   }
 
   /** Plays a loopback HLS URL produced by the Titan Ranger SDK for VOD xugar. */
@@ -718,10 +721,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
+    viewModelScope.launch {
     val prefs = prefsRepo.current
     clearSeriesQueues()
     activeXtreamSeries = series
-    val (fullUrl, hasNext) = runBlocking(Dispatchers.IO) {
+    val (fullUrl, hasNext) = withContext(Dispatchers.IO) {
       val eps = db.vodDao().getEpisodesForSeriesLight(series.id)
       val idx = eps.indexOfFirst { it.id == episode.id }
       val url = db.vodDao().getEpisodeUrlById(episode.id) ?: episode.url
@@ -745,8 +749,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       )
     }
     playerController.playMedia(fullUrl, title, prefs, startMs)
-    viewModelScope.launch {
+    withContext(Dispatchers.IO) {
       db.vodDao().updateSeriesLastEpisode(series.id, episode.id, System.currentTimeMillis())
+    }
     }
   }
 
@@ -921,6 +926,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun startMultiview(secondChannel: ChannelEntity) {
+    viewModelScope.launch {
     val prefs = prefsRepo.current
     val currentIds = sessionState.value.multiviewChannelIds
     val primaryId = currentIds.firstOrNull()
@@ -940,6 +946,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         multiviewMenuVisible = true,
       )
     }
+    }
   }
 
   fun addMultiviewScreen(channel: ChannelEntity) {
@@ -952,23 +959,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       showStatus(getApplication<Application>().getString(com.example.R.string.multiview_max_reached))
       return
     }
-    val prefs = prefsRepo.current
+    // Reserve the slot before the IO suspension so rapid adds cannot bypass the 4-screen cap.
     val nextSlot = current.multiviewChannelIds.size
-    val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(channel), prefs.udpProxy)
-    playerController.playMultiviewSlot(nextSlot, resolvedUrl, prefs, activeAudioSlot = nextSlot)
     sessionState.update {
       it.copy(
-        multiviewChannelIds = current.multiviewChannelIds + channel.id,
+        multiviewChannelIds = it.multiviewChannelIds + channel.id,
         activeMultiviewSlot = nextSlot,
         multiviewPlayerButtonsVisible = true,
         multiviewMenuVisible = true,
       )
+    }
+    viewModelScope.launch {
+      val prefs = prefsRepo.current
+      val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(channel), prefs.udpProxy)
+      playerController.playMultiviewSlot(nextSlot, resolvedUrl, prefs, activeAudioSlot = nextSlot)
     }
   }
 
   fun changeMultiviewSlotChannel(slot: Int, channel: ChannelEntity) {
     val current = sessionState.value
     if (slot !in current.multiviewChannelIds.indices) return
+    viewModelScope.launch {
     val prefs = prefsRepo.current
     val updated = current.multiviewChannelIds.toMutableList().apply { this[slot] = channel.id }
     val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(channel), prefs.udpProxy)
@@ -984,6 +995,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     } else {
       playerController.playMultiviewSlot(slot, resolvedUrl, prefs, current.activeMultiviewSlot)
       sessionState.update { it.copy(multiviewChannelIds = updated) }
+    }
     }
   }
 

@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.toAndroidRectF
@@ -582,7 +583,15 @@ private fun TiviPlayerRoot(
           },
       )
     } else {
-      Row(modifier = Modifier.fillMaxSize()) {
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .then(
+            if (session.activeOverlay != ActiveOverlay.None) {
+              Modifier.focusProperties { canFocus = false }
+            } else Modifier,
+          ),
+      ) {
         TvNavigationRail(
           currentSection = session.section,
           isSettingsOpen = session.activeOverlay is ActiveOverlay.Settings,

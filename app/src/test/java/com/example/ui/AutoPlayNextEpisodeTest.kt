@@ -61,6 +61,7 @@ class AutoPlayNextEpisodeTest {
     val collectJob = CoroutineScope(Dispatchers.Main.immediate).launch { vm.uiState.collect {} }
 
     vm.playEpisode(series, episodes[0], resume = false)
+    settle()
     vm.playerController.notifyPlaybackEnded()
     settle()
     assertEquals(episodes[1].id, vm.uiState.value.session.currentEpisodeId)
@@ -86,6 +87,7 @@ class AutoPlayNextEpisodeTest {
     vm.prefsRepo.setBoolean("autoPlayNextEpisode", false)
 
     vm.playEpisode(series, episodes[0], resume = false)
+    settle()
     vm.playerController.notifyPlaybackEnded()
     settle()
     assertEquals(episodes[0].id, vm.uiState.value.session.currentEpisodeId)

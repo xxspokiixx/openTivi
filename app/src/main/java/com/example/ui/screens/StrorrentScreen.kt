@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,8 +98,8 @@ fun StrorrentScreen(
   fun updateD(transform: (StrorrentDialogState) -> StrorrentDialogState) {
     viewModel.updateStrorrentDialog(transform)
   }
-  var query by remember { mutableStateOf("") }
-  var type by remember { mutableStateOf("movie") }
+  var query by rememberSaveable { mutableStateOf("") }
+  var type by rememberSaveable { mutableStateOf("movie") }
   var selectedSeason by remember { mutableIntStateOf(1) }
   var lastDialogTransitionMs by remember { mutableStateOf(0L) }
   var loading by remember { mutableStateOf(false) }

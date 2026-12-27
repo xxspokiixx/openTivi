@@ -38,7 +38,7 @@
     <string name="history">Historial</string>
     <string name="no_groups">Sin grupos</string>
     <string name="no_channels">Sin canales</string>
-    <string name="no_information">Sin información</string>
+    <string name="no_information">Guía EPG no disponible para este canal</string>
     <string name="no_catchup">La opción bajo demanda no está disponible</string>
     <string name="catchup">Bajo demanda</string>
     <string name="live">DIRECTO</string>
@@ -407,4 +407,10 @@
     <string name="state_on">ACTIVADO</string>
     <string name="state_off">DESACTIVADO</string>
     <string name="app_private">Privada de la app</string>
+    <string name="more_controls">Más controles</string>
+    <string name="search_settings">Buscar ajustes</string>
+    <string name="osd_timeout">Tiempo de los controles del reproductor</string>
+    <string name="player_engine_hint">MPVRX lee archivos torrent incompletos; ExoPlayer es más rápido con enlaces directos</string>
+    <string name="car_host_allow_any_hint">Acepta cualquier host de Android Auto; actívalo solo en un equipo de confianza</string>
+    <string name="confirm_delete">¿Eliminar este elemento?</string>
 </resources>

@@ -4,14 +4,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -33,7 +36,7 @@ fun MiHogarScreen(
   viewModel: TvPlayerViewModel,
   modifier: Modifier = Modifier,
 ) {
-  var query by remember { mutableStateOf(TextFieldValue("")) }
+  var query by rememberSaveable { mutableStateOf(TextFieldValue("")) }
 
   val playlist = uiState.playlists.firstOrNull { isMihogarPlaylist(it) }
   val groups = remember(uiState.groups, playlist?.id) {
@@ -84,6 +87,16 @@ fun MiHogarScreen(
       singleLine = true,
       leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
       placeholder = { Text(stringResource(R.string.mihogar_search)) },
+      keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+        imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+      ),
+      trailingIcon = {
+        if (query.text.isNotEmpty()) {
+          IconButton(onClick = { query = TextFieldValue("") }) {
+            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.clear_search))
+          }
+        }
+      },
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("mihogar_search"),
     )
     TvGuideScreen(

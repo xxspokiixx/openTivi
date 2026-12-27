@@ -54,7 +54,7 @@ class PreferencesRepository(context: Context) {
       stayOnSearchScreen = prefs.getBoolean("stayOnSearchScreen", false),
       isAnimatedTvGuidePreview = prefs.getBoolean("isAnimatedTvGuidePreview", true),
       isAnimatedChannelsScrolling = prefs.getBoolean("isAnimatedChannelsScrolling", true),
-      infoPanelTimeoutSec = prefs.getInt("infoPanelTimeoutSec", 5),
+      infoPanelTimeoutSec = prefs.getInt("infoPanelTimeoutSec", 8),
       logosFolder = prefs.getString("logosFolder", "") ?: "",
       logosPriority = prefs.getString("logosPriority", "epg") ?: "epg",
       autoStartOnBoot = prefs.getBoolean("autoStartOnBoot", false),

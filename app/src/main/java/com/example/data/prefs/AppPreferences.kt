@@ -120,7 +120,7 @@ data class AppPreferences(
   val stayOnSearchScreen: Boolean = false,
   val isAnimatedTvGuidePreview: Boolean = true,
   val isAnimatedChannelsScrolling: Boolean = true,
-  val infoPanelTimeoutSec: Int = 5,
+  val infoPanelTimeoutSec: Int = 8,
   val logosFolder: String = "",
   val logosPriority: String = "epg", // epg | playlist | folder
 

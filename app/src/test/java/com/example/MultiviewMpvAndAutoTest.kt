@@ -29,6 +29,13 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class MultiviewMpvAndAutoTest {
+  private fun settleMultiview() {
+    repeat(20) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      Thread.sleep(25)
+    }
+    org.robolectric.shadows.ShadowLooper.idleMainLooper()
+  }
 
   private fun sampleChannel(id: Long, groupId: Long = 10L, fav: Boolean = false, blocked: Boolean = false) =
     ChannelEntity(
@@ -128,15 +135,16 @@ class MultiviewMpvAndAutoTest {
     val ch5 = sampleChannel(5L)
 
     vm.playChannel(ch1, goFullscreen = true)
+    settleMultiview()
     vm.startMultiview(ch2)
-    org.robolectric.shadows.ShadowLooper.idleMainLooper()
+    settleMultiview()
     assertTrue(vm.uiState.value.session.isMultiview)
     assertEquals(listOf(1L, 2L), vm.uiState.value.session.multiviewChannelIds)
 
     vm.addMultiviewScreen(ch3)
     vm.addMultiviewScreen(ch4)
     vm.addMultiviewScreen(ch5) // capped at 4
-    org.robolectric.shadows.ShadowLooper.idleMainLooper()
+    settleMultiview()
     assertEquals(listOf(1L, 2L, 3L, 4L), vm.uiState.value.session.multiviewChannelIds)
 
     vm.toggleEnlargeMultiviewSlot(2)
@@ -148,7 +156,7 @@ class MultiviewMpvAndAutoTest {
     assertEquals(1, vm.uiState.value.session.activeMultiviewSlot)
 
     vm.changeMultiviewSlotChannel(3, ch5)
-    org.robolectric.shadows.ShadowLooper.idleMainLooper()
+    settleMultiview()
     assertEquals(listOf(1L, 2L, 3L, 5L), vm.uiState.value.session.multiviewChannelIds)
 
     vm.removeMultiviewScreen(2)

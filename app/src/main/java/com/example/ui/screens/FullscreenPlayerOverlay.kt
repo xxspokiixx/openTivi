@@ -163,6 +163,11 @@ fun FullscreenPlayerOverlay(
   var modal by remember { mutableStateOf(FullscreenModal.NONE) }
   var swapTargetSlot by remember { mutableIntStateOf(0) }
   var interactionNonce by remember { mutableIntStateOf(0) }
+  var secondaryControlsOpen by remember { mutableStateOf(false) }
+  val compactControls = com.example.ui.theme.rememberFormFactor() == com.example.ui.theme.FormFactor.PHONE
+  LaunchedEffect(showOsd, modal) {
+    if (!showOsd || modal != FullscreenModal.NONE) secondaryControlsOpen = false
+  }
 
   LaunchedEffect(session.pendingMultiviewMenuAction) {
     when (session.pendingMultiviewMenuAction) {
@@ -561,58 +566,7 @@ fun FullscreenPlayerOverlay(
             }
           }
 
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              if (!session.isVodFullscreen) {
-                PlaybackControlButton(
-                  onClick = { viewModel.zapChannel(-1, visibleChannels); interactionNonce++ },
-                  contentDescription = stringResource(R.string.previous_channel),
-                  label = "Prev",
-                ) {
-                  Icon(Icons.Default.SkipPrevious, contentDescription = null, tint = Color.White)
-                }
-              }
-              PlaybackControlButton(
-                onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ },
-                contentDescription = "Rewind",
-                label = "Rew",
-              ) {
-                Icon(Icons.Default.FastRewind, contentDescription = null, tint = Color.White)
-              }
-              PlaybackControlButton(
-                onClick = { viewModel.playerController.togglePlayPause(); interactionNonce++ },
-                contentDescription = stringResource(if (playback.isPlaying) R.string.pause else R.string.play),
-                modifier = Modifier.testTag("player_play_pause_button").focusRequester(playerControlsFocus),
-              ) {
-                Icon(
-                  imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(32.dp),
-                )
-              }
-              PlaybackControlButton(
-                onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ },
-                contentDescription = "Fast forward",
-                label = "FF",
-              ) {
-                Icon(Icons.Default.FastForward, contentDescription = null, tint = Color.White)
-              }
-              if (!session.isVodFullscreen) {
-                PlaybackControlButton(
-                  onClick = { viewModel.zapChannel(1, visibleChannels); interactionNonce++ },
-                  contentDescription = stringResource(R.string.next_channel),
-                  label = "Next",
-                ) {
-                  Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
-                }
-              }
-            }
-
+          val secondaryControls: @Composable () -> Unit = {
             Row(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier
@@ -719,6 +673,77 @@ fun FullscreenPlayerOverlay(
               }
             }
           }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (!session.isVodFullscreen) {
+                PlaybackControlButton(
+                  onClick = { viewModel.zapChannel(-1, visibleChannels); interactionNonce++ },
+                  contentDescription = stringResource(R.string.previous_channel),
+                  label = "Prev",
+                ) {
+                  Icon(Icons.Default.SkipPrevious, contentDescription = null, tint = Color.White)
+                }
+              }
+              PlaybackControlButton(
+                onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ },
+                contentDescription = "Rewind",
+                label = "Rew",
+              ) {
+                Icon(Icons.Default.FastRewind, contentDescription = null, tint = Color.White)
+              }
+              PlaybackControlButton(
+                onClick = { viewModel.playerController.togglePlayPause(); interactionNonce++ },
+                contentDescription = stringResource(if (playback.isPlaying) R.string.pause else R.string.play),
+                modifier = Modifier.testTag("player_play_pause_button").focusRequester(playerControlsFocus),
+              ) {
+                Icon(
+                  imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(32.dp),
+                )
+              }
+              PlaybackControlButton(
+                onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ },
+                contentDescription = "Fast forward",
+                label = "FF",
+              ) {
+                Icon(Icons.Default.FastForward, contentDescription = null, tint = Color.White)
+              }
+              if (!session.isVodFullscreen) {
+                PlaybackControlButton(
+                  onClick = { viewModel.zapChannel(1, visibleChannels); interactionNonce++ },
+                  contentDescription = stringResource(R.string.next_channel),
+                  label = "Next",
+                ) {
+                  Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
+                }
+              }
+            }
+
+              if (compactControls) {
+                PlaybackControlButton(
+                  onClick = { secondaryControlsOpen = !secondaryControlsOpen },
+                  contentDescription = stringResource(R.string.more_controls),
+                  label = stringResource(R.string.more_controls),
+                ) {
+                  Icon(Icons.Default.MoreVert, contentDescription = null, tint = Color.White)
+                }
+              } else secondaryControls()
+            }
+            if (compactControls && secondaryControlsOpen) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .background(palette.panelBg, RoundedCornerShape(8.dp))
+                  .padding(horizontal = 8.dp, vertical = 4.dp),
+              ) { secondaryControls() }
+            }
         }
       }
     }
