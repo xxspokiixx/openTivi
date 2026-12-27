@@ -85,7 +85,7 @@ fun TiviPlayerTheme(
   val bg = TvBackgroundSchemes.find { it.id == backgroundSchemeId } ?: TvBackgroundSchemes.first()
   val accent = TvAccentSchemes.find { it.id == accentSchemeId } ?: TvAccentSchemes.first()
 
-  val alpha = ((100 - uiTransparencyPct.coerceIn(0, 75)) / 100f).coerceIn(0.25f, 1f)
+  val alpha = ((100 - uiTransparencyPct.coerceIn(0, 75)) / 100f).coerceIn(0.55f, 1f)
   val scale = when (fontSizeOption) {
     "small" -> 0.88f
     "large" -> 1.14f

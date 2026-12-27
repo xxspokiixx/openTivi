@@ -56,6 +56,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.ui.theme.FocusableTvBox
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.TvAccentSchemes
 import com.example.ui.theme.TvBackgroundSchemes
@@ -284,17 +285,17 @@ fun ThemeColorPickerDialog(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           TvBackgroundSchemes.forEach { bg ->
             val selected = bg.id == currentBgId
-            Box(
+            FocusableTvBox(
+              onClick = { onSelectBg(bg.id) },
+              selected = selected,
+              description = bg.label,
+              tag = "bg_scheme_${bg.id}",
               modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(bg.primaryDark)
-                .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else palette.dividerStrong, CircleShape)
-                .clickable { onSelectBg(bg.id) }
-                .testTag("bg_scheme_${bg.id}"),
-              contentAlignment = Alignment.Center,
+                .background(bg.primaryDark),
             ) {
-              if (selected) Icon(Icons.Default.Check, contentDescription = bg.label, tint = Color.White, modifier = Modifier.size(18.dp))
+              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
           }
         }
@@ -304,17 +305,17 @@ fun ThemeColorPickerDialog(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           TvAccentSchemes.forEach { acc ->
             val selected = acc.id == currentAccentId
-            Box(
+            FocusableTvBox(
+              onClick = { onSelectAccent(acc.id) },
+              selected = selected,
+              description = acc.label,
+              tag = "accent_scheme_${acc.id}",
               modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(acc.primary)
-                .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else palette.dividerStrong, CircleShape)
-                .clickable { onSelectAccent(acc.id) }
-                .testTag("accent_scheme_${acc.id}"),
-              contentAlignment = Alignment.Center,
+                .background(acc.primary),
             ) {
-              if (selected) Icon(Icons.Default.Check, contentDescription = acc.label, tint = Color.White, modifier = Modifier.size(18.dp))
+              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
           }
         }

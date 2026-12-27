@@ -39,6 +39,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.R
 import com.example.titan.MihogarDirectClient
 import com.example.titan.RangerVodBridge
 import com.example.titan.VodEpisode
@@ -51,11 +52,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.rememberCatalogColumns
 import com.example.ui.theme.tvDpadActivate
 import com.example.ui.theme.tvFocusRing
 import org.json.JSONArray
@@ -210,7 +214,7 @@ fun VodXugarScreen(
     Text("VOD xugar", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
     Spacer(Modifier.height(12.dp))
     LazyVerticalGrid(
-      columns = GridCells.Fixed(5),
+      columns = GridCells.Fixed(rememberCatalogColumns()),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
       modifier = Modifier.fillMaxSize(),
@@ -424,16 +428,19 @@ private fun SectionSearchXugar(query: String, onQueryChange: (String) -> Unit) {
   TextField(
     value = query,
     onValueChange = onQueryChange,
-    placeholder = { Text("Search in this section") },
+    placeholder = { Text(stringResource(R.string.search_in_this_section)) },
     singleLine = true,
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+      imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+    ),
     trailingIcon = {
       if (query.isNotEmpty()) {
         IconButton(onClick = { onQueryChange("") }) {
-          Icon(Icons.Filled.Close, contentDescription = "Clear search")
+          Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search))
         }
       }
     },
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().testTag("xugar_section_search"),
   )
 }
 
@@ -483,24 +490,10 @@ private fun CategoryChipsXugar(
 
 @Composable
 private fun CategoryChipXugar(label: String, selected: Boolean, onClick: () -> Unit) {
-  val palette = LocalTvPalette.current
-  var focused by remember { mutableStateOf(false) }
-  Box(
-    modifier = Modifier
-      .clip(RoundedCornerShape(16.dp))
-      .background(if (focused) palette.focusHighlight else if (selected) palette.logoBlue else palette.panelBg)
-      .tvDpadActivate(focused, onClick)
-      .tvFocusRing(focused, 16.dp)
-      .onFocusChanged { focused = it.isFocused }
-      .focusable()
-      .clickable(onClick = onClick)
-      .padding(horizontal = 14.dp, vertical = 8.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      label,
-      color = if (focused) palette.selectedItemText else if (selected) palette.windowBg else palette.textPrimary,
-      style = MaterialTheme.typography.bodySmall,
-    )
-  }
+  FocusableTvChip(
+    selected = selected,
+    label = label,
+    tag = "xugar_chip_$label",
+    onClick = onClick,
+  )
 }

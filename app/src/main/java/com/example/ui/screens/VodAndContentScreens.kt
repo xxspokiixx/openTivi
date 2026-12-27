@@ -67,6 +67,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -108,7 +109,10 @@ import com.example.ui.ActiveOverlay
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.TvSelectableRow
+import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.theme.rememberCatalogColumns
+import com.example.ui.theme.rememberReducedMotion
 import com.example.ui.theme.tvDpadActivate
 import com.example.ui.theme.tvFocusRing
 import java.text.SimpleDateFormat
@@ -121,43 +125,26 @@ private fun FocusableFilterChip(
   label: String,
   tag: String,
   onClick: () -> Unit,
-) {
-  val palette = LocalTvPalette.current
-  var focused by remember { mutableStateOf(false) }
-  FilterChip(
-    selected = selected,
-    onClick = onClick,
-    label = { Text(label) },
-    colors = FilterChipDefaults.filterChipColors(
-      selectedContainerColor = palette.accent,
-      selectedLabelColor = Color.White,
-      containerColor = if (focused) palette.focusHighlight else Color.Transparent,
-      labelColor = if (focused) palette.selectedItemText else if (selected) Color.White else palette.textPrimary,
-    ),
-    modifier = Modifier
-      .tvDpadActivate(focused, onClick)
-      .tvFocusRing(focused, 20.dp)
-      .onFocusChanged { focused = it.isFocused }
-      .focusable()
-      .testTag(tag),
-  )
-}
+) = FocusableTvChip(selected = selected, label = label, tag = tag, onClick = onClick)
 
 @Composable
 private fun SectionSearchField(query: String, onQueryChange: (String) -> Unit) {
   OutlinedTextField(
     value = query,
     onValueChange = onQueryChange,
-    placeholder = { Text("Search in this section") },
+    placeholder = { Text(stringResource(R.string.search_in_this_section)) },
     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
     trailingIcon = {
       if (query.isNotEmpty()) {
         IconButton(onClick = { onQueryChange("") }) {
-          Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+          Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.clear_search))
         }
       }
     },
     singleLine = true,
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+      imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+    ),
     modifier = Modifier.fillMaxWidth().testTag("section_search"),
   )
 }
@@ -169,9 +156,7 @@ fun MoviesScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val config = androidx.compose.ui.platform.LocalConfiguration.current
-  val phone = config.smallestScreenWidthDp < 600
-  val columns = if (phone) if (config.screenWidthDp < 600) 3 else 4 else 5
+  val columns = rememberCatalogColumns()
   var query by remember { mutableStateOf("") }
   val selectedCatId = when (val chosen = uiState.session.selectedMovieCategoryId) {
     ALL_CATEGORIES_ID -> null
@@ -280,9 +265,7 @@ fun ShowsScreen(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
-  val config = androidx.compose.ui.platform.LocalConfiguration.current
-  val phone = config.smallestScreenWidthDp < 600
-  val columns = if (phone) if (config.screenWidthDp < 600) 3 else 4 else 5
+  val columns = rememberCatalogColumns()
   val selectedCatId = when (val chosen = uiState.session.selectedSeriesCategoryId) {
     ALL_CATEGORIES_ID -> null
     null -> null // browse every category, grouped, instead of starting in "Estrenos"
@@ -553,7 +536,7 @@ fun MyListScreen(
       Text(stringResource(R.string.no_channels), color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
     }
     SearchResultSection(
-      title = "${stringResource(R.string.favorites)} Â· ${stringResource(R.string.channels_section)}",
+      title = "${stringResource(R.string.favorites)} • ${stringResource(R.string.channels_section)}",
       items = favChannels,
       id = { it.id },
       tagPrefix = "mylist_ch",
@@ -697,10 +680,11 @@ fun SearchScreen(
       }
       Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         uiState.searchQueries.forEach { sq ->
-          FilterChip(
+          FocusableFilterChip(
             selected = false,
+            label = sq.query,
+            tag = "search_history_${sq.query}",
             onClick = { queryText = sq.query; viewModel.search(sq.query) },
-            label = { Text(sq.query) },
           )
         }
       }
@@ -801,6 +785,7 @@ private fun <T> SearchResultSection(
   val pages = splitSearchPages(items)
   val pagerState = rememberPagerState(pageCount = { pages.size })
   val scope = rememberCoroutineScope()
+  val reducedMotion = rememberReducedMotion()
 
   Surface(
     color = palette.accentTranslucent,
@@ -856,7 +841,12 @@ private fun <T> SearchResultSection(
     ) {
       pages.indices.forEach { index ->
         TextButton(
-          onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+          onClick = {
+            scope.launch {
+              if (reducedMotion) pagerState.scrollToPage(index)
+              else pagerState.animateScrollToPage(index)
+            }
+          },
           modifier = Modifier.testTag("${tagPrefix}_page_$index"),
         ) {
           Text(if (pagerState.currentPage == index) "●" else "○", color = palette.accentLight)
@@ -875,8 +865,14 @@ private fun SearchResultRow(
   onClick: () -> Unit,
 ) {
   val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
   Card(
-    modifier = Modifier.fillMaxWidth().clickable { onClick() }.testTag(tag),
+    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+      .tvDpadActivate(focused, onClick)
+      .tvFocusRing(focused)
+      .onFocusChanged { focused = it.isFocused }
+      .focusable()
+      .clickable { onClick() }.testTag(tag),
     colors = CardDefaults.cardColors(containerColor = palette.panelBg),
     shape = RoundedCornerShape(8.dp),
   ) {
@@ -1040,10 +1036,11 @@ private fun SeriesDetailDialog(
         if (seasons.isNotEmpty()) {
           Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             seasons.forEach { sNum ->
-              FilterChip(
+              FocusableFilterChip(
                 selected = selectedSeason == sNum,
+                label = stringResource(R.string.season_label, sNum),
+                tag = "season_chip_$sNum",
                 onClick = { selectedSeason = sNum },
-                label = { Text(stringResource(R.string.season_label, sNum)) },
               )
             }
           }

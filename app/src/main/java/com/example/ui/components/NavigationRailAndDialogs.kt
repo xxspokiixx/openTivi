@@ -68,6 +68,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -86,6 +92,8 @@ import com.example.ui.PendingPinAction
 import com.example.ui.PinDialogMode
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.tvDpadActivate
+import com.example.ui.theme.tvFocusRing
+import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 
 @Composable
@@ -106,7 +114,7 @@ fun TvNavigationRail(
         .fillMaxHeight()
         .width(if (isExpanded) 216.dp else 64.dp)
         .background(palette.panelBg)
-        .animateContentSize()
+        .then(if (rememberReducedMotion()) Modifier else Modifier.animateContentSize())
         .padding(vertical = if (compact) 6.dp else 12.dp, horizontal = 8.dp),
       verticalArrangement = if (compact) Arrangement.Top else Arrangement.SpaceBetween,
     ) {
@@ -122,9 +130,12 @@ fun TvNavigationRail(
           .minimumInteractiveComponentSize()
           .clip(RoundedCornerShape(8.dp))
           .background(if (brandFocused) palette.selectedItemBg else Color.Transparent)
+          .tvDpadActivate(brandFocused, onToggleExpand)
+          .tvFocusRing(brandFocused)
           .onFocusChanged { brandFocused = it.isFocused }
           .focusable()
           .clickable { onToggleExpand() }
+          .semantics { role = Role.Button }
           .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 8.dp)
           .testTag("nav_brand_toggle"),
         verticalAlignment = Alignment.CenterVertically,
@@ -256,9 +267,12 @@ fun TvNavigationRail(
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
             .background(if (arrowFocused) palette.selectedItemBg else Color.Transparent)
+            .tvDpadActivate(arrowFocused, onToggleExpand)
+            .tvFocusRing(arrowFocused)
             .onFocusChanged { arrowFocused = it.isFocused }
             .focusable()
             .clickable { onToggleExpand() }
+            .semantics { role = Role.Button }
             .testTag("nav_expand_arrow"),
           contentAlignment = Alignment.Center,
         ) {
@@ -347,9 +361,9 @@ fun TvSelectableRow(
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
   val highlighted = selected || focused
-  val bg = if (focused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
-  val primaryText = if (focused || selected) palette.selectedItemText else palette.textPrimary
-  val secondaryText = if (focused || selected) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.panelHeaderBg else if (selected) palette.selectedItemBg else Color.Transparent
+  val primaryText = if (focused || selected) Color.White else palette.textPrimary
+  val secondaryText = if (focused || selected) Color.White.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = modifier
@@ -452,8 +466,8 @@ fun TvSwitchRow(
         } else false
       }
       .onFocusChanged { focused = it.isFocused }
-      .focusable()
-      .clickable { onCheckedChange(!checked) }
+      .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+      .semantics { stateDescription = if (checked) "On" else "Off" }
       .padding(horizontal = 16.dp, vertical = 10.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -467,7 +481,8 @@ fun TvSwitchRow(
     Spacer(Modifier.width(12.dp))
     Switch(
       checked = checked,
-      onCheckedChange = onCheckedChange,
+      onCheckedChange = null,
+      modifier = Modifier.clearAndSetSemantics {},
       colors = SwitchDefaults.colors(
         checkedThumbColor = Color.White,
         checkedTrackColor = palette.accent,

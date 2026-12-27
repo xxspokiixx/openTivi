@@ -9,7 +9,7 @@ val WindowBgDefault = Color(0xFF131619)
 val PanelHeaderBgDefault = Color(0xFF333639)
 
 // Single visual direction: burnt red #9A342C with neutral grays. White text is retained.
-val AccentPrimary = Color(0xFF9A342C)
+val AccentPrimary = Color(0xFFC25349)
 val AccentLight = Color(0xFFD98D85)
 val LogoAccent = Color(0xFFB23E35)
 val BrandLight = Color(0xFFB8473C)
@@ -25,7 +25,7 @@ val DividerWhite18 = Color(0x2EFFFFFF)
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xA0FFFFFF)
 val TextTertiary = Color(0xB3FFFFFF)
-val TextDisabled = Color(0x60FFFFFF)
+val TextDisabled = Color(0x8CFFFFFF)
 val NeutralAccent = Color(0xFF8C8C8C)
 val DangerRed = Color(0xFFD0453B)
 val RecordingRed = Color(0xFFC5372D)
@@ -49,14 +49,14 @@ data class TvBackgroundScheme(
 )
 
 val TvAccentSchemes = listOf(
-  TvAccentScheme("burnt", "Burnt red", Color(0xFFD98D85), Color(0xFF9A342C), Color(0x809A342C)),
-  TvAccentScheme("ember", "Ember", Color(0xFFE08A80), Color(0xFFB04538), Color(0x80B04538)),
-  TvAccentScheme("rust", "Rust", Color(0xFFC97A70), Color(0xFF7E2823), Color(0x807E2823)),
-  TvAccentScheme("rose", "Dusty rose", Color(0xFFD9A39D), Color(0xFFA8544A), Color(0x80A8544A)),
+  TvAccentScheme("burnt", "Burnt red", Color(0xFFD98D85), Color(0xFFC25349), Color(0x80C25349)),
+  TvAccentScheme("ember", "Ember", Color(0xFFE08A80), Color(0xFFC95548), Color(0x80C95548)),
+  TvAccentScheme("rust", "Rust", Color(0xFFC97A70), Color(0xFFB65850), Color(0x80B65850)),
+  TvAccentScheme("rose", "Dusty rose", Color(0xFFD9A39D), Color(0xFFBA6258), Color(0x80BA6258)),
   TvAccentScheme("ash", "Ash", Color(0xFFC7C7C7), Color(0xFF8A8A8A), Color(0x808A8A8A)),
-  TvAccentScheme("slate", "Slate", Color(0xFFA9A9A9), Color(0xFF6E6E6E), Color(0x806E6E6E)),
-  TvAccentScheme("charcoal", "Charcoal", Color(0xFF8E8E8E), Color(0xFF4A4A4A), Color(0x804A4A4A)),
-  TvAccentScheme("black", "Black", Color(0xFF757575), Color(0xFF000000), Color(0x80000000)),
+  TvAccentScheme("slate", "Slate", Color(0xFFA9A9A9), Color(0xFF7A7A7A), Color(0x807A7A7A)),
+  TvAccentScheme("charcoal", "Charcoal", Color(0xFF8E8E8E), Color(0xFF767676), Color(0x80767676)),
+  TvAccentScheme("black", "Black", Color(0xFF757575), Color(0xFF737373), Color(0x80737373)),
 )
 
 val TvBackgroundSchemes = listOf(

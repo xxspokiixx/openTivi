@@ -85,11 +85,15 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.db.ChannelEntity
@@ -103,6 +107,7 @@ import com.example.ui.ActiveOverlay
 import com.example.ui.GroupSelection
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.tvDpadActivate
 import com.example.ui.theme.tvFocusRing
@@ -123,6 +128,7 @@ fun TvGuideScreen(
   val palette = LocalTvPalette.current
   val prefs = uiState.prefs
   val session = uiState.session
+  val nowSec by viewModel.clockSeconds.collectAsStateWithLifecycle()
 
   if (uiState.playlists.isEmpty()) {
     if (session.playlistsLoaded) {
@@ -154,9 +160,11 @@ fun TvGuideScreen(
     filterAndSortChannels(uiState)
   }
 
-  val focusedChannel = visibleChannels.find { it.id == session.selectedChannelId }
-    ?: visibleChannels.find { it.id == session.playingChannelId }
-    ?: visibleChannels.firstOrNull()
+  val focusedChannel = remember(visibleChannels, session.selectedChannelId, session.playingChannelId) {
+    visibleChannels.find { it.id == session.selectedChannelId }
+      ?: visibleChannels.find { it.id == session.playingChannelId }
+      ?: visibleChannels.firstOrNull()
+  }
 
   val focusedPrograms = remember(focusedChannel, uiState.programsByChannelXmlId) {
     val key = focusedChannel?.userTvgId?.takeIf { it.isNotBlank() } ?: focusedChannel?.tvgId
@@ -164,7 +172,7 @@ fun TvGuideScreen(
   }
 
   val currentFocusedProgram = focusedPrograms.find {
-    it.startEpochSeconds <= session.nowEpochSeconds && session.nowEpochSeconds < it.stopEpochSeconds
+    it.startEpochSeconds <= nowSec && nowSec < it.stopEpochSeconds
   }
 
   val activeRecording = uiState.recordings.find { rec ->
@@ -191,9 +199,9 @@ fun TvGuideScreen(
   val dateFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
 
   // Timeline base anchored around today + dayOffset
-  val timelineStartSec = remember(session.epgDayOffset, session.nowEpochSeconds / 1800L) {
+  val timelineStartSec = remember(session.epgDayOffset, nowSec / 1800L) {
     val cal = Calendar.getInstance()
-    cal.timeInMillis = session.nowEpochSeconds * 1000L
+    cal.timeInMillis = nowSec * 1000L
     cal.add(Calendar.DAY_OF_YEAR, session.epgDayOffset)
     cal.set(Calendar.MINUTE, if (cal.get(Calendar.MINUTE) >= 30) 30 else 0)
     cal.set(Calendar.SECOND, 0)
@@ -249,7 +257,7 @@ fun TvGuideScreen(
               channel = focusedChannel,
               program = currentFocusedProgram,
               groupName = currentGroupLabel,
-              nowSec = session.nowEpochSeconds,
+              nowSec = nowSec,
               hasReminder = currentFocusedProgram != null && uiState.reminders.any {
                 it.channelId == focusedChannel?.id && it.programStartSeconds == currentFocusedProgram.startEpochSeconds
               },
@@ -307,7 +315,7 @@ fun TvGuideScreen(
               channel = focusedChannel,
               program = currentFocusedProgram,
               groupName = currentGroupLabel,
-              nowSec = session.nowEpochSeconds,
+              nowSec = nowSec,
               hasReminder = currentFocusedProgram != null && uiState.reminders.any {
                 it.channelId == focusedChannel?.id && it.programStartSeconds == currentFocusedProgram.startEpochSeconds
               },
@@ -393,7 +401,7 @@ fun TvGuideScreen(
 
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val activeCal = Calendar.getInstance().apply {
-              timeInMillis = session.nowEpochSeconds * 1000L
+              timeInMillis = nowSec * 1000L
               add(Calendar.DAY_OF_YEAR, session.epgDayOffset)
             }
             Text(
@@ -436,7 +444,7 @@ fun TvGuideScreen(
             repeat(slotCount) { idx ->
               val slotEpoch = timelineStartSec + idx * 1800L
               val isNowSlot = session.epgDayOffset == 0 &&
-                slotEpoch <= session.nowEpochSeconds && session.nowEpochSeconds < slotEpoch + 1800L
+                slotEpoch <= nowSec && nowSec < slotEpoch + 1800L
               Box(
                 modifier = Modifier
                   .width(slotWidthDp)
@@ -485,13 +493,12 @@ fun TvGuideScreen(
                   .fillMaxWidth()
                   .background(
                     when {
-                      rowFocused -> palette.focusHighlight
+                      rowFocused -> palette.panelHeaderBg
                       isPlaying && prefs.highlightCurrentChannelInColor -> palette.accentTranslucent.copy(alpha = 0.25f)
                       isSelected -> palette.selectedItemBg.copy(alpha = 0.92f)
                       else -> Color.Transparent
                     },
                   )
-                  .onFocusChanged { rowFocused = it.isFocused }
                   .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
@@ -500,6 +507,16 @@ fun TvGuideScreen(
                   modifier = Modifier
                     .width(channelColWidth)
                     .minimumInteractiveComponentSize()
+                    .tvDpadActivate(rowFocused) {
+                      if (isPlaying) viewModel.setFullscreen(true)
+                      else {
+                        viewModel.focusChannel(channel)
+                        viewModel.playChannel(channel, goFullscreen = !prefs.stayOnTvGuideInPreview)
+                      }
+                    }
+                    .tvFocusRing(rowFocused, 6.dp)
+                    .onFocusChanged { rowFocused = it.isFocused }
+                    .focusable()
                     .combinedClickable(
                       onClick = {
                         if (isPlaying) {
@@ -511,8 +528,8 @@ fun TvGuideScreen(
                       },
                       onLongClick = { viewModel.openChannelOptions(channel.id) },
                     )
-                    .then(if (rowFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
                     .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .semantics { role = Role.Button }
                     .testTag("channel_row_${channel.id}"),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -520,7 +537,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNumbers && channel.tvgChNo > 0) {
                     Text(
                       text = channel.tvgChNo.toString(),
-                      color = if (rowFocused) palette.selectedItemText else if (isSelected) palette.selectedItemText else if (isPlaying) palette.accentLight else palette.textSecondary,
+                      color = if (rowFocused || isSelected) Color.White else if (isPlaying) palette.accentLight else palette.textSecondary,
                       style = MaterialTheme.typography.labelMedium,
                       modifier = Modifier.width(28.dp),
                     )
@@ -529,7 +546,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNames) {
                     Text(
                       text = channel.displayName,
-                      color = if (rowFocused) palette.selectedItemText else if (isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
+                      color = if (rowFocused || isSelected) Color.White else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
                       style = MaterialTheme.typography.bodyMedium,
                       maxLines = if (prefs.twoLineChannelTitles) 2 else 1,
                       overflow = TextOverflow.Ellipsis,
@@ -561,7 +578,7 @@ fun TvGuideScreen(
                           if (index > 0) viewModel.moveChannelInGroup(channel, visibleChannels[index - 1])
                         },
                         enabled = index > 0,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                       ) {
                         Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
                       }
@@ -570,7 +587,7 @@ fun TvGuideScreen(
                           if (index < visibleChannels.lastIndex) viewModel.moveChannelInGroup(channel, visibleChannels[index + 1])
                         },
                         enabled = index < visibleChannels.lastIndex,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                       ) {
                         Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
                       }
@@ -599,6 +616,7 @@ fun TvGuideScreen(
                     .horizontalScroll(gridScrollState),
                 ) {
                   if (windowProgs.isEmpty()) {
+                    var emptyFocused by remember { mutableStateOf(false) }
                     Box(
                       modifier = Modifier
                         .width(slotWidthDp * 3)
@@ -606,6 +624,13 @@ fun TvGuideScreen(
                         .padding(horizontal = 2.dp, vertical = 2.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(palette.panelBg.copy(alpha = 0.65f))
+                        .tvDpadActivate(emptyFocused) {
+                          viewModel.focusChannel(channel)
+                          viewModel.openOverlay(ActiveOverlay.ProgramDetails(channel, null))
+                        }
+                        .tvFocusRing(emptyFocused, 4.dp)
+                        .onFocusChanged { emptyFocused = it.isFocused }
+                        .focusable()
                         .clickable {
                           viewModel.focusChannel(channel)
                           viewModel.openOverlay(ActiveOverlay.ProgramDetails(channel, null))
@@ -625,14 +650,19 @@ fun TvGuideScreen(
                       val clampedStop = prog.stopEpochSeconds.coerceAtMost(timelineEndSec)
                       val mins = ((clampedStop - clampedStart) / 60f).coerceAtLeast(15f)
                       val widthDp = (slotWidthDp.value * (mins / 30f)).dp.coerceAtLeast(88.dp)
-                      val isLive = prog.startEpochSeconds <= session.nowEpochSeconds &&
-                        session.nowEpochSeconds < prog.stopEpochSeconds
-                      val isPast = prog.stopEpochSeconds <= session.nowEpochSeconds
+                      val isLive = prog.startEpochSeconds <= nowSec &&
+                        nowSec < prog.stopEpochSeconds
+                      val isPast = prog.stopEpochSeconds <= nowSec
                       val progress = if (isLive && prog.stopEpochSeconds > prog.startEpochSeconds) {
-                        ((session.nowEpochSeconds - prog.startEpochSeconds).toFloat() /
+                        ((nowSec - prog.startEpochSeconds).toFloat() /
                           (prog.stopEpochSeconds - prog.startEpochSeconds).toFloat()).coerceIn(0f, 1f)
                       } else 0f
 
+                      var progFocused by remember { mutableStateOf(false) }
+                      val openProgram = {
+                        viewModel.focusChannel(channel)
+                        viewModel.openOverlay(ActiveOverlay.ProgramDetails(channel, prog))
+                      }
                       Column(
                         modifier = Modifier
                           .width(widthDp)
@@ -646,10 +676,11 @@ fun TvGuideScreen(
                             },
                           )
                           .alpha(if (isPast && prefs.dimPastProgramsInChannelsList) 0.55f else 1f)
-                          .clickable {
-                            viewModel.focusChannel(channel)
-                            viewModel.openOverlay(ActiveOverlay.ProgramDetails(channel, prog))
-                          }
+                          .tvDpadActivate(progFocused, openProgram)
+                          .tvFocusRing(progFocused, 4.dp)
+                          .onFocusChanged { progFocused = it.isFocused }
+                          .focusable()
+                          .clickable(onClick = openProgram)
                           .padding(horizontal = 8.dp, vertical = 4.dp)
                           .testTag("program_cell_${prog.id}"),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -1204,20 +1235,12 @@ fun ChannelLogoThumb(logoUrl: String?, title: String, size: Dp = 32.dp) {
 
 @Composable
 private fun DayFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-  val palette = LocalTvPalette.current
-  Box(
-    modifier = Modifier
-      .clip(RoundedCornerShape(6.dp))
-      .background(if (selected) palette.accent else palette.panelBg)
-      .clickable { onClick() }
-      .padding(horizontal = 10.dp, vertical = 6.dp),
-  ) {
-    Text(
-      text = label,
-      color = if (selected) Color.White else palette.textSecondary,
-      style = MaterialTheme.typography.labelMedium,
-    )
-  }
+  FocusableTvChip(
+    selected = selected,
+    label = label,
+    tag = "epg_day_$label",
+    onClick = onClick,
+  )
 }
 
 fun filterAndSortChannels(uiState: TvPlayerScreenState): List<ChannelEntity> {

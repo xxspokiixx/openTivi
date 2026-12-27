@@ -42,6 +42,7 @@ import com.example.data.prefs.DisplayMode
 import com.example.player.PlaybackUiState
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
 
 enum class FullscreenModal {
@@ -208,21 +209,12 @@ fun FullscreenModalHost(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               listOf(null to "All").plus(pickerGroups).forEach { (id, label) ->
-                val selected = pickerGroup == id
-                Box(
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) palette.accent else palette.panelBg)
-                    .clickable { pickerGroup = id }
-                    .focusable()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                  Text(
-                    label,
-                    color = if (selected) Color.White else palette.textPrimary,
-                    style = MaterialTheme.typography.bodySmall,
-                  )
-                }
+                FocusableTvChip(
+                  selected = pickerGroup == id,
+                  label = label,
+                  tag = "multiview_group_${id ?: "all"}",
+                  onClick = { pickerGroup = id },
+                )
               }
             }
             OutlinedTextField(
