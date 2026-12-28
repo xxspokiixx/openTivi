@@ -349,7 +349,7 @@
     <string name="remove_screen">Eliminar pantalla</string>
     <string name="full_screen">Pantalla completa</string>
     <string name="exit_multiview">Salir de multi-vista</string>
-    <string name="multiview_max_reached">Máximo 4 pantallas activas</string>
+    <string name="multiview_max_reached">Máximo 9 pantallas activas</string>
 
     <!-- mpvRx Engine & Filters -->
     <string name="player_engine">Motor de reproducción</string>

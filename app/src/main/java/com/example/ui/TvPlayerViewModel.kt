@@ -29,6 +29,9 @@ import com.example.data.prefs.BufferSizeOption
 import com.example.data.prefs.ChannelSortOrder
 import com.example.data.prefs.DecoderMode
 import com.example.data.prefs.DisplayMode
+import com.example.data.prefs.MultiViewScreen
+import com.example.data.prefs.MultiViewScreenSet
+import com.example.data.prefs.MultiViewSpec
 import com.example.data.prefs.MpvPreset
 import com.example.data.prefs.PinInputMethod
 import com.example.data.prefs.PinUnlockDuration
@@ -189,6 +192,10 @@ data class TvUiSessionState(
   val multiviewChannelIds: List<Long> = emptyList(),
   val activeMultiviewSlot: Int = 0,
   val enlargedMultiviewSlot: Int? = null,
+  val isCornerLayout: Boolean = false,
+  val multiViewCorner: Int = 0,
+  val isKeepingSound: Boolean = false,
+  val activeAudioSlot: Int = 0,
   val isMultiview: Boolean = false,
   val isFullscreen: Boolean = false,
   val isVodFullscreen: Boolean = false,
@@ -932,7 +939,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val primaryId = currentIds.firstOrNull()
       ?: sessionState.value.playingChannelId.takeIf { it > 0L }
       ?: secondChannel.id
-    val newList = listOf(primaryId, secondChannel.id).take(4)
+    val newList = listOf(primaryId, secondChannel.id).take(MultiViewSpec.MAX_SCREENS)
     val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(secondChannel), prefs.udpProxy)
     playerController.playMultiviewSlot(1, resolvedUrl, prefs, activeAudioSlot = 0)
     sessionState.update {
@@ -955,11 +962,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       startMultiview(channel)
       return
     }
-    if (current.multiviewChannelIds.size >= 4) {
+    if (current.multiviewChannelIds.size >= MultiViewSpec.MAX_SCREENS) {
       showStatus(getApplication<Application>().getString(com.example.R.string.multiview_max_reached))
       return
     }
-    // Reserve the slot before the IO suspension so rapid adds cannot bypass the 4-screen cap.
+    // Reserve the slot before the IO suspension so rapid adds cannot bypass the 9-screen cap.
     val nextSlot = current.multiviewChannelIds.size
     sessionState.update {
       it.copy(
@@ -1043,8 +1050,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun selectMultiviewSlot(slot: Int) {
     val current = sessionState.value
     if (slot !in current.multiviewChannelIds.indices) return
-    playerController.updateMultiviewAudioFocus(slot)
-    sessionState.update { it.copy(activeMultiviewSlot = slot) }
+    val audioSlot = if (current.isKeepingSound) current.activeAudioSlot else slot
+    playerController.updateMultiviewAudioFocus(audioSlot)
+    sessionState.update { it.copy(activeMultiviewSlot = slot, activeAudioSlot = audioSlot) }
   }
 
   fun toggleMultiviewSlotPlay(slot: Int) {
@@ -1092,7 +1100,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       val current = if (s.multiviewMenuFocusIndex < 0) 0 else s.multiviewMenuFocusIndex
       s.copy(
         multiviewPlayerButtonsVisible = true,
-        multiviewMenuFocusIndex = (current + delta).coerceIn(0, 4),
+        multiviewMenuFocusIndex = (current + delta).coerceIn(0, 8),
         multiviewMenuVisible = true,
       )
     }
@@ -1111,6 +1119,21 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun exitMultiview() {
+    val s = sessionState.value
+    if (s.isMultiview && s.multiviewChannelIds.isNotEmpty()) {
+      val set = MultiViewScreenSet(
+        screens = s.multiviewChannelIds.map { id ->
+          MultiViewScreen(
+            channelId = id,
+            isEnlarged = s.enlargedMultiviewSlot == s.multiviewChannelIds.indexOf(id),
+            isKeepingSound = s.isKeepingSound && s.activeAudioSlot == s.multiviewChannelIds.indexOf(id),
+          )
+        },
+        isCornerLayout = s.isCornerLayout,
+      )
+      prefsRepo.setString(PreferencesRepository.KEY_LAST_MULTIVIEW_SET, MultiViewSpec.toJson(set))
+      prefsRepo.setInt(PreferencesRepository.KEY_MULTIVIEW_CORNER, s.multiViewCorner)
+    }
     playerController.releaseAllMultiviewPlayers()
     sessionState.update {
       it.copy(
@@ -1118,6 +1141,73 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         multiviewChannelIds = emptyList(),
         activeMultiviewSlot = 0,
         enlargedMultiviewSlot = null,
+        isCornerLayout = false,
+        isKeepingSound = false,
+        activeAudioSlot = 0,
+      )
+    }
+  }
+
+  /** Mirrors TiviMate 6.0.0 C0138.m1292(1..10) with m1279 preconditions. */
+  fun handleMultiviewCommand(command: Int) {
+    val s = sessionState.value
+    val count = s.multiviewChannelIds.size
+    val saved = prefsRepo.current.lastMultiViewScreenSet
+    if (!MultiViewSpec.canExecute(command, count, saved.isNotBlank() && MultiViewSpec.fromJson(saved) != null)) return
+    when (command) {
+      MultiViewSpec.CMD_KEEP_SOUND_MODE -> {
+        val next = !s.isKeepingSound
+        sessionState.update { it.copy(isKeepingSound = next, activeAudioSlot = if (next) it.activeMultiviewSlot else 0) }
+        playerController.updateMultiviewAudioFocus(if (next) s.activeMultiviewSlot else 0)
+      }
+      MultiViewSpec.CMD_ADD_SCREEN, MultiViewSpec.CMD_LET_SOUND_FOLLOW -> requestMultiviewMenuAction(
+        if (command == MultiViewSpec.CMD_ADD_SCREEN) 0 else 1
+      )
+      MultiViewSpec.CMD_REMOVE_SCREEN, MultiViewSpec.CMD_REMOVE_RESELECT -> removeMultiviewScreen(s.activeMultiviewSlot)
+      MultiViewSpec.CMD_ENLARGE_REDUCE -> toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
+      MultiViewSpec.CMD_MOVE_TO_CORNER -> sessionState.update {
+        it.copy(isCornerLayout = true, enlargedMultiviewSlot = null)
+      }
+      MultiViewSpec.CMD_KEEP_SOUND_ON_SCREEN -> {
+        val next = !s.isKeepingSound
+        sessionState.update { it.copy(isKeepingSound = next, activeAudioSlot = s.activeMultiviewSlot) }
+        playerController.updateMultiviewAudioFocus(s.activeMultiviewSlot)
+      }
+      MultiViewSpec.CMD_MOVE_TO_ANOTHER_CORNER -> cycleMultiViewCorner()
+      MultiViewSpec.CMD_RESTORE_LAST -> restoreLastMultiViewScreens()
+    }
+  }
+
+  fun cycleMultiViewCorner() {
+    val next = MultiViewSpec.nextCorner(sessionState.value.multiViewCorner)
+    prefsRepo.setInt(PreferencesRepository.KEY_MULTIVIEW_CORNER, next)
+    sessionState.update { it.copy(multiViewCorner = next, isCornerLayout = true) }
+  }
+
+  fun toggleMultiViewCornerLayout() {
+    sessionState.update { it.copy(isCornerLayout = !it.isCornerLayout) }
+  }
+
+  /** Restores the persisted MultiViewScreenSet (TiviMate command 10 / C2027). */
+  fun restoreLastMultiViewScreens() {
+    val saved = MultiViewSpec.fromJson(prefsRepo.current.lastMultiViewScreenSet) ?: return
+    val available = uiState.value.channels.associateBy { it.id }
+    val restored = saved.screens.mapNotNull { available[it.channelId] }.take(MultiViewSpec.MAX_SCREENS)
+    if (restored.size < 2) return
+    exitMultiview()
+    restored.forEachIndexed { index, channel ->
+      if (index == 0) {
+        playChannel(channel, goFullscreen = true)
+      } else {
+        addMultiviewScreen(channel)
+      }
+    }
+    sessionState.update {
+      it.copy(
+        isMultiview = true,
+        isFullscreen = true,
+        isCornerLayout = saved.isCornerLayout,
+        multiViewCorner = prefsRepo.current.multiViewCorner,
       )
     }
   }

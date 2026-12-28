@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
 import com.example.data.network.UpdateChecker
+import com.example.data.prefs.MultiViewSpec
 import com.example.ui.ActiveOverlay
 import com.example.ui.excludingMihogar
 import com.example.ui.GroupSelection
@@ -139,6 +140,10 @@ class MainActivity : ComponentActivity() {
                 2 -> viewModel.toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
                 3 -> viewModel.promoteMultiviewSlotToFullscreen(s.activeMultiviewSlot, ui.channels)
                 4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
+                5 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_MOVE_TO_CORNER)
+                6 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_MOVE_TO_ANOTHER_CORNER)
+                7 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_KEEP_SOUND_MODE)
+                8 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_RESTORE_LAST)
               }
             } else if (s.multiviewPlayerButtonsVisible || s.multiviewMenuVisible) {
               viewModel.setMultiviewPlayerButtons(false)

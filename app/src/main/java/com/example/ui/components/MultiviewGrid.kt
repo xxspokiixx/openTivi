@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -47,18 +53,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.media3.common.Player
 import com.example.R
 import com.example.data.db.ChannelEntity
 import com.example.data.prefs.AppPreferences
 import com.example.data.prefs.DisplayMode
+import com.example.data.prefs.MultiViewSpec
 import com.example.data.prefs.PlayerEngine
 import com.example.player.MpvRxController
 import com.example.player.VideoPlayerSurface
@@ -95,20 +106,25 @@ fun MultiviewGrid(
   menuVisible: Boolean = false,
   menuFocusIndex: Int = -1,
   onMenuClick: (Int) -> Unit = {},
+  isCornerLayout: Boolean = false,
+  multiViewCorner: Int = 0,
+  onCommand: (Int) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalTvPalette.current
   val slots = channelIds.indices.toList()
   val gridFocus = remember { FocusRequester() }
+  var prevBounds by remember { mutableStateOf<Map<Int, TileBounds>>(emptyMap()) }
+  var prevWidthSum by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) { runCatching { gridFocus.requestFocus() } }
 
   Box(modifier = modifier.fillMaxSize().background(palette.videoBlack)) {
     // Invisible anchor: DPAD then reaches the tiles and their action buttons.
     Box(modifier = Modifier.size(1.dp).focusable().focusRequester(gridFocus))
     if (menuVisible) {
-      val menuFocus = remember { List(5) { FocusRequester() } }
+      val menuFocus = remember { List(9) { FocusRequester() } }
       LaunchedEffect(menuFocusIndex) {
-        if (menuFocusIndex in 0..4) runCatching { menuFocus[menuFocusIndex].requestFocus() }
+        if (menuFocusIndex in 0..8) runCatching { menuFocus[menuFocusIndex].requestFocus() }
       }
       Row(
         modifier = Modifier
@@ -117,7 +133,10 @@ fun MultiviewGrid(
           .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        listOf("Add screen", "Change channel", "Enlarge screen", "Full screen", "Exit multiview")
+        listOf(
+          "Add screen", "Change channel", "Enlarge screen", "Full screen", "Exit multiview",
+          "Move to corner", "Move to another corner", "Keep sound", "Restore last screens",
+        )
           .forEachIndexed { index, label ->
             val selected = index == menuFocusIndex
             Box(
@@ -140,159 +159,58 @@ fun MultiviewGrid(
           }
       }
     }
-    if (enlargedSlot != null && enlargedSlot in slots) {
-      val otherSlots = slots.filter { it != enlargedSlot }
-      if (isLandscape) {
-        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-          MultiviewTile(
-            slot = enlargedSlot,
-            channel = channelsById[channelIds[enlargedSlot]],
-            isActive = activeSlot == enlargedSlot,
-            isEnlarged = true,
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val density = LocalDensity.current
+      val containerW = with(density) { maxWidth.toPx().roundToInt().coerceAtLeast(1) }
+      val containerH = with(density) { maxHeight.toPx().roundToInt().coerceAtLeast(1) }
+      val marginPx = with(density) { MultiViewSpec.MARGIN_DP.dp.toPx().roundToInt() }
+      val targets = slots.associate { s ->
+        s to MultiviewLayoutEngine.bounds(
+          containerW = containerW,
+          containerH = containerH,
+          count = slots.size,
+          index = s,
+          isCornerLayout = isCornerLayout,
+          corner = multiViewCorner,
+          enlargedSlot = enlargedSlot,
+          marginPx = marginPx,
+        )
+      }
+      val targetSum = targets.values.sumOf { it.width }
+      val durationMs = if (targetSum > prevWidthSum) 450 else 350
+      LaunchedEffect(targets) {
+        prevBounds = targets
+        prevWidthSum = targetSum
+      }
+      val animKey = Triple(slots.size, isCornerLayout, enlargedSlot)
+      slots.forEach { s ->
+        val to = targets.getValue(s)
+        val from = prevBounds[s] ?: to
+        key(animKey, s) {
+          AnimatedMultiviewTile(
+            from = from,
+            to = to,
+            durationMs = durationMs,
+            slot = s,
+            channel = channelsById[channelIds[s]],
+            isActive = activeSlot == s,
             showControls = showControls,
-            player = if (enlargedSlot == 0) primaryPlayer else slotPlayerProvider(enlargedSlot),
-            engine = if (enlargedSlot == 0) primaryEngine else PlayerEngine.EXOPLAYER,
+            player = if (s == 0) primaryPlayer else slotPlayerProvider(s),
+            engine = if (s == 0) primaryEngine else PlayerEngine.EXOPLAYER,
             mpvController = mpvController,
             prefs = prefs,
-            displayMode = if (enlargedSlot == 0) primaryDisplayMode else DisplayMode.NORMAL,
-            isBuffering = enlargedSlot == 0 && isPrimaryBuffering,
-            errorMessage = if (enlargedSlot == 0) primaryError else null,
-            clockText = if (enlargedSlot == 0) clockText else null,
-            onSelect = { onSelectSlot(enlargedSlot) },
-            isPlaying = slotIsPlaying(enlargedSlot),
-            onTogglePlay = { onToggleSlotPlay(enlargedSlot) },
-            onToggleEnlarge = { onToggleEnlarge(enlargedSlot) },
-            onChangeChannel = { onRequestChangeChannel(enlargedSlot) },
-            onPromoteFullscreen = { onPromoteFullscreen(enlargedSlot) },
-            onRemove = { onRemoveSlot(enlargedSlot) },
-            modifier = Modifier.weight(2.3f).fillMaxHeight(),
+            displayMode = if (s == 0) primaryDisplayMode else DisplayMode.NORMAL,
+            isBuffering = s == 0 && isPrimaryBuffering,
+            errorMessage = if (s == 0) primaryError else null,
+            clockText = if (s == 0) clockText else null,
+            onSelect = { onSelectSlot(s) },
+            isPlaying = slotIsPlaying(s),
+            onTogglePlay = { onToggleSlotPlay(s) },
+            onToggleEnlarge = { onToggleEnlarge(s) },
+            onChangeChannel = { onRequestChangeChannel(s) },
+            onPromoteFullscreen = { onPromoteFullscreen(s) },
+            onRemove = { onRemoveSlot(s) },
           )
-          Column(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            otherSlots.forEach { s ->
-              MultiviewTile(
-                slot = s,
-                channel = channelsById[channelIds[s]],
-                isActive = activeSlot == s,
-                isEnlarged = false,
-                showControls = showControls,
-                player = if (s == 0) primaryPlayer else slotPlayerProvider(s),
-                engine = if (s == 0) primaryEngine else PlayerEngine.EXOPLAYER,
-                mpvController = mpvController,
-                prefs = prefs,
-                displayMode = if (s == 0) primaryDisplayMode else DisplayMode.NORMAL,
-                isBuffering = s == 0 && isPrimaryBuffering,
-                errorMessage = if (s == 0) primaryError else null,
-                clockText = if (s == 0) clockText else null,
-                onSelect = { onSelectSlot(s) },
-                isPlaying = slotIsPlaying(s),
-                onTogglePlay = { onToggleSlotPlay(s) },
-                onToggleEnlarge = { onToggleEnlarge(s) },
-                onChangeChannel = { onRequestChangeChannel(s) },
-                onPromoteFullscreen = { onPromoteFullscreen(s) },
-                onRemove = { onRemoveSlot(s) },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-              )
-            }
-          }
-        }
-      } else {
-        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-          MultiviewTile(
-            slot = enlargedSlot,
-            channel = channelsById[channelIds[enlargedSlot]],
-            isActive = activeSlot == enlargedSlot,
-            isEnlarged = true,
-            showControls = showControls,
-            player = if (enlargedSlot == 0) primaryPlayer else slotPlayerProvider(enlargedSlot),
-            engine = if (enlargedSlot == 0) primaryEngine else PlayerEngine.EXOPLAYER,
-            mpvController = mpvController,
-            prefs = prefs,
-            displayMode = if (enlargedSlot == 0) primaryDisplayMode else DisplayMode.NORMAL,
-            isBuffering = enlargedSlot == 0 && isPrimaryBuffering,
-            errorMessage = if (enlargedSlot == 0) primaryError else null,
-            clockText = if (enlargedSlot == 0) clockText else null,
-            onSelect = { onSelectSlot(enlargedSlot) },
-            isPlaying = slotIsPlaying(enlargedSlot),
-            onTogglePlay = { onToggleSlotPlay(enlargedSlot) },
-            onToggleEnlarge = { onToggleEnlarge(enlargedSlot) },
-            onChangeChannel = { onRequestChangeChannel(enlargedSlot) },
-            onPromoteFullscreen = { onPromoteFullscreen(enlargedSlot) },
-            onRemove = { onRemoveSlot(enlargedSlot) },
-            modifier = Modifier.weight(2.2f).fillMaxWidth(),
-          )
-          Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            otherSlots.forEach { s ->
-              MultiviewTile(
-                slot = s,
-                channel = channelsById[channelIds[s]],
-                isActive = activeSlot == s,
-                isEnlarged = false,
-                showControls = showControls,
-                player = if (s == 0) primaryPlayer else slotPlayerProvider(s),
-                engine = if (s == 0) primaryEngine else PlayerEngine.EXOPLAYER,
-                mpvController = mpvController,
-                prefs = prefs,
-                displayMode = if (s == 0) primaryDisplayMode else DisplayMode.NORMAL,
-                isBuffering = s == 0 && isPrimaryBuffering,
-                errorMessage = if (s == 0) primaryError else null,
-                clockText = if (s == 0) clockText else null,
-                onSelect = { onSelectSlot(s) },
-                isPlaying = slotIsPlaying(s),
-                onTogglePlay = { onToggleSlotPlay(s) },
-                onToggleEnlarge = { onToggleEnlarge(s) },
-                onChangeChannel = { onRequestChangeChannel(s) },
-                onPromoteFullscreen = { onPromoteFullscreen(s) },
-                onRemove = { onRemoveSlot(s) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-              )
-            }
-          }
-        }
-      }
-    } else {
-      val rows: List<List<Int>> = when (slots.size) {
-        2 -> if (isLandscape) listOf(listOf(0, 1)) else listOf(listOf(0), listOf(1))
-        3 -> if (isLandscape) listOf(listOf(0, 1), listOf(2)) else listOf(listOf(0), listOf(1, 2))
-        else -> listOf(slots.take(2), slots.drop(2))
-      }
-      Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        rows.forEach { rowSlots ->
-          Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            rowSlots.forEach { s ->
-              MultiviewTile(
-                slot = s,
-                channel = channelsById[channelIds[s]],
-                isActive = activeSlot == s,
-                isEnlarged = false,
-                showControls = showControls,
-                player = if (s == 0) primaryPlayer else slotPlayerProvider(s),
-                engine = if (s == 0) primaryEngine else PlayerEngine.EXOPLAYER,
-                mpvController = mpvController,
-                prefs = prefs,
-                displayMode = if (s == 0) primaryDisplayMode else DisplayMode.NORMAL,
-                isBuffering = s == 0 && isPrimaryBuffering,
-                errorMessage = if (s == 0) primaryError else null,
-                clockText = if (s == 0) clockText else null,
-                onSelect = { onSelectSlot(s) },
-                isPlaying = slotIsPlaying(s),
-                onTogglePlay = { onToggleSlotPlay(s) },
-                onToggleEnlarge = { onToggleEnlarge(s) },
-                onChangeChannel = { onRequestChangeChannel(s) },
-                onPromoteFullscreen = { onPromoteFullscreen(s) },
-                onRemove = { onRemoveSlot(s) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-              )
-            }
-          }
         }
       }
     }
@@ -310,7 +228,7 @@ fun MultiviewGrid(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          if (channelIds.size < 4) {
+          if (channelIds.size < MultiViewSpec.MAX_SCREENS) {
             TextButton(
               onClick = onRequestAddScreen,
               modifier = Modifier.testTag("multiview_add_screen_button"),
@@ -365,6 +283,65 @@ fun MultiviewGrid(
       }
     }
   }
+}
+
+@Composable
+private fun AnimatedMultiviewTile(
+  from: TileBounds,
+  to: TileBounds,
+  durationMs: Int,
+  slot: Int,
+  channel: ChannelEntity?,
+  isActive: Boolean,
+  showControls: Boolean,
+  player: Player?,
+  engine: PlayerEngine,
+  mpvController: MpvRxController,
+  prefs: AppPreferences,
+  displayMode: DisplayMode,
+  isBuffering: Boolean,
+  errorMessage: String?,
+  clockText: String?,
+  onSelect: () -> Unit,
+  isPlaying: Boolean,
+  onTogglePlay: () -> Unit,
+  onToggleEnlarge: () -> Unit,
+  onChangeChannel: () -> Unit,
+  onPromoteFullscreen: () -> Unit,
+  onRemove: () -> Unit,
+) {
+  val progress by animateFloatAsState(targetValue = 1f, animationSpec = tween(durationMs), label = "mvTileTransition")
+  val x = (from.x + (to.x - from.x) * progress).roundToInt()
+  val y = (from.y + (to.y - from.y) * progress).roundToInt()
+  val w = (from.width + (to.width - from.width) * progress).roundToInt().coerceAtLeast(1)
+  val h = (from.height + (to.height - from.height) * progress).roundToInt().coerceAtLeast(1)
+  MultiviewTile(
+    slot = slot,
+    channel = channel,
+    isActive = isActive,
+    isEnlarged = false,
+    showControls = showControls,
+    player = player,
+    engine = engine,
+    mpvController = mpvController,
+    prefs = prefs,
+    displayMode = displayMode,
+    isBuffering = isBuffering,
+    errorMessage = errorMessage,
+    clockText = clockText,
+    onSelect = onSelect,
+    isPlaying = isPlaying,
+    onTogglePlay = onTogglePlay,
+    onToggleEnlarge = onToggleEnlarge,
+    onChangeChannel = onChangeChannel,
+    onPromoteFullscreen = onPromoteFullscreen,
+    onRemove = onRemove,
+    modifier = Modifier
+      .offset { IntOffset(x, y) }
+      .width(w.dp)
+      .height(h.dp)
+      .zIndex(if (isActive) 2f else 1f),
+  )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

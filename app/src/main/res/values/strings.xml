@@ -349,7 +349,7 @@
     <string name="remove_screen">Remove screen</string>
     <string name="full_screen">Full screen</string>
     <string name="exit_multiview">Exit multiview</string>
-    <string name="multiview_max_reached">Maximum 4 screens active</string>
+    <string name="multiview_max_reached">Maximum 9 screens active</string>
 
     <!-- mpvRx Engine & Filters -->
     <string name="player_engine">Player engine</string>

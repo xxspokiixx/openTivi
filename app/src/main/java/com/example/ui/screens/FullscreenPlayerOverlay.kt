@@ -81,6 +81,7 @@ import com.example.R
 import com.example.auto.DrivingGuard
 import com.example.auto.VideoMotionGuard
 import com.example.data.db.ChannelEntity
+import com.example.data.prefs.MultiViewSpec
 import com.example.data.prefs.PlayerEngine
 import com.example.player.VideoPlayerSurface
 import com.example.ui.TvPlayerScreenState
@@ -408,8 +409,15 @@ fun FullscreenPlayerOverlay(
             2 -> viewModel.toggleEnlargeMultiviewSlot(session.activeMultiviewSlot)
             3 -> viewModel.promoteMultiviewSlotToFullscreen(session.activeMultiviewSlot, uiState.channels)
             4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
+            5 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_MOVE_TO_CORNER)
+            6 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_MOVE_TO_ANOTHER_CORNER)
+            7 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_KEEP_SOUND_MODE)
+            8 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_RESTORE_LAST)
           }
         },
+        isCornerLayout = session.isCornerLayout,
+        multiViewCorner = session.multiViewCorner,
+        onCommand = { viewModel.handleMultiviewCommand(it) },
         modifier = Modifier.fillMaxSize(),
       )
     } else {
@@ -629,7 +637,7 @@ fun FullscreenPlayerOverlay(
                 }
                 PlaybackControlButton(
                   onClick = {
-                    if (session.isMultiview && session.multiviewChannelIds.size >= 4) {
+                    if (session.isMultiview && session.multiviewChannelIds.size >= MultiViewSpec.MAX_SCREENS) {
                       viewModel.exitMultiview()
                     } else {
                       modal = FullscreenModal.MULTIVIEW_ADD_PICKER

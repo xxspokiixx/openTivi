@@ -215,4 +215,8 @@ data class AppPreferences(
   val globalChannelSorting: ChannelSortOrder = ChannelSortOrder.PLAYLIST_ORDER,
   val channelPrefixesToRemove: String = "",
   val channelSuffixesToRemove: String = "",
+
+  // Multiview (TiviMate parity)
+  val multiViewCorner: Int = 0,
+  val lastMultiViewScreenSet: String = "",
 )

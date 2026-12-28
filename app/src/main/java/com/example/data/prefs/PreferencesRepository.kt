@@ -137,6 +137,8 @@ class PreferencesRepository(context: Context) {
       globalChannelSorting = ChannelSortOrder.entries.find { it.id == prefs.getInt("globalChannelSorting", 0) } ?: ChannelSortOrder.PLAYLIST_ORDER,
       channelPrefixesToRemove = prefs.getString("channelPrefixesToRemove", "") ?: "",
       channelSuffixesToRemove = prefs.getString("channelSuffixesToRemove", "") ?: "",
+      multiViewCorner = prefs.getInt(KEY_MULTIVIEW_CORNER, 0),
+      lastMultiViewScreenSet = prefs.getString(KEY_LAST_MULTIVIEW_SET, "") ?: "",
     )
 
   private fun patchState(key: String) {
@@ -148,6 +150,8 @@ class PreferencesRepository(context: Context) {
       "language" -> _state.value.copy(language = prefs.getString(key, "system") ?: "system")
       "autoPlayNextEpisode" -> _state.value.copy(autoPlayNextEpisode = prefs.getBoolean(key, true))
       "videoInMotion" -> _state.value.copy(videoInMotion = prefs.getBoolean(key, false))
+      KEY_MULTIVIEW_CORNER -> _state.value.copy(multiViewCorner = prefs.getInt(key, 0))
+      KEY_LAST_MULTIVIEW_SET -> _state.value.copy(lastMultiViewScreenSet = prefs.getString(key, "") ?: "")
       else -> loadFromPrefs()
     }
   }
@@ -298,6 +302,8 @@ class PreferencesRepository(context: Context) {
     const val KEY_FONT_SIZE = "fontSize"
     const val KEY_LANGUAGE = "language"
     const val KEY_UI_TRANSPARENCY = "uiTransparencyPct"
+    const val KEY_MULTIVIEW_CORNER = "multiViewCorner"
+    const val KEY_LAST_MULTIVIEW_SET = "lastMultiViewScreenSet"
 
     fun hashPin(pin: String): String {
       val bytes = MessageDigest.getInstance("SHA-256")
