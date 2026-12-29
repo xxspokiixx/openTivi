@@ -333,6 +333,11 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onDestroy() {
+    runCatching { com.example.player.AutoFrameRateController.restore(window) }
+    super.onDestroy()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     handleIncomingIntent(intent)
@@ -456,6 +461,32 @@ private fun TiviPlayerRoot(
         warned = true
         viewModel.showStatus("Still watching?")
       }
+    }
+  }
+
+  // TiviMate AFR: match display refresh rate to the decoded video frame rate during fullscreen playback.
+  LaunchedEffect(
+    session.isFullscreen,
+    uiState.playback.isPlaying,
+    uiState.playback.videoFrameRate,
+    prefs.isAutoFrameRateEnabled,
+    prefs.switchScreenRefreshRate,
+  ) {
+    val activity = context as? android.app.Activity
+    if (session.isFullscreen && prefs.isAutoFrameRateEnabled && uiState.playback.videoFrameRate > 0f &&
+      activity != null
+    ) {
+      runCatching {
+        com.example.player.AutoFrameRateController.apply(
+          activity.window,
+          activity.windowManager.defaultDisplay,
+          uiState.playback.videoFrameRate,
+          prefs.switchScreenRefreshRate,
+          enabled = true,
+        )
+      }
+    } else if (activity != null) {
+      runCatching { com.example.player.AutoFrameRateController.restore(activity.window) }
     }
   }
 

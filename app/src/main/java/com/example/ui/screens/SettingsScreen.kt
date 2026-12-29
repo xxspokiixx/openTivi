@@ -537,6 +537,13 @@ fun SettingsDrawerOverlay(
               TvSwitchRow(stringResource(R.string.auto_frame_rate), checked = prefs.isAutoFrameRateEnabled, tag = "pb_afr") {
                 prefsRepo.setBoolean("isAutoFrameRateEnabled", it)
               }
+              TvSwitchRow(
+                "Switch rate for 50/60 FPS only",
+                checked = prefs.switchScreenRefreshRate,
+                tag = "pb_afr_5060",
+              ) {
+                prefsRepo.setBoolean("switchScreenRefreshRate", it)
+              }
               TvSwitchRow(stringResource(R.string.select_surround_default), checked = prefs.selectSurroundAudioTrackByDefault, tag = "pb_sur") {
                 prefsRepo.setBoolean("selectSurroundAudioTrackByDefault", it)
               }
