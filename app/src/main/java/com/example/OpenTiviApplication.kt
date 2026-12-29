@@ -8,6 +8,12 @@ import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 
 class OpenTiviApplication : Application(), ImageLoaderFactory {
+  override fun attachBaseContext(base: Context) {
+    super.attachBaseContext(base)
+    // Warm the main SharedPreferences file before the first Compose read on the main thread.
+    runCatching { base.getSharedPreferences("ar.tvplayer.tv_preferences", Context.MODE_PRIVATE).all }
+  }
+
   override fun newImageLoader(): ImageLoader {
     val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     val info = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
