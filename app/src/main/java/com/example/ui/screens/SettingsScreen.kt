@@ -838,13 +838,35 @@ fun SettingsDrawerOverlay(
     )
   }
 
+  val capturedKey by viewModel.pendingCapturedKey
+  LaunchedEffect(capturedKey, captureTarget) {
+    val slot = captureTarget ?: return@LaunchedEffect
+    val key = capturedKey ?: return@LaunchedEffect
+    val (_, currentAction) = slot
+    val newKey = key.copy(scanCode = if (captureUseScanCode) key.scanCode else -1)
+    val custom = RemoteBindings.fromJson(prefs.remoteBindingsJson).toMutableMap()
+    if (RemoteBindings.isConflicting(bindingContext, newKey, custom)) {
+      captureConflict = true
+      viewModel.startRemoteKeyCapture(slot.first.longPress)
+      return@LaunchedEffect
+    }
+    captureConflict = false
+    val ctxCustom = custom[bindingContext].orEmpty().toMutableMap()
+    ctxCustom[newKey] = currentAction
+    custom[bindingContext] = ctxCustom
+    prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, RemoteBindings.toJson(custom))
+    captureTarget = null
+    viewModel.stopRemoteKeyCapture()
+  }
   if (captureTarget != null) {
     val (slot, currentAction) = captureTarget!!
     val captureFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = { captureTarget = null; captureConflict = false }) {
-      Card(
+    Dialog(onDismissRequest = {
+      captureTarget = null; captureConflict = false; viewModel.stopRemoteKeyCapture()
+    }) {
+      Box(
         modifier = Modifier
-          .widthIn(max = 460.dp)
+          .fillMaxWidth()
           .focusable()
           .focusRequester(captureFocus)
           .onPreviewKeyEvent { ev ->
@@ -855,27 +877,14 @@ fun SettingsDrawerOverlay(
               captureConflict = false
               return@onPreviewKeyEvent true
             }
-            val newKey = RemoteKey(
-              native.keyCode,
-              if (captureUseScanCode) native.scanCode else -1,
-              slot.longPress,
-            )
-            val custom = RemoteBindings.fromJson(prefs.remoteBindingsJson).toMutableMap()
-            if (RemoteBindings.isConflicting(bindingContext, newKey, custom)) {
-              captureConflict = true
-              return@onPreviewKeyEvent true
-            }
-            captureConflict = false
-            val ctxCustom = custom[bindingContext].orEmpty().toMutableMap()
-            ctxCustom[newKey] = currentAction
-            custom[bindingContext] = ctxCustom
-            prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, RemoteBindings.toJson(custom))
-            captureTarget = null
-            true
+            viewModel.captureRemoteKey(native.keyCode, native.scanCode)
           },
-        colors = CardDefaults.cardColors(containerColor = palette.panelBg),
-        shape = RoundedCornerShape(12.dp),
       ) {
+        Card(
+          modifier = Modifier.widthIn(max = 460.dp),
+          colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+          shape = RoundedCornerShape(12.dp),
+        ) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Press a key on your remote control", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
           Text("Assign '${currentAction.label}' (${RemoteKeys.displayName(slot.keyCode, slot.longPress)}) to a new key.")
@@ -885,14 +894,16 @@ fun SettingsDrawerOverlay(
             contentAlignment = Alignment.Center,
           ) { Text("Press any key now", color = palette.accentLight) }
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { captureTarget = null; captureConflict = false }) {
-              Text(stringResource(R.string.cancel))
-            }
+            TextButton(onClick = {
+              captureTarget = null; captureConflict = false; viewModel.stopRemoteKeyCapture()
+            }) { Text(stringResource(R.string.cancel)) }
           }
         }
       }
+      }
     }
     LaunchedEffect(captureTarget) {
+      viewModel.startRemoteKeyCapture(slot.longPress)
       delay(80L)
       runCatching { captureFocus.requestFocus() }
     }

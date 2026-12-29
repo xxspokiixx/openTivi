@@ -1764,9 +1764,34 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   var lastRemoteInteractionMs: Long = android.os.SystemClock.elapsedRealtime()
   val remoteUiEvents = kotlinx.coroutines.flow.MutableSharedFlow<RemoteAction>(extraBufferCapacity = 16)
   val holdScrollEvents = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Int, Int>>(extraBufferCapacity = 16)
+  var isCapturingRemoteKey = false
+  var captureLongPress = false
+  val pendingCapturedKey = androidx.compose.runtime.mutableStateOf<RemoteKey?>(null)
 
   fun emitHoldScroll(direction: Int, step: Int) {
     holdScrollEvents.tryEmit(direction to step)
+  }
+
+  fun startRemoteKeyCapture(longPress: Boolean) {
+    isCapturingRemoteKey = true
+    captureLongPress = longPress
+    pendingCapturedKey.value = null
+  }
+
+  fun stopRemoteKeyCapture() {
+    isCapturingRemoteKey = false
+    pendingCapturedKey.value = null
+  }
+
+  fun captureRemoteKey(keyCode: Int, scanCode: Int): Boolean {
+    if (!isCapturingRemoteKey) return false
+    isCapturingRemoteKey = false
+    if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+      isCapturingRemoteKey = true
+      return false
+    }
+    pendingCapturedKey.value = RemoteKey(keyCode, scanCode, captureLongPress)
+    return true
   }
 
   fun noteUserInteraction() {

@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
   // Multiview tiles host native surfaces that keep Android focus; handle DPAD at Activity level.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN) {
+      if (viewModel.captureRemoteKey(event.keyCode, event.scanCode)) return true
       val ui = viewModel.uiState.value
       val s = ui.session
       // Let Compose dialogs/pickers handle their own keys while open.
