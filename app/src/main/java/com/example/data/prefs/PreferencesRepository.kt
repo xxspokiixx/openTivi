@@ -139,6 +139,8 @@ class PreferencesRepository(context: Context) {
       channelSuffixesToRemove = prefs.getString("channelSuffixesToRemove", "") ?: "",
       multiViewCorner = prefs.getInt(KEY_MULTIVIEW_CORNER, 0),
       lastMultiViewScreenSet = prefs.getString(KEY_LAST_MULTIVIEW_SET, "") ?: "",
+      remoteBindingsJson = prefs.getString(KEY_REMOTE_BINDINGS, "") ?: "",
+      remoteInactivitySec = prefs.getInt(KEY_REMOTE_INACTIVITY_SEC, 0),
     )
 
   private fun patchState(key: String) {
@@ -152,6 +154,8 @@ class PreferencesRepository(context: Context) {
       "videoInMotion" -> _state.value.copy(videoInMotion = prefs.getBoolean(key, false))
       KEY_MULTIVIEW_CORNER -> _state.value.copy(multiViewCorner = prefs.getInt(key, 0))
       KEY_LAST_MULTIVIEW_SET -> _state.value.copy(lastMultiViewScreenSet = prefs.getString(key, "") ?: "")
+      KEY_REMOTE_BINDINGS -> _state.value.copy(remoteBindingsJson = prefs.getString(key, "") ?: "")
+      KEY_REMOTE_INACTIVITY_SEC -> _state.value.copy(remoteInactivitySec = prefs.getInt(key, 0))
       else -> loadFromPrefs()
     }
   }
@@ -304,6 +308,8 @@ class PreferencesRepository(context: Context) {
     const val KEY_UI_TRANSPARENCY = "uiTransparencyPct"
     const val KEY_MULTIVIEW_CORNER = "multiViewCorner"
     const val KEY_LAST_MULTIVIEW_SET = "lastMultiViewScreenSet"
+    const val KEY_REMOTE_BINDINGS = "remoteBindingsJson"
+    const val KEY_REMOTE_INACTIVITY_SEC = "remoteInactivitySec"
 
     fun hashPin(pin: String): String {
       val bytes = MessageDigest.getInstance("SHA-256")

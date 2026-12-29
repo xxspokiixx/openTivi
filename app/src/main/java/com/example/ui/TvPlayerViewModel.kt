@@ -32,6 +32,9 @@ import com.example.data.prefs.DisplayMode
 import com.example.data.prefs.MultiViewScreen
 import com.example.data.prefs.MultiViewScreenSet
 import com.example.data.prefs.MultiViewSpec
+import com.example.data.prefs.RemoteAction
+import com.example.data.prefs.RemoteBindings
+import com.example.data.prefs.RemoteContext
 import com.example.data.prefs.MpvPreset
 import com.example.data.prefs.PinInputMethod
 import com.example.data.prefs.PinUnlockDuration
@@ -1755,6 +1758,50 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   override fun onCleared() {
     playerController.releaseAll()
     super.onCleared()
+  }
+
+  var lastRemoteInteractionMs: Long = android.os.SystemClock.elapsedRealtime()
+
+  fun noteUserInteraction() {
+    lastRemoteInteractionMs = android.os.SystemClock.elapsedRealtime()
+  }
+
+  fun remoteContext(): RemoteContext =
+    if (sessionState.value.isFullscreen && !sessionState.value.isMultiview) RemoteContext.PLAYER
+    else RemoteContext.TV_GUIDE
+
+  fun resolveRemoteAction(context: RemoteContext, keyCode: Int, longPress: Boolean): RemoteAction? =
+    RemoteBindings.resolve(context, keyCode, -1, longPress, RemoteBindings.fromJson(prefsRepo.current.remoteBindingsJson))
+
+  /** Unified executor for the remote binding engine; unhandled actions fall through to existing handlers. */
+  fun executeRemoteAction(action: RemoteAction, channels: List<ChannelEntity>): Boolean {
+    val s = sessionState.value
+    return when (action) {
+      RemoteAction.SETTINGS -> {
+        if (!s.isFullscreen) { openSettings(); true } else false
+      }
+      RemoteAction.SEARCH -> {
+        if (!s.isFullscreen && s.activeOverlay == ActiveOverlay.None) {
+          selectSection(MainSection.SEARCH); true
+        } else false
+      }
+      RemoteAction.SHOW_TV_GUIDE_IN_OVERLAY_MODE, RemoteAction.SHOW_GROUPS -> {
+        if (s.isFullscreen) {
+          setFullscreen(false)
+          selectSection(MainSection.TV)
+          true
+        } else false
+      }
+      RemoteAction.STOP_PLAYBACK -> { playerController.stop(); true }
+      RemoteAction.PLAY_PAUSE -> { playerController.togglePlayPause(); true }
+      RemoteAction.TURN_ON_NEXT_CHANNEL, RemoteAction.SCROLL_CHANNELS_PAGE_UP -> {
+        zapChannel(1, channels); true
+      }
+      RemoteAction.TURN_ON_PREVIOUS_CHANNEL, RemoteAction.SCROLL_CHANNELS_PAGE_DOWN -> {
+        zapChannel(-1, channels); true
+      }
+      else -> false
+    }
   }
 
   private data class CoreBundle(

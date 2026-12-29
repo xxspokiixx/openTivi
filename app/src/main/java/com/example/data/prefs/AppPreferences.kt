@@ -219,4 +219,6 @@ data class AppPreferences(
   // Multiview (TiviMate parity)
   val multiViewCorner: Int = 0,
   val lastMultiViewScreenSet: String = "",
+  val remoteBindingsJson: String = "",
+  val remoteInactivitySec: Int = 0,
 )

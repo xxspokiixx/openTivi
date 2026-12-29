@@ -63,6 +63,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -85,6 +88,12 @@ import com.example.data.prefs.BufferSizeOption
 import com.example.data.prefs.ChannelSortOrder
 import com.example.data.prefs.DecoderMode
 import com.example.data.prefs.PinInputMethod
+import com.example.data.prefs.PreferencesRepository
+import com.example.data.prefs.RemoteAction
+import com.example.data.prefs.RemoteBindings
+import com.example.data.prefs.RemoteContext
+import com.example.data.prefs.RemoteKey
+import com.example.data.prefs.RemoteKeys
 import com.example.data.prefs.PinUnlockDuration
 import com.example.data.prefs.PlayerEngine
 import com.example.ui.ActiveOverlay
@@ -129,6 +138,9 @@ fun SettingsDrawerOverlay(
   var showThresholdPicker by remember { mutableStateOf(false) }
   var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
+  var bindingContext by remember { mutableStateOf(RemoteContext.PLAYER) }
+  var captureTarget by remember { mutableStateOf<Pair<RemoteKey, RemoteAction>?>(null) }
+  val captureFocus = remember { FocusRequester() }
   val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
   var debridKey by remember { mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty()) }
   val paneFocus = remember { FocusRequester() }
@@ -569,6 +581,37 @@ fun SettingsDrawerOverlay(
                 val opts = listOf(5, 8, 12, 20)
                 prefsRepo.setInt("infoPanelTimeoutSec", opts[(opts.indexOf(prefs.infoPanelTimeoutSec) + 1) % opts.size])
               }
+              val customBindings = remember(prefs.remoteBindingsJson) { RemoteBindings.fromJson(prefs.remoteBindingsJson) }
+              TvSelectableRow(
+                "Key bindings",
+                valueText = if (bindingContext == RemoteContext.PLAYER) "Player" else "TV guide",
+                tag = "rc_ctx",
+              ) {
+                bindingContext = if (bindingContext == RemoteContext.PLAYER) RemoteContext.TV_GUIDE else RemoteContext.PLAYER
+              }
+              RemoteBindings.defaults(bindingContext).keys
+                .sortedWith(compareBy<RemoteKey> { it.keyCode }.thenBy { it.longPress })
+                .forEach { key ->
+                  val action = RemoteBindings.resolve(bindingContext, key.keyCode, key.scanCode, key.longPress, customBindings)
+                    ?: RemoteAction.IGNORE
+                  TvSelectableRow(
+                    RemoteKeys.displayName(key.keyCode, key.longPress),
+                    valueText = action.label,
+                    tag = "rc_bind_${bindingContext.id}_${key.keyCode}_${if (key.longPress) 1 else 0}",
+                  ) { captureTarget = key to action }
+                }
+              TvSelectableRow("Restore to defaults", tag = "rc_reset") {
+                prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, "")
+              }
+              TvSelectableRow(
+                "Stop playback when inactive",
+                valueText = if (prefs.remoteInactivitySec == 0) "Off" else "${prefs.remoteInactivitySec / 60} min",
+                tag = "rc_inactivity",
+              ) {
+                val opts = listOf(0, 300, 600, 1800)
+                prefsRepo.setInt(PreferencesRepository.KEY_REMOTE_INACTIVITY_SEC,
+                  opts[(opts.indexOf(prefs.remoteInactivitySec.coerceAtMost(1800)) + 1) % opts.size])
+              }
             }
           }
 
@@ -784,6 +827,44 @@ fun SettingsDrawerOverlay(
         TextButton(onClick = { showResetWatchTimeConfirm = false }) { Text(stringResource(R.string.cancel)) }
       },
     )
+  }
+
+  if (captureTarget != null) {
+    val (slot, currentAction) = captureTarget!!
+    AlertDialog(
+      onDismissRequest = { captureTarget = null },
+      title = { Text("Press a key on your remote control") },
+      text = {
+        Column {
+          Text("Assign '${currentAction.label}' (${RemoteKeys.displayName(slot.keyCode, slot.longPress)}) to a new key.")
+          Spacer(Modifier.height(8.dp))
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(56.dp)
+              .background(palette.panelBg)
+              .focusable()
+              .focusRequester(captureFocus)
+              .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val code = ev.nativeKeyEvent.keyCode
+                if (code == android.view.KeyEvent.KEYCODE_BACK) {
+                  captureTarget = null
+                  return@onPreviewKeyEvent true
+                }
+                val custom = RemoteBindings.fromJson(prefs.remoteBindingsJson).toMutableMap()
+                custom[RemoteKey(code, -1, slot.longPress)] = currentAction
+                prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, RemoteBindings.toJson(custom))
+                captureTarget = null
+                true
+              },
+            contentAlignment = Alignment.Center,
+          ) { Text("Press any key now", color = palette.accentLight) }
+        }
+      },
+      confirmButton = { TextButton(onClick = { captureTarget = null }) { Text(stringResource(R.string.cancel)) } },
+    )
+    LaunchedEffect(Unit) { runCatching { captureFocus.requestFocus() } }
   }
 }
 

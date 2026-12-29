@@ -112,6 +112,10 @@ class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
   private var isInPipState by mutableStateOf(false)
   private var videoBoundsRect: Rect? = null
+  override fun onUserInteraction() {
+    super.onUserInteraction()
+    viewModel.noteUserInteraction()
+  }
 
   // Multiview tiles host native surfaces that keep Android focus; handle DPAD at Activity level.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -180,6 +184,12 @@ class MainActivity : ComponentActivity() {
       }
     }
     return super.dispatchKeyEvent(event)
+  }
+
+  /** TiviMate-style long-press bindings (Hold OK / Hold Back / Hold Menu / Hold *). */
+  override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+    val action = viewModel.resolveRemoteAction(viewModel.remoteContext(), keyCode, true) ?: return super.onKeyLongPress(keyCode, event)
+    return viewModel.executeRemoteAction(action, viewModel.uiState.value.channels)
   }
 
   private val requestLocationPermissions = registerForActivityResult(
@@ -376,6 +386,26 @@ private fun TiviPlayerRoot(
     }
   }
 
+  // TiviMate "Stop playback when inactive": warn 1 min before stopping, then stop playback.
+  LaunchedEffect(prefs.remoteInactivitySec, session.isFullscreen) {
+    val timeoutMs = prefs.remoteInactivitySec * 1000L
+    if (timeoutMs <= 0L || !session.isFullscreen) return@LaunchedEffect
+    var warned = false
+    while (session.isFullscreen) {
+      delay(1000L)
+      val idleMs = android.os.SystemClock.elapsedRealtime() - viewModel.lastRemoteInteractionMs
+      if (idleMs >= timeoutMs + 60_000L) {
+        viewModel.playerController.stop()
+        viewModel.setFullscreen(false)
+        viewModel.showStatus("Playback stopped after inactivity")
+        break
+      } else if (idleMs >= timeoutMs && !warned) {
+        warned = true
+        viewModel.showStatus("Still watching?")
+      }
+    }
+  }
+
   LaunchedEffect(Unit) { viewModel.checkForUpdates() }
   LaunchedEffect(session.pendingInstallPath) {
     val path = session.pendingInstallPath
@@ -492,6 +522,8 @@ private fun TiviPlayerRoot(
       .onPreviewKeyEvent { keyEvent ->
         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
+        val bound = viewModel.resolveRemoteAction(viewModel.remoteContext(), code, false)
+        if (bound != null && viewModel.executeRemoteAction(bound, visibleChannels)) return@onPreviewKeyEvent true
         when (code) {
           KeyEvent.KEYCODE_MENU -> {
             // In fullscreen the player overlay owns MENU and toggles its OSD.
