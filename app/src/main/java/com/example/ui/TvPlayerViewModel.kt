@@ -1763,6 +1763,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   var lastRemoteInteractionMs: Long = android.os.SystemClock.elapsedRealtime()
   val remoteUiEvents = kotlinx.coroutines.flow.MutableSharedFlow<RemoteAction>(extraBufferCapacity = 16)
+  val holdScrollEvents = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Int, Int>>(extraBufferCapacity = 16)
+
+  fun emitHoldScroll(direction: Int, step: Int) {
+    holdScrollEvents.tryEmit(direction to step)
+  }
 
   fun noteUserInteraction() {
     lastRemoteInteractionMs = android.os.SystemClock.elapsedRealtime()

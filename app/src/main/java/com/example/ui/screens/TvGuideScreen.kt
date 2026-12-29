@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -213,12 +214,29 @@ fun TvGuideScreen(
   val slotWidthDp: Dp = 156.dp
   val gridScrollState = rememberScrollState()
   val guideDensity = LocalDensity.current
+  val channelListState = rememberLazyListState()
+  var fastScrollStep by remember { mutableStateOf(1) }
   LaunchedEffect(Unit) {
     viewModel.remoteUiEvents.collect { action ->
       if (action == com.example.data.prefs.RemoteAction.SCROLL_TO_NEXT_PROGRAMS) {
         val stepPx = with(guideDensity) { (slotWidthDp * 4).toPx().toInt() }
         gridScrollState.animateScrollTo((gridScrollState.value + stepPx).coerceAtMost(gridScrollState.maxValue))
       }
+    }
+  }
+  LaunchedEffect(Unit) {
+    viewModel.holdScrollEvents.collect { event ->
+      val (dir, step) = event
+      fastScrollStep = step
+      val target = (channelListState.firstVisibleItemIndex + dir * step)
+        .coerceIn(0, (visibleChannels.size - 1).coerceAtLeast(0))
+      channelListState.animateScrollToItem(target)
+    }
+  }
+  LaunchedEffect(fastScrollStep) {
+    if (fastScrollStep > 1) {
+      delay(700L)
+      fastScrollStep = 1
     }
   }
 
@@ -228,6 +246,14 @@ fun TvGuideScreen(
       .background(palette.windowBg),
   ) {
     val isWide = maxWidth >= 700.dp
+    if (fastScrollStep > 1) {
+      Text(
+        "×$fastScrollStep",
+        color = palette.accentLight,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+      )
+    }
 
     Row(modifier = Modifier.fillMaxSize()) {
       // Slide-in Groups Sidebar
@@ -485,6 +511,7 @@ fun TvGuideScreen(
           }
         } else {
           LazyColumn(
+            state = channelListState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
           ) {
             itemsIndexed(visibleChannels, key = { _, c -> c.id }) { index, channel ->

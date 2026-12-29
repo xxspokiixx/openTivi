@@ -220,9 +220,9 @@ class MainActivity : ComponentActivity() {
         s.activeOverlay == ActiveOverlay.None &&
         (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)
       ) {
-        val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) 1 else -1
+        val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
         val step = HoldGestures.scrollStep(event.eventTime - event.downTime)
-        viewModel.zapChannel(dir * step, ui.channels)
+        viewModel.emitHoldScroll(dir, step)
         return true
       }
     }
