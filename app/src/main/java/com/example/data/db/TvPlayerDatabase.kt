@@ -44,11 +44,21 @@ abstract class TvPlayerDatabase : RoomDatabase() {
           db.execSQL("UPDATE channels SET $column = substr($column, 1, 2048) WHERE length($column) > 2048")
         }
       }
+
+      override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+        for (column in listOf("url", "logo", "name", "customName", "tvgId", "tvgName", "catchupSource", "userTvgId")) {
+          connection.prepare("UPDATE channels SET $column = substr($column, 1, 2048) WHERE length($column) > 2048").use { it.step() }
+        }
+      }
     }
 
     private val MIGRATION_2_3 = object : Migration(2, 3) {
       override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE recordings ADD COLUMN failureReason TEXT NOT NULL DEFAULT ''")
+      }
+
+      override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+        connection.prepare("ALTER TABLE recordings ADD COLUMN failureReason TEXT NOT NULL DEFAULT ''").use { it.step() }
       }
     }
 
