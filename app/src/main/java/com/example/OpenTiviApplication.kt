@@ -14,6 +14,15 @@ class OpenTiviApplication : Application(), ImageLoaderFactory {
     runCatching { base.getSharedPreferences("ar.tvplayer.tv_preferences", Context.MODE_PRIVATE).all }
   }
 
+  override fun onCreate() {
+    super.onCreate()
+    // MediaCodec warm-up off the main thread; a failure flips force_sw_decoder for playback.
+    Thread({ com.example.player.CodecWarmup.warm(this) }, "codec-warmup").apply {
+      isDaemon = true
+      start()
+    }
+  }
+
   override fun newImageLoader(): ImageLoader {
     val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     val info = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }

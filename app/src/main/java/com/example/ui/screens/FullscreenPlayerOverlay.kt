@@ -153,6 +153,13 @@ fun FullscreenPlayerOverlay(
   val introEnd = if (progress.durationMs > 0L) minOf(session.introEndMs, progress.durationMs / 3) else 0L
   val showSkipIntroButton = session.isVodFullscreen && introEnd > 0L && !session.introSkipped &&
     progress.positionMs >= 1_000L && progress.positionMs < introEnd
+  val guardedSeek: (Long) -> Unit = { deltaMs ->
+    if (prefs.isTimeshiftEnabled && deltaMs < 0L && !viewModel.playerController.timeshiftBufferAvailable()) {
+      viewModel.showStatus("Timeshift buffer not ready")
+    } else {
+      viewModel.playerController.seekBy(deltaMs)
+    }
+  }
 
   BackHandler {
     when {
@@ -277,13 +284,11 @@ fun FullscreenPlayerOverlay(
         else prefs.skipStepFfSeconds * 1000L
         val rwMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwSeconds * 1000L)
         else prefs.skipStepRwSeconds * 1000L
-        fun seek(deltaMs: Long) {
-          if (prefs.isTimeshiftEnabled && deltaMs < 0L && !viewModel.playerController.timeshiftBufferAvailable()) {
-            viewModel.showStatus("Timeshift buffer not ready")
-            return
-          }
-          viewModel.playerController.seekBy(deltaMs)
-        }
+        val ffUpMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepFfUpSeconds * 1000L)
+        else prefs.skipStepFfUpSeconds * 1000L
+        val rwDownMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwDownSeconds * 1000L)
+        else prefs.skipStepRwDownSeconds * 1000L
+        val seek = guardedSeek
         interactionNonce++
         if (code == KeyEvent.KEYCODE_S && showSkipIntroButton && !drivingGuardActive) {
           viewModel.skipIntro()
@@ -319,7 +324,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
               if (prefs.useDownUpForVideoSeeking) {
-                seek(ffMs)
+                seek(ffUpMs)
               } else if (!session.isVodFullscreen) {
                 viewModel.zapChannel(1, visibleChannels)
               }
@@ -327,7 +332,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
               if (prefs.useDownUpForVideoSeeking) {
-                seek(-rwMs)
+                seek(-rwDownMs)
               } else if (!session.isVodFullscreen) {
                 viewModel.zapChannel(-1, visibleChannels)
               }
@@ -552,6 +557,9 @@ fun FullscreenPlayerOverlay(
               if (resBadge.isNotBlank()) OsDBadge(resBadge)
               if (audBadge.isNotBlank()) OsDBadge(audBadge)
             }
+            if (prefs.showBitrate && playback.videoBitrateKbps > 0) {
+              OsDBadge("${playback.videoBitrateKbps} kbps")
+            }
             playback.sleepRemainingMinutes?.let { mins ->
               OsDBadge(stringResource(R.string.sleep_timer_min_left, mins))
             }
@@ -607,7 +615,20 @@ fun FullscreenPlayerOverlay(
                 onValueChange = { viewModel.playerController.seekTo(it.toLong()) },
                 valueRange = 0f..progress.durationMs.toFloat().coerceAtLeast(1f),
                 colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onPreviewKeyEvent { ev ->
+                  if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                  when (ev.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                      guardedSeek(-prefs.skipStepTimeBarBackwardSeconds * 1000L)
+                      true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                      guardedSeek(prefs.skipStepTimeBarForwardSeconds * 1000L)
+                      true
+                    }
+                    else -> false
+                  }
+                },
               )
               Text(formatDurationMs(progress.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }

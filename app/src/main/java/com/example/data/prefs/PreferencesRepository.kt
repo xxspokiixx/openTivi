@@ -50,6 +50,7 @@ class PreferencesRepository(context: Context) {
       showInfoPanelAtBottom = prefs.getBoolean("showInfoPanelAtBottom", false),
       showBlackScreen = prefs.getBoolean("showBlackScreen", false),
       showVideoResolution = prefs.getBoolean("showVideoResolution", false),
+      showBitrate = prefs.getBoolean("showBitrate", false),
       stayOnTvGuideInPreview = prefs.getBoolean("stayOnTvGuideInPreview", true),
       stayOnSearchScreen = prefs.getBoolean("stayOnSearchScreen", false),
       isAnimatedTvGuidePreview = prefs.getBoolean("isAnimatedTvGuidePreview", true),
@@ -71,6 +72,7 @@ class PreferencesRepository(context: Context) {
       bufferSize = BufferSizeOption.entries.getOrElse(prefs.getInt("bufferSize", 0)) { BufferSizeOption.SMALL },
       audioDecoder = DecoderMode.entries.find { it.id == prefs.getString("audioDecoder", "hardware") } ?: DecoderMode.HARDWARE,
       videoDecoder = DecoderMode.entries.find { it.id == prefs.getString("videoDecoder", "hardware") } ?: DecoderMode.HARDWARE,
+      forceSwDecoder = prefs.getBoolean("force_sw_decoder", false),
       isAutoFrameRateEnabled = prefs.getBoolean("isAutoFrameRateEnabled", false),
       switchScreenRefreshRate = prefs.getBoolean("switchScreenRefreshRate", true),
       isAudioPassthroughEnabled = prefs.getBoolean("isAudioPassthroughEnabled", false),
@@ -112,6 +114,10 @@ class PreferencesRepository(context: Context) {
       useBackForQuickProgramsReturn = prefs.getBoolean("useBackForQuickProgramsReturn", true),
       skipStepFfSeconds = prefs.getInt("skipStepFfSeconds", 30),
       skipStepRwSeconds = prefs.getInt("skipStepRwSeconds", 10),
+      skipStepFfUpSeconds = prefs.getInt("skipStepFfUpSeconds", 30),
+      skipStepRwDownSeconds = prefs.getInt("skipStepRwDownSeconds", 10),
+      skipStepTimeBarForwardSeconds = prefs.getInt("skipStepTimeBarForwardSeconds", 30),
+      skipStepTimeBarBackwardSeconds = prefs.getInt("skipStepTimeBarBackwardSeconds", 10),
       parentalEnabled = prefs.getBoolean("parentalEnabled", false),
       pinHash = prefs.getString("pinHash", "") ?: "",
       pinInputMethod = PinInputMethod.entries.find { it.id == prefs.getString("pinInputMethod", "picker") } ?: PinInputMethod.PICKER,
@@ -122,6 +128,7 @@ class PreferencesRepository(context: Context) {
       requirePinForTvGuide = prefs.getBoolean("requirePinForTvGuide", false),
       requirePinForChannelOptions = prefs.getBoolean("requirePinForChannelOptions", false),
       requirePinForGroupOptions = prefs.getBoolean("requirePinForGroupOptions", false),
+      requirePinOnStart = prefs.getBoolean("requirePinOnStart", false),
       pinFailedAttempts = prefs.getInt("pinFailedAttempts", 0),
       pinLockoutUntilMs = prefs.getLong("pinLockoutUntilMs", 0L),
       recordingsFolder = prefs.getString("recordingsFolder", "") ?: "",
@@ -166,6 +173,13 @@ class PreferencesRepository(context: Context) {
       KEY_TIMESHIFT_CACHE_MB -> _state.value.copy(timeshiftMaxCacheMb = prefs.getInt(key, 256))
       KEY_AUTO_DELETE_DAYS -> _state.value.copy(autoDeleteRecordingsDays = prefs.getInt(key, 30))
       KEY_INCOGNITO -> _state.value.copy(isIncognitoEnabled = prefs.getBoolean(key, false))
+      "showBitrate" -> _state.value.copy(showBitrate = prefs.getBoolean(key, false))
+      "skipStepFfUpSeconds" -> _state.value.copy(skipStepFfUpSeconds = prefs.getInt(key, 30))
+      "skipStepRwDownSeconds" -> _state.value.copy(skipStepRwDownSeconds = prefs.getInt(key, 10))
+      "skipStepTimeBarForwardSeconds" -> _state.value.copy(skipStepTimeBarForwardSeconds = prefs.getInt(key, 30))
+      "skipStepTimeBarBackwardSeconds" -> _state.value.copy(skipStepTimeBarBackwardSeconds = prefs.getInt(key, 10))
+      "requirePinOnStart" -> _state.value.copy(requirePinOnStart = prefs.getBoolean(key, false))
+      "force_sw_decoder" -> _state.value.copy(forceSwDecoder = prefs.getBoolean(key, false))
       else -> loadFromPrefs()
     }
   }

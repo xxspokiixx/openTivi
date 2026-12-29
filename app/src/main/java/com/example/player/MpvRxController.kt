@@ -30,6 +30,7 @@ data class MpvRxSnapshot(
   val videoWidth: Int = 0,
   val videoHeight: Int = 0,
   val fps: Float = 0f,
+  val videoBitrateKbps: Int = 0,
   val errorMessage: String? = null,
   val audioTracks: List<TrackOption> = emptyList(),
   val videoTracks: List<TrackOption> = emptyList(),
@@ -77,7 +78,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
         return false
       }
       val hwdecMode = when {
-        prefs.videoDecoder == DecoderMode.SOFTWARE -> "no"
+        prefs.videoDecoder == DecoderMode.SOFTWARE || prefs.forceSwDecoder -> "no"
         prefs.mpvHwDec == "mediacodec-copy" -> "auto-copy-safe"
         else -> prefs.mpvHwDec
       }
@@ -101,6 +102,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
       instance.observeProperty("video-params/w", MPVLib.MpvFormat.MPV_FORMAT_INT64)
       instance.observeProperty("video-params/h", MPVLib.MpvFormat.MPV_FORMAT_INT64)
       instance.observeProperty("container-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+      instance.observeProperty("video-bitrate", MPVLib.MpvFormat.MPV_FORMAT_INT64)
       instance.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
       instance.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
       instance.observeProperty("track-list/count", MPVLib.MpvFormat.MPV_FORMAT_INT64)
@@ -217,7 +219,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     userPaused = false
     currentLoadedUrl = url
     pendingSeekOnLoadedSec = startSec
-    _snapshot.update { it.copy(isBuffering = true, errorMessage = null) }
+    _snapshot.update { it.copy(isBuffering = true, errorMessage = null, videoBitrateKbps = 0) }
     runCatching {
       instance.command(arrayOf("loadfile", url, "replace"))
       instance.setPropertyBoolean("pause", false)
@@ -362,6 +364,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
         "duration" -> _snapshot.update { it.copy(durationMs = (value * 1000L).coerceAtLeast(0L)) }
         "video-params/w" -> _snapshot.update { it.copy(videoWidth = value.toInt().coerceAtLeast(0)) }
         "video-params/h" -> _snapshot.update { it.copy(videoHeight = value.toInt().coerceAtLeast(0)) }
+        "video-bitrate" -> _snapshot.update { it.copy(videoBitrateKbps = (value / 1000L).toInt().coerceAtLeast(0)) }
         "track-list/count" -> refreshTrackList()
       }
     }

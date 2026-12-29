@@ -8,6 +8,11 @@
     native <methods>;
 }
 
+# Titan Ranger native library resolves JniHandler by name in JNI_OnLoad; removing it
+# aborts the process with "java_class == null in call to GetMethodID".
+-keep class com.titan.ranger.JniHandler { *; }
+-keep class com.titan.ranger.NativeJni { *; }
+
 # Media3 FFmpeg audio extension (called from libffmpegJNI.so)
 -keep,includedescriptorclasses class androidx.media3.decoder.ffmpeg.** {
     native <methods>;

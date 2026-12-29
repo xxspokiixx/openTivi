@@ -3,7 +3,8 @@ package com.example.data.repo
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import androidx.room.withTransaction
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import com.example.data.db.ChannelEntity
 import com.example.data.db.ChannelGroupEntity
 import com.example.data.db.EpisodeEntity
@@ -28,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,11 +38,16 @@ import java.io.File
 
 const val MIHOGAR_PLAYLIST_NAME = "Mi Hogar"
 const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
+const val MIHOGAR_PLAYLIST_TYPE = "MIHOGAR"
+const val MIHOGAR_PLAYLIST_URL = "mihogar://live"
+const val MIHOGAR_SYNC_STALE_MS = 30 * 60 * 1000L
 
 private fun capped(value: String?, max: Int = 2048): String? = value?.take(max)
 
 fun isMihogarPlaylist(playlist: PlaylistEntity): Boolean =
-  playlist.name == MIHOGAR_PLAYLIST_NAME || playlist.url.contains("mihogar.m3u", ignoreCase = true)
+  playlist.playlistType == MIHOGAR_PLAYLIST_TYPE ||
+    playlist.name == MIHOGAR_PLAYLIST_NAME ||
+    playlist.url.contains("mihogar", ignoreCase = true)
 
 class PlaylistRepository(
   private val context: Context,
@@ -102,80 +110,177 @@ class PlaylistRepository(
     }
   }
 
-  /** Refreshes the provider's SDK-proxied live channels; licenses are reissued every run. */
-  suspend fun syncMihogarLive(playlist: PlaylistEntity): Int = withContext(Dispatchers.IO) {
-    runCatching {
-      val live = com.example.titan.MihogarDirectClient.liveChannels()
-      if (live.isEmpty()) return@runCatching 0
-      var group = db.channelGroupDao().getByPlaylist(playlist.id).firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
-      if (group == null) {
-        val id = db.channelGroupDao().insert(
-          ChannelGroupEntity(playlistId = playlist.id, name = MIHOGAR_LIVE_GROUP, positionInPlaylist = 0)
-        )
-        group = db.channelGroupDao().getByPlaylist(playlist.id).first { it.id == id }
-      } else if (group.positionInPlaylist != 0) {
-        group = group.copy(positionInPlaylist = 0)
-        db.channelGroupDao().update(group)
-      }
-      val existing = db.channelDao().getTitanByPlaylist(playlist.id).associateBy { it.name }
-      val toInsert = mutableListOf<ChannelEntity>()
-      val toUpdate = mutableListOf<ChannelEntity>()
-      live.forEachIndexed { idx, ch ->
-        val enc = java.util.Base64.getUrlEncoder().withoutPadding()
-          .encodeToString(ch.license.toByteArray(Charsets.UTF_8))
-        val url = "titan://${ch.code}?lic=$enc"
-        val current = existing[ch.name]
-        if (current == null) {
-          toInsert.add(
-            ChannelEntity(
-              playlistId = playlist.id, groupId = group.id, name = capped(ch.name) ?: "Channel", url = capped(url) ?: "",
-              logo = capped(ch.logo), tvgChNo = idx + 1,
-              positionInPlaylist = 10000 + idx, positionInGroup = idx,
+  private val mihogarSyncLock = Mutex()
+
+  /** With a SQLiteDriver, Room 2.7's SupportSQLite `withTransaction` is unusable; use driver transactions. */
+  private suspend fun <R> inTransaction(block: suspend () -> R): R =
+    db.useWriterConnection { transactor -> transactor.immediateTransaction { block() } }
+
+  private fun mihogarGroupName(columnName: String): String = MIHOGAR_LIVE_GROUP
+
+  /**
+   * Refreshes the provider's live channels across every portal live column. Licenses are
+   * reissued on each run and removed channels are pruned. Serialized so startup, section open
+   * and manual refresh never race each other.
+   */
+  suspend fun syncMihogarLive(playlist: PlaylistEntity, force: Boolean = true): Int =
+    withContext(Dispatchers.IO) {
+      mihogarSyncLock.withLock {
+        runCatching {
+          val current = db.playlistDao().getById(playlist.id) ?: playlist
+          val now = System.currentTimeMillis()
+          if (!force && current.channelCount > 0 && now - current.lastUpdateTime in 0 until MIHOGAR_SYNC_STALE_MS) {
+            return@runCatching current.channelCount
+          }
+          com.example.titan.MihogarDirectClient.ensureInit(context)
+          val live = com.example.titan.MihogarDirectClient.liveChannels()
+          if (live.isEmpty()) return@runCatching 0
+          val orderedGroupNames = live.map { mihogarGroupName(it.group) }.distinct()
+          val existingGroups = db.channelGroupDao().getByPlaylist(current.id)
+          val existingByName = existingGroups.associateBy { it.name }
+          val toInsert = mutableListOf<ChannelEntity>()
+          val toUpdate = mutableListOf<ChannelEntity>()
+          var removed = 0
+          inTransaction {
+            val groupIds = HashMap<String, Long>()
+            orderedGroupNames.forEachIndexed { pos, name ->
+              val existing = existingByName[name]
+              val gid = if (existing != null) {
+                if (existing.positionInPlaylist != pos) {
+                  db.channelGroupDao().update(existing.copy(positionInPlaylist = pos))
+                }
+                existing.id
+              } else {
+                db.channelGroupDao().insert(
+                  ChannelGroupEntity(playlistId = current.id, name = name, positionInPlaylist = pos),
+                )
+              }
+              groupIds[name] = gid
+            }
+            existingGroups
+              .filter { it.name !in orderedGroupNames && !it.isCustom }
+              .forEach { db.channelGroupDao().deleteById(it.id) }
+
+            val existingChannels = db.channelDao().getTitanByPlaylist(current.id)
+            val byCode = existingChannels.associateBy { ch ->
+              ch.url.removePrefix("titan://").substringBefore("?")
+            }
+            val posInGroup = HashMap<String, Int>()
+            val liveCodes = HashSet<String>()
+            live.forEachIndexed { idx, ch ->
+              val groupName = mihogarGroupName(ch.group)
+              val gid = groupIds[groupName] ?: 0L
+              val groupPos = posInGroup[groupName] ?: 0
+              posInGroup[groupName] = groupPos + 1
+              val enc = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(ch.license.toByteArray(Charsets.UTF_8))
+              val url = "titan://${ch.code}?lic=$enc"
+              liveCodes += ch.code
+              val existing = byCode[ch.code]
+              if (existing == null) {
+                toInsert += ChannelEntity(
+                  playlistId = current.id, groupId = gid, name = capped(ch.name) ?: "Channel", url = capped(url) ?: "",
+                  logo = capped(ch.logo), tvgChNo = idx + 1,
+                  positionInPlaylist = idx + 1, positionInGroup = groupPos,
+                )
+              } else if (existing.url != url || existing.logo != ch.logo || existing.name != ch.name ||
+                existing.groupId != gid || existing.positionInPlaylist != idx + 1 ||
+                existing.positionInGroup != groupPos || existing.tvgChNo != idx + 1
+              ) {
+                toUpdate += existing.copy(
+                  groupId = gid, name = capped(ch.name) ?: existing.name, url = capped(url) ?: existing.url,
+                  logo = capped(ch.logo), tvgChNo = idx + 1,
+                  positionInPlaylist = idx + 1, positionInGroup = groupPos,
+                )
+              }
+            }
+            if (toInsert.isNotEmpty()) db.channelDao().insertAll(toInsert)
+            if (toUpdate.isNotEmpty()) db.channelDao().updateAll(toUpdate)
+            existingChannels
+              .filter { it.url.removePrefix("titan://").substringBefore("?") !in liveCodes }
+              .forEach {
+                removed++
+                db.channelDao().deleteById(it.id)
+              }
+            db.playlistDao().update(
+              current.copy(
+                name = MIHOGAR_PLAYLIST_NAME,
+                url = MIHOGAR_PLAYLIST_URL,
+                playlistType = MIHOGAR_PLAYLIST_TYPE,
+                includeTvChannels = true,
+                includeVod = false,
+                userAgent = current.userAgent.ifBlank { "Mozilla/5.0" },
+                channelCount = live.size,
+                lastUpdateTime = now,
+                lastUpdateSuccess = true,
+              ),
             )
-          )
-        } else if (current.url != url || current.logo != ch.logo) {
-          toUpdate.add(current.copy(url = url, logo = ch.logo))
+          }
+          Log.i("MihogarLive", "synced=${live.size} groups=${orderedGroupNames.size} added=${toInsert.size} updated=${toUpdate.size} removed=$removed")
+          live.size
+        }.getOrElse {
+          Log.e("MihogarLive", "sync failed", it)
+          0
         }
       }
-      db.withTransaction {
-        if (toInsert.isNotEmpty()) db.channelDao().insertAll(toInsert)
-        if (toUpdate.isNotEmpty()) db.channelDao().updateAll(toUpdate)
-      }
-      Log.i("MihogarLive", "synced=${live.size} added=${toInsert.size} updated=${toUpdate.size}")
-      toInsert.size
-    }.getOrElse {
-      Log.e("MihogarLive", "sync failed", it)
-      0
     }
-  }
 
-  /** Imports the bundled Mi Hogar M3U once, reusing the normal M3U sync path. */
+  /**
+   * Keeps the Mi Hogar playlist alive without any bundled M3U. Legacy installs that still point
+   * at mihogar.m3u are migrated: their scraped channels/groups are dropped and replaced by the
+   * portal's live lineup, then refreshed automatically by startup and section opens.
+   */
   suspend fun ensureMiHogarPlaylist(): Result<PlaylistEntity> = withContext(Dispatchers.IO) {
     runCatching {
-      db.playlistDao().getAll().firstOrNull { isMihogarPlaylist(it) }?.let { existing ->
-        if (existing.userAgent.isBlank()) {
-          val fixed = existing.copy(userAgent = "Mozilla/5.0")
-          db.playlistDao().update(fixed)
-          syncMihogarLive(fixed)
-          return@runCatching fixed
+      val existing = db.playlistDao().getAll().firstOrNull { isMihogarPlaylist(it) }
+      var needsSync = false
+      val playlist = if (existing == null) {
+        val id = db.playlistDao().insert(
+          PlaylistEntity(
+            name = MIHOGAR_PLAYLIST_NAME,
+            url = MIHOGAR_PLAYLIST_URL,
+            playlistType = MIHOGAR_PLAYLIST_TYPE,
+            includeTvChannels = true,
+            includeVod = false,
+            userAgent = "Mozilla/5.0",
+          ),
+        )
+        needsSync = true
+        db.playlistDao().getById(id) ?: PlaylistEntity(
+          id = id, name = MIHOGAR_PLAYLIST_NAME, url = MIHOGAR_PLAYLIST_URL,
+          playlistType = MIHOGAR_PLAYLIST_TYPE, userAgent = "Mozilla/5.0",
+        )
+      } else {
+        val legacy = existing.playlistType != MIHOGAR_PLAYLIST_TYPE ||
+          existing.url.contains("mihogar.m3u", ignoreCase = true)
+        if (legacy) {
+          inTransaction {
+            db.channelDao().deleteByPlaylist(existing.id)
+            db.channelGroupDao().deleteSyncedByPlaylist(existing.id)
+            db.vodDao().deleteMoviesByPlaylist(existing.id)
+            db.vodDao().deleteMovieCategoriesByPlaylist(existing.id)
+            db.playlistDao().update(
+              existing.copy(
+                name = MIHOGAR_PLAYLIST_NAME,
+                url = MIHOGAR_PLAYLIST_URL,
+                playlistType = MIHOGAR_PLAYLIST_TYPE,
+                includeTvChannels = true,
+                includeVod = false,
+                userAgent = existing.userAgent.ifBlank { "Mozilla/5.0" },
+                channelCount = 0,
+                lastUpdateTime = 0L,
+              ),
+            )
+          }
+          runCatching { File(context.filesDir, "mihogar.m3u").delete() }
+          Log.i("MihogarLive", "migrated legacy M3U playlist id=${existing.id}")
+          needsSync = true
         }
-        return@runCatching existing
+        db.playlistDao().getById(existing.id) ?: existing
       }
-      // The bundled catalog uses direct HLS URLs, so there are no expiring tokens to refresh.
-      val text = context.assets.open("mihogar.m3u").bufferedReader().use { it.readText() }
-      val file = File(context.filesDir, "mihogar.m3u")
-      file.writeText(text)
-      val imported = addM3uPlaylist(
-        name = MIHOGAR_PLAYLIST_NAME,
-        urlOrUri = Uri.fromFile(file).toString(),
-        epgUrl = "",
-        isLocal = true,
-      ).getOrThrow()
-      // These stream hosts reject the default VLC user-agent with HTTP 403.
-      val withUa = imported.copy(userAgent = "Mozilla/5.0")
-      db.playlistDao().update(withUa)
-      syncMihogarLive(withUa)
-      withUa
+      if (needsSync || playlist.channelCount == 0) syncMihogarLive(playlist, force = true)
+      else syncMihogarLive(playlist, force = false)
+      db.playlistDao().getById(playlist.id) ?: playlist
     }
   }
 
@@ -212,30 +317,34 @@ class PlaylistRepository(
 
   suspend fun updatePlaylist(playlist: PlaylistEntity): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
-      if (playlist.playlistType == "XTREAM") {
-        syncXtreamPlaylist(playlist)
-      } else {
-        syncM3uPlaylist(playlist)
+      when {
+        isMihogarPlaylist(playlist) -> {
+          syncMihogarLive(playlist, force = true)
+          Unit
+        }
+        playlist.playlistType == "XTREAM" -> syncXtreamPlaylist(playlist)
+        else -> syncM3uPlaylist(playlist)
       }
     }
   }
 
-  suspend fun syncMihogarLivePlaylists() {
-    db.playlistDao().getAll().filter { isMihogarPlaylist(it) }.forEach { syncMihogarLive(it) }
+  /** Portal live refresh for every Mi Hogar playlist; `force=false` honors the staleness window. */
+  suspend fun syncMihogarLivePlaylists(force: Boolean = true) {
+    db.playlistDao().getAll().filter { isMihogarPlaylist(it) }.forEach { syncMihogarLive(it, force) }
   }
 
-  suspend fun updateAllPlaylists(): Result<Int> = withContext(Dispatchers.IO) {
+  suspend fun updateAllPlaylists(mihogarForce: Boolean = true): Result<Int> = withContext(Dispatchers.IO) {
     runCatching {
       val list = db.playlistDao().getAll().filter { it.isEnabled }
       list.forEach { playlist ->
-        if (playlist.playlistType == "XTREAM") {
-          syncXtreamPlaylist(playlist)
-        } else {
-          syncM3uPlaylist(playlist)
+        when {
+          isMihogarPlaylist(playlist) -> Unit // refreshed below from the live portal
+          playlist.playlistType == "XTREAM" -> syncXtreamPlaylist(playlist)
+          else -> syncM3uPlaylist(playlist)
         }
       }
       // M3U sync deletes stale channels/groups, including the titan:// live set.
-      syncMihogarLivePlaylists()
+      syncMihogarLivePlaylists(force = mihogarForce)
       list.size
     }
   }
@@ -262,7 +371,7 @@ class PlaylistRepository(
 
     val effectiveTvgUrl = playlist.tvgUrl.ifBlank { parsed.headerTvgUrls.firstOrNull().orEmpty() }
     // Atomic replace: never expose an empty catalog between delete and reinsert.
-    db.withTransaction {
+    inTransaction {
     db.channelDao().deleteByPlaylist(playlist.id)
     db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
     db.vodDao().deleteMoviesByPlaylist(playlist.id)
@@ -371,7 +480,7 @@ class PlaylistRepository(
       return
     }
 
-    db.withTransaction {
+    inTransaction {
     db.channelDao().deleteByPlaylist(playlist.id)
     db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
     db.vodDao().deleteMoviesByPlaylist(playlist.id)

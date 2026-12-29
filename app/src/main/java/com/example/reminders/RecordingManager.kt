@@ -67,6 +67,7 @@ class RecordingManager(
     val job = scope.launch {
       var outStream: OutputStream? = null
       var outPath = ""
+      val nowSec = System.currentTimeMillis() / 1000L
       try {
         val safeName = recording.programTitle
           .replace(Regex("[^A-Za-z0-9_.-]"), "_")
@@ -113,13 +114,22 @@ class RecordingManager(
           }
           val buffer = ByteArray(16 * 1024)
           val stopMs = recording.stopSeconds * 1000L
-          while (System.currentTimeMillis() < stopMs) {
+          // "Save catch-up": an archive recording started in the past ends at EOF or program length,
+          // not when the wall clock passes an already elapsed stop time.
+          val isCatchup = recording.startSeconds < nowSec - 60L
+          val catchupLengthMs = (recording.stopSeconds - recording.startSeconds).coerceAtLeast(60L) * 1000L
+          val startedWallMs = System.currentTimeMillis()
+          while (true) {
+            if (isCatchup) {
+              if (System.currentTimeMillis() - startedWallMs >= catchupLengthMs) break
+            } else if (System.currentTimeMillis() >= stopMs) break
             val read = input.read(buffer)
             if (read == -1) break
             outStream.write(buffer, 0, read)
           }
         }
         db.userActivityDao().updateRecordingStatus(recording.id, "COMPLETED", outPath)
+        if (recording.repeatDaily) scheduleNextDaily(recording)
       } catch (e: Exception) {
         val current = db.userActivityDao().getRecording(recording.id)
         if (current?.status == "RECORDING") {
@@ -142,6 +152,23 @@ class RecordingManager(
         db.userActivityDao().updateRecordingStatus(recordingId, nextStatus, rec.filePath)
       }
     }
+  }
+
+  /** "Record every episode": schedule the next daily occurrence after a repeating recording ends. */
+  private suspend fun scheduleNextDaily(recording: RecordingEntity) {
+    val next = RecordingEntity(
+      channelId = recording.channelId,
+      channelName = recording.channelName,
+      programTitle = recording.programTitle,
+      programDesc = recording.programDesc,
+      streamUrl = recording.streamUrl,
+      startSeconds = recording.startSeconds + 86_400L,
+      stopSeconds = recording.stopSeconds + 86_400L,
+      status = "SCHEDULED",
+      repeatDaily = true,
+    )
+    val id = db.userActivityDao().insertRecording(next)
+    scheduleRecordingAlarm(next.copy(id = id))
   }
 
   private fun scheduleRecordingAlarm(recording: RecordingEntity) {

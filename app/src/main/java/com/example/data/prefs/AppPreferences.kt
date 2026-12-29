@@ -116,6 +116,7 @@ data class AppPreferences(
   val showInfoPanelAtBottom: Boolean = false,
   val showBlackScreen: Boolean = false,
   val showVideoResolution: Boolean = false,
+  val showBitrate: Boolean = false,
   val stayOnTvGuideInPreview: Boolean = true,
   val stayOnSearchScreen: Boolean = false,
   val isAnimatedTvGuidePreview: Boolean = true,
@@ -141,6 +142,7 @@ data class AppPreferences(
   val bufferSize: BufferSizeOption = BufferSizeOption.SMALL,
   val audioDecoder: DecoderMode = DecoderMode.HARDWARE,
   val videoDecoder: DecoderMode = DecoderMode.HARDWARE,
+  val forceSwDecoder: Boolean = false,
   val isAutoFrameRateEnabled: Boolean = false,
   val switchScreenRefreshRate: Boolean = true,
   val isAudioPassthroughEnabled: Boolean = false,
@@ -186,6 +188,10 @@ data class AppPreferences(
   val useBackForQuickProgramsReturn: Boolean = true,
   val skipStepFfSeconds: Int = 30,
   val skipStepRwSeconds: Int = 10,
+  val skipStepFfUpSeconds: Int = 30,
+  val skipStepRwDownSeconds: Int = 10,
+  val skipStepTimeBarForwardSeconds: Int = 30,
+  val skipStepTimeBarBackwardSeconds: Int = 10,
 
   // Parental Controls
   val parentalEnabled: Boolean = false,
@@ -198,6 +204,7 @@ data class AppPreferences(
   val requirePinForTvGuide: Boolean = false,
   val requirePinForChannelOptions: Boolean = false,
   val requirePinForGroupOptions: Boolean = false,
+  val requirePinOnStart: Boolean = false,
   val pinFailedAttempts: Int = 0,
   val pinLockoutUntilMs: Long = 0L,
 

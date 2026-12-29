@@ -486,6 +486,9 @@ fun SettingsDrawerOverlay(
               TvSwitchRow(stringResource(R.string.show_media_properties), checked = prefs.showMediaPropertiesInInfoPanel, tag = "app_media_props") {
                 prefsRepo.setBoolean("showMediaPropertiesInInfoPanel", it)
               }
+              TvSwitchRow("Show bitrate", checked = prefs.showBitrate, tag = "app_bitrate") {
+                prefsRepo.setBoolean("showBitrate", it)
+              }
               TvSwitchRow(stringResource(R.string.show_all_channels_category), checked = prefs.showAllChannels, tag = "app_all_ch") {
                 prefsRepo.setBoolean("showAllChannels", it)
               }
@@ -626,6 +629,38 @@ fun SettingsDrawerOverlay(
                 val opts = listOf(5, 10, 15, 30, 60)
                 prefsRepo.setInt("skipStepRwSeconds", opts[(opts.indexOf(prefs.skipStepRwSeconds) + 1) % opts.size])
               }
+              TvSelectableRow(
+                "Skip step for FF and Up buttons",
+                valueText = "${prefs.skipStepFfUpSeconds}s",
+                tag = "rc_ff_up_step",
+              ) {
+                val opts = listOf(10, 15, 30, 60, 120)
+                prefsRepo.setInt("skipStepFfUpSeconds", opts[(opts.indexOf(prefs.skipStepFfUpSeconds) + 1) % opts.size])
+              }
+              TvSelectableRow(
+                "Skip step for RW and Down buttons",
+                valueText = "${prefs.skipStepRwDownSeconds}s",
+                tag = "rc_rw_down_step",
+              ) {
+                val opts = listOf(5, 10, 15, 30, 60)
+                prefsRepo.setInt("skipStepRwDownSeconds", opts[(opts.indexOf(prefs.skipStepRwDownSeconds) + 1) % opts.size])
+              }
+              TvSelectableRow(
+                "Skip step for time bar (forward)",
+                valueText = "${prefs.skipStepTimeBarForwardSeconds}s",
+                tag = "rc_timebar_fwd_step",
+              ) {
+                val opts = listOf(10, 15, 30, 60, 120)
+                prefsRepo.setInt("skipStepTimeBarForwardSeconds", opts[(opts.indexOf(prefs.skipStepTimeBarForwardSeconds) + 1) % opts.size])
+              }
+              TvSelectableRow(
+                "Skip step for time bar (backward)",
+                valueText = "${prefs.skipStepTimeBarBackwardSeconds}s",
+                tag = "rc_timebar_back_step",
+              ) {
+                val opts = listOf(5, 10, 15, 30, 60)
+                prefsRepo.setInt("skipStepTimeBarBackwardSeconds", opts[(opts.indexOf(prefs.skipStepTimeBarBackwardSeconds) + 1) % opts.size])
+              }
               TvSelectableRow(stringResource(R.string.osd_timeout), valueText = "${prefs.infoPanelTimeoutSec}s", tag = "rc_osd_timeout") {
                 val opts = listOf(5, 8, 12, 20)
                 prefsRepo.setInt("infoPanelTimeoutSec", opts[(opts.indexOf(prefs.infoPanelTimeoutSec) + 1) % opts.size])
@@ -712,6 +747,9 @@ fun SettingsDrawerOverlay(
               }
               TvSwitchRow(stringResource(R.string.require_pin_group_options), checked = prefs.requirePinForGroupOptions, tag = "par_req_grp") {
                 prefsRepo.setBoolean("requirePinForGroupOptions", it)
+              }
+              TvSwitchRow("PIN on app start", checked = prefs.requirePinOnStart, tag = "par_req_start") {
+                prefsRepo.setBoolean("requirePinOnStart", it)
               }
               OutlinedTextField(
                 value = debridKey,

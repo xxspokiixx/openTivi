@@ -48,6 +48,7 @@ fun VideoPlayerSurface(
   mpvController: MpvRxController? = null,
   prefs: AppPreferences = AppPreferences(),
   onErrorBack: (() -> Unit)? = null,
+  zOrderMediaOverlay: Boolean = false,
 ) {
   val palette = LocalTvPalette.current
   val aspectModifier = when (displayMode) {
@@ -71,6 +72,8 @@ fun VideoPlayerSurface(
               ViewGroup.LayoutParams.MATCH_PARENT,
               ViewGroup.LayoutParams.MATCH_PARENT,
             )
+            // Multiview tiles need native surface z-ordering above sibling surface views.
+            if (zOrderMediaOverlay) setZOrderMediaOverlay(true)
             mpvController.attachSurfaceView(this, prefs)
           }
         },
@@ -93,6 +96,9 @@ fun VideoPlayerSurface(
               ViewGroup.LayoutParams.MATCH_PARENT,
             )
             this.player = player
+            if (zOrderMediaOverlay) {
+              (videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
+            }
           }
         },
         update = { view ->

@@ -23,6 +23,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
@@ -74,6 +75,7 @@ data class PlaybackUiState(
   val audioCodec: String = "",
   val audioChannels: Int = 0,
   val videoFrameRate: Float = 0f,
+  val videoBitrateKbps: Int = 0,
   val playbackSpeed: Float = 1.0f,
   val displayMode: DisplayMode = DisplayMode.NORMAL,
   val errorMessage: String? = null,
@@ -125,6 +127,8 @@ class PlayerController(private val context: Context) {
   private var sleepJob: Job? = null
   private var lastPrefs: AppPreferences? = null
   private var retriedFallbackUrlFor: String? = null
+  private var retriedSwDecoderFor: String? = null
+  private var forceSoftwareDecoderActive = false
 
   init {
     DrivingGuard.start(context)
@@ -145,6 +149,7 @@ class PlayerController(private val context: Context) {
             videoWidth = snap.videoWidth,
             videoHeight = snap.videoHeight,
             videoFrameRate = snap.fps,
+            videoBitrateKbps = snap.videoBitrateKbps,
             errorMessage = snap.errorMessage,
             audioTracks = snap.audioTracks,
             videoTracks = snap.videoTracks,
@@ -167,7 +172,8 @@ class PlayerController(private val context: Context) {
       lastPrefs?.bufferSize == prefs.bufferSize &&
       lastPrefs?.videoDecoder == prefs.videoDecoder &&
       lastPrefs?.isTunneledPlaybackEnabled == prefs.isTunneledPlaybackEnabled &&
-      lastPrefs?.userAgent == prefs.userAgent
+      lastPrefs?.userAgent == prefs.userAgent &&
+      lastPrefs?.forceSwDecoder == prefs.forceSwDecoder
     ) {
       return existing
     }
@@ -277,6 +283,12 @@ class PlayerController(private val context: Context) {
     val renderersFactory = DefaultRenderersFactory(context)
       .setExtensionRendererMode(extensionMode)
       .setEnableDecoderFallback(true)
+      .experimentalSetEnableMediaCodecVideoRendererPrewarming(true)
+    if (prefs.videoDecoder == DecoderMode.SOFTWARE || prefs.audioDecoder == DecoderMode.SOFTWARE ||
+      prefs.forceSwDecoder || forceSoftwareDecoderActive
+    ) {
+      renderersFactory.setMediaCodecSelector(MediaCodecSelector.PREFER_SOFTWARE)
+    }
 
     val trackSelector = DefaultTrackSelector(context)
     if (prefs.isTunneledPlaybackEnabled || prefs.selectSurroundAudioTrackByDefault) {
@@ -339,6 +351,28 @@ class PlayerController(private val context: Context) {
               val httpErr = error.cause as? HttpDataSource.InvalidResponseCodeException
               val curUrl = _uiState.value.currentUrl
               val prefsForRetry = lastPrefs
+              // TiviMate force_sw_decoder fallback: retry once with software decoders when MediaCodec fails.
+              val decoderFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+              if (decoderFailure && prefsForRetry != null && retriedSwDecoderFor != curUrl) {
+                retriedSwDecoderFor = curUrl
+                forceSoftwareDecoderActive = true
+                runCatching {
+                  context.getSharedPreferences("ar.tvplayer.tv_preferences", Context.MODE_PRIVATE)
+                    .edit().putBoolean("force_sw_decoder", true).apply()
+                }
+                Log.w("PlayerController", "Decoder failure ${error.errorCodeName}; retrying with software decoder")
+                val title = _uiState.value.currentTitle
+                val pos = _progress.value.positionMs
+                scope.launch {
+                  playMediaInternal(curUrl, title, prefsForRetry.copy(forceSwDecoder = true), pos, isFallbackRetry = true)
+                }
+                return
+              }
               if (httpErr != null && httpErr.responseCode == 404 && prefsForRetry != null && retriedFallbackUrlFor != curUrl) {
                 val altUrl = when {
                   curUrl.endsWith(".ts", ignoreCase = true) -> curUrl.dropLast(3) + ".m3u8"
@@ -379,6 +413,7 @@ class PlayerController(private val context: Context) {
     var activeCodec = ""
     var activeChannels = 0
     var activeFps = 0f
+    var activeBitrateKbps = 0
 
     for (group in tracks.groups) {
       for (i in 0 until group.length) {
@@ -406,6 +441,9 @@ class PlayerController(private val context: Context) {
             if (selected && format.frameRate > 0f) {
               activeFps = format.frameRate
             }
+            if (selected && format.bitrate > 0) {
+              activeBitrateKbps = (format.bitrate + 500) / 1000
+            }
           }
           C.TRACK_TYPE_TEXT -> {
             val label = listOf(format.label, format.language?.uppercase())
@@ -427,6 +465,7 @@ class PlayerController(private val context: Context) {
         audioCodec = activeCodec,
         audioChannels = activeChannels,
         videoFrameRate = activeFps,
+        videoBitrateKbps = activeBitrateKbps,
       )
     }
   }
@@ -467,6 +506,7 @@ class PlayerController(private val context: Context) {
         errorMessage = null,
         videoWidth = 0,
         videoHeight = 0,
+        videoBitrateKbps = 0,
       )
     }
 

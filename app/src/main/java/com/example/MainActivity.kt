@@ -888,7 +888,10 @@ private fun TiviPlayerRoot(
         pendingAction = overlay.onVerifiedAction,
         errorMessage = session.pinErrorMessage,
         onSubmit = { pin, mode, act -> viewModel.submitPin(pin, mode, act) },
-        onDismiss = { viewModel.closeOverlay() },
+        // The startup PIN gate must not be dismissible.
+        onDismiss = {
+          if (overlay.onVerifiedAction != com.example.ui.PendingPinAction.UNLOCK_START) viewModel.closeOverlay()
+        },
       )
     }
 

@@ -183,6 +183,7 @@ enum class PendingPinAction {
   PLAY_BLOCKED_CHANNEL,
   SETUP_PIN,
   CHANGE_PIN,
+  UNLOCK_START,
 }
 
 data class TvUiSessionState(
@@ -208,6 +209,7 @@ data class TvUiSessionState(
   val currentMovieId: Long = -1L,
   val currentEpisodeId: Long = -1L,
   val currentSeriesId: Long = -1L,
+  val currentRecordingId: Long = -1L,
   val hasNextEpisode: Boolean = false,
   val introEndMs: Long = 0L,
   val introSkipped: Boolean = false,
@@ -401,6 +403,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       sessionState.update { it.copy(playlistsLoaded = true) }
     }
     viewModelScope.launch {
+      // TiviMate "PIN on app start": gate the session before any content is shown.
+      delay(120L)
+      val p = prefsRepo.current
+      if (p.parentalEnabled && p.requirePinOnStart && p.pinHash.isNotBlank() &&
+        !sessionState.value.isSessionPinUnlocked
+      ) {
+        requestPinFor(PendingPinAction.UNLOCK_START, "Enter PIN", PinDialogMode.VERIFY)
+      }
+    }
+    viewModelScope.launch {
       // Warm a bounded set of images so the first section render is instant.
       delay(300L)
       if (lowRamDevice) return@launch
@@ -428,12 +440,19 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       val nowMs = System.currentTimeMillis()
       val minIntervalMs = if (lowRamDevice) 12 * 60 * 60 * 1000L else 0L
       if (nowMs - prefsRepo.lastPlaylistSyncMs() < minIntervalMs) {
-        runCatching { playlistRepo.syncMihogarLivePlaylists() }
+        runCatching { playlistRepo.syncMihogarLivePlaylists(force = false) }
         return@launch
       }
-      runCatching { playlistRepo.updateAllPlaylists() }
+      runCatching { playlistRepo.updateAllPlaylists(mihogarForce = false) }
         .onSuccess { prefsRepo.setLastPlaylistSyncMs(nowMs) }
         .onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      // Mi Hogar live lineup refreshes automatically while the app stays open.
+      while (isActive) {
+        delay(30 * 60 * 1000L)
+        runCatching { playlistRepo.syncMihogarLivePlaylists(force = false) }
+      }
     }
     viewModelScope.launch {
       playlistRepo.ensureXtreamEpgSources()
@@ -535,8 +554,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       return@launch
     }
 
-    val prev = sessionState.value.playingChannelId.takeIf { it > 0L && it != channel.id }
-      ?: sessionState.value.previousChannelId
+    val prevState = sessionState.value
+    if (prevState.currentRecordingId > 0L) {
+      db.userActivityDao().updateRecordingProgress(prevState.currentRecordingId, playerController.uiState.value.positionMs)
+    }
+    val prev = prevState.playingChannelId.takeIf { it > 0L && it != channel.id }
+      ?: prevState.previousChannelId
     sessionState.update {
       it.copy(
         selectedChannelId = channel.id,
@@ -544,6 +567,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         previousChannelId = prev,
         isFullscreen = goFullscreen || it.isFullscreen,
         isVodFullscreen = false,
+        currentRecordingId = -1L,
       )
     }
 
@@ -870,6 +894,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         db.vodDao().updateMovieProgress(state.currentMovieId, pb.positionMs, pb.durationMs, System.currentTimeMillis())
       } else if (state.currentEpisodeId > 0L) {
         db.vodDao().updateEpisodeProgress(state.currentEpisodeId, pb.positionMs, pb.durationMs)
+      } else if (state.currentRecordingId > 0L) {
+        db.userActivityDao().updateRecordingProgress(state.currentRecordingId, pb.positionMs)
       }
     }
     playerController.stop()
@@ -880,6 +906,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         currentSeriesId = -1L,
+        currentRecordingId = -1L,
         hasNextEpisode = false,
         introEndMs = 0L,
         introSkipped = false,
@@ -1347,6 +1374,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
               }
               PendingPinAction.CHANGE_PIN -> requestPinFor(PendingPinAction.SETUP_PIN, "Enter new PIN", PinDialogMode.CHANGE_EXISTING)
               PendingPinAction.SETUP_PIN -> Unit
+              PendingPinAction.UNLOCK_START -> Unit
             }
           }
           is PinVerifyResult.Invalid -> {
@@ -1497,6 +1525,13 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  /** Called when opening Mi Hogar: refreshes the portal lineup when the cached copy is stale. */
+  fun refreshMihogarIfStale() {
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { playlistRepo.syncMihogarLivePlaylists(force = false) }
+    }
+  }
+
   fun deletePlaylist(playlistId: Long) {
     viewModelScope.launch {
       playlistRepo.deletePlaylist(playlistId)
@@ -1587,13 +1622,20 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     repeatDaily: Boolean = false,
   ) {
     viewModelScope.launch {
+      val fullChannel = db.channelDao().getById(channel.id) ?: channel
       val adjStart = startSec - prefsRepo.current.recordingBeforeMinutes * 60L
       val adjStop = stopSec + prefsRepo.current.recordingAfterMinutes * 60L
+      val nowSec = System.currentTimeMillis() / 1000L
+      // "Save catch-up": a past program with a catch-up source records from the archive URL.
+      val catchupUrl = if (startSec < nowSec - 60L) {
+        com.example.player.CatchupHelper.buildUrl(fullChannel.catchupSource, startSec, stopSec)
+      } else null
+      val sourceUrl = catchupUrl ?: fullUrlFor(channel)
       val entity = RecordingEntity(
         channelId = channel.id,
         channelName = channel.displayName,
         programTitle = programTitle.ifBlank { channel.displayName },
-        streamUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(channel), prefsRepo.current.udpProxy),
+        streamUrl = playlistRepo.rewriteUdpProxy(sourceUrl, prefsRepo.current.udpProxy),
         startSeconds = adjStart,
         stopSeconds = adjStop.coerceAtLeast(adjStart + 60L),
         status = "SCHEDULED",
@@ -1602,7 +1644,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       val id = db.userActivityDao().insertRecording(entity)
       val inserted = entity.copy(id = id)
       recordingManager.startOrScheduleRecording(inserted)
-      showStatus(if (adjStart <= System.currentTimeMillis() / 1000L + 5L) "Recording started" else "Recording scheduled")
+      showStatus(
+        if (adjStart <= System.currentTimeMillis() / 1000L + 5L) "Recording started" else "Recording scheduled",
+      )
     }
   }
 
@@ -1622,7 +1666,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       return
     }
     sessionState.update {
-      it.copy(isVodFullscreen = true, isFullscreen = true, currentVodTitle = rec.programTitle)
+      it.copy(
+        isVodFullscreen = true,
+        isFullscreen = true,
+        currentVodTitle = rec.programTitle,
+        currentRecordingId = rec.id,
+        currentMovieId = -1L,
+        currentEpisodeId = -1L,
+        currentSeriesId = -1L,
+        hasNextEpisode = false,
+      )
     }
     playerController.playMedia(Uri.fromFile(file).toString(), rec.programTitle, prefsRepo.current, rec.lastPlayedPositionMs)
   }

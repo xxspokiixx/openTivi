@@ -47,9 +47,11 @@ fun MiHogarScreen(
   // Later explicit taps on "All channels" must stay honored.
   var needsDefault by remember { mutableStateOf(true) }
   LaunchedEffect(playlist?.id) {
+    viewModel.refreshMihogarIfStale()
     if (!needsDefault) return@LaunchedEffect
     needsDefault = false
     val live = groups.firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
+      ?: groups.minByOrNull { it.positionInPlaylist }
     if (playlist != null && live != null) {
       viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(live.id))
     }

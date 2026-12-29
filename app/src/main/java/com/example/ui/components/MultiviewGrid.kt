@@ -403,6 +403,7 @@ private fun MultiviewTile(
       engine = engine,
       mpvController = mpvController,
       prefs = prefs,
+      zOrderMediaOverlay = true,
       modifier = Modifier.fillMaxSize(),
     )
 

@@ -446,7 +446,7 @@ fun CustomRecordingDialog(
               }
             }
           }
-          TvSwitchRow(title = "Repeat daily", checked = repeatDaily, tag = "rec_repeat_daily") { repeatDaily = it }
+          TvSwitchRow(title = "Record every episode (repeat daily)", checked = repeatDaily, tag = "rec_repeat_daily") { repeatDaily = it }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
@@ -503,7 +503,12 @@ fun ProgramDetailsDialog(
               program?.stopEpochSeconds ?: (System.currentTimeMillis() / 1000L + 3600L),
             )
             onDismiss()
-          }) { Text(stringResource(R.string.record), color = palette.danger) }
+          }) {
+            val isPastProgram = program != null &&
+              program.stopEpochSeconds < System.currentTimeMillis() / 1000L &&
+              (channel.catchupType > 0 || !channel.catchupSource.isNullOrBlank())
+            Text(if (isPastProgram) "Save catch-up" else stringResource(R.string.record), color = palette.danger)
+          }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = palette.textSecondary) }

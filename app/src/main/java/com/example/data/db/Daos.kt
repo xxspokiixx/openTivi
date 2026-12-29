@@ -185,6 +185,9 @@ interface ChannelDao {
 
   @Query("DELETE FROM channels WHERE playlistId = :playlistId")
   suspend fun deleteByPlaylist(playlistId: Long)
+
+  @Query("DELETE FROM channels WHERE id = :id")
+  suspend fun deleteById(id: Long)
 }
 
 @Dao
@@ -368,6 +371,9 @@ interface UserActivityDao {
 
   @Query("UPDATE recordings SET status = :status, filePath = :path WHERE id = :id")
   suspend fun updateRecordingStatus(id: Long, status: String, path: String)
+
+  @Query("UPDATE recordings SET lastPlayedPositionMs = :posMs WHERE id = :id")
+  suspend fun updateRecordingProgress(id: Long, posMs: Long)
 
   @Query("DELETE FROM recordings WHERE id = :id")
   suspend fun deleteRecording(id: Long)

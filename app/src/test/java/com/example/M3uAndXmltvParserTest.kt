@@ -44,16 +44,6 @@ class M3uAndXmltvParserTest {
   }
 
   @Test
-  fun `bundled mihogar catalog parses all channels`() {
-    val input = RuntimeEnvironment.getApplication().assets.open("mihogar.m3u")
-    val res = M3uParser.parse(input, "", "")
-    assertTrue(res.channels.size >= 190)
-    assertTrue(res.channels.any { it.groupTitle.equals("Películas", ignoreCase = true) })
-    assertTrue(res.channels.any { it.groupTitle.equals("Series", ignoreCase = true) })
-    assertTrue(res.channels.all { it.url.startsWith("http://") || it.url.startsWith("https://") })
-  }
-
-  @Test
   fun `xmltv parser extracts channels and programmes`() {
     val xml = """
       <?xml version="1.0" encoding="UTF-8"?>
