@@ -181,6 +181,11 @@ class MainActivity : ComponentActivity() {
             else if (s.activeMultiviewSlot + 2 < count) viewModel.selectMultiviewSlot(s.activeMultiviewSlot + 2)
             return true
           }
+          in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_0 -> {
+            val command = if (event.keyCode == KeyEvent.KEYCODE_0) 10 else event.keyCode - KeyEvent.KEYCODE_0
+            viewModel.handleMultiviewCommand(command)
+            return true
+          }
         }
       }
       // TiviMate progressive hold-scroll: ×2 at 3s, ×4 at 5s, ×8 at 7s.

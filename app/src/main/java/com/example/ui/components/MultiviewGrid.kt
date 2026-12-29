@@ -338,8 +338,8 @@ private fun AnimatedMultiviewTile(
     onRemove = onRemove,
     modifier = Modifier
       .offset { IntOffset(x, y) }
-      .width(w.dp)
-      .height(h.dp)
+      .width(with(LocalDensity.current) { w.toDp() })
+      .height(with(LocalDensity.current) { h.toDp() })
       .zIndex(if (isActive) 2f else 1f),
   )
 }

@@ -81,6 +81,7 @@ import com.example.R
 import com.example.auto.DrivingGuard
 import com.example.auto.VideoMotionGuard
 import com.example.data.db.ChannelEntity
+import com.example.data.prefs.HoldGestures
 import com.example.data.prefs.MultiViewSpec
 import com.example.data.prefs.PlayerEngine
 import com.example.player.VideoPlayerSurface
@@ -245,6 +246,12 @@ fun FullscreenPlayerOverlay(
       .onPreviewKeyEvent { keyEvent ->
         if (keyEvent.type != KeyEventType.KeyDown || modal != FullscreenModal.NONE) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
+        val native = keyEvent.nativeKeyEvent
+        val heldMs = (native.eventTime - native.downTime).coerceAtLeast(0L)
+        val ffMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepFfSeconds * 1000L)
+        else prefs.skipStepFfSeconds * 1000L
+        val rwMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwSeconds * 1000L)
+        else prefs.skipStepRwSeconds * 1000L
         interactionNonce++
         if (code == KeyEvent.KEYCODE_S && showSkipIntroButton && !drivingGuardActive) {
           viewModel.skipIntro()
@@ -280,7 +287,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
               if (prefs.useDownUpForVideoSeeking) {
-                viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L)
+                viewModel.playerController.seekBy(ffMs)
               } else if (!session.isVodFullscreen) {
                 viewModel.zapChannel(1, visibleChannels)
               }
@@ -288,7 +295,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
               if (prefs.useDownUpForVideoSeeking) {
-                viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L)
+                viewModel.playerController.seekBy(-rwMs)
               } else if (!session.isVodFullscreen) {
                 viewModel.zapChannel(-1, visibleChannels)
               }
@@ -296,7 +303,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
               if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
-                viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L)
+                viewModel.playerController.seekBy(-rwMs)
               } else {
                 showOsd = true
               }
@@ -304,7 +311,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
               if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
-                viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L)
+                viewModel.playerController.seekBy(ffMs)
               } else {
                 showOsd = true
               }
@@ -327,12 +334,12 @@ fun FullscreenPlayerOverlay(
               true
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
-              viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L)
+              viewModel.playerController.seekBy(ffMs)
               showOsd = true
               true
             }
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-              viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L)
+              viewModel.playerController.seekBy(-rwMs)
               showOsd = true
               true
             }
