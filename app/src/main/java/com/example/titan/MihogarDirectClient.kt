@@ -323,12 +323,14 @@ object MihogarDirectClient {
     }
   }
 
-  /** All provider live channels across the dynamic live columns, deduplicated and cached. */
+  /**
+   * Provider live channels from every dynamic live column. Deduplicated inside each column only:
+   * a channel listed in several columns (e.g. ChannelList and Deportes) belongs to each category.
+   */
   fun liveChannels(): List<LiveChannel> {
     val (user, token) = session() ?: return cachedLiveChannels()
     val columns = runCatching { liveColumns(user, token) }.getOrDefault(listOf(LiveColumn(76182, "ChannelList")))
     val out = mutableListOf<LiveChannel>()
-    val seen = HashSet<String>()
     val pool = Executors.newFixedThreadPool(4)
     try {
       val futures = columns.map { column ->
@@ -359,7 +361,7 @@ object MihogarDirectClient {
       }
       futures.forEach { future ->
         runCatching { future.get(30, TimeUnit.SECONDS) }.getOrNull()?.let { pageOut ->
-          pageOut.forEach { if (seen.add(it.code)) out += it }
+          out += pageOut
         }
       }
     } finally {

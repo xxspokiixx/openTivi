@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -103,8 +104,6 @@ fun MultiviewGrid(
   onRemoveSlot: (Int) -> Unit,
   onRequestAddScreen: () -> Unit,
   onExitMultiview: () -> Unit,
-  menuVisible: Boolean = false,
-  menuFocusIndex: Int = -1,
   onMenuClick: (Int) -> Unit = {},
   isCornerLayout: Boolean = false,
   multiViewCorner: Int = 0,
@@ -119,12 +118,13 @@ fun MultiviewGrid(
   LaunchedEffect(Unit) { runCatching { gridFocus.requestFocus() } }
 
   Box(modifier = modifier.fillMaxSize().background(palette.videoBlack)) {
-    // Invisible anchor: DPAD then reaches the tiles and their action buttons.
+    // Invisible anchor for focus before the OSD takes over.
     Box(modifier = Modifier.size(1.dp).focusable().focusRequester(gridFocus))
-    if (menuVisible) {
+    // Multiscreen menu: shown with the player OSD and navigable with the same D-pad focus.
+    if (showControls) {
       val menuFocus = remember { List(9) { FocusRequester() } }
-      LaunchedEffect(menuFocusIndex) {
-        if (menuFocusIndex in 0..8) runCatching { menuFocus[menuFocusIndex].requestFocus() }
+      LaunchedEffect(showControls) {
+        runCatching { menuFocus[0].requestFocus() }
       }
       Row(
         modifier = Modifier
@@ -134,29 +134,37 @@ fun MultiviewGrid(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         listOf(
-          "Add screen", "Change channel", "Enlarge screen", "Full screen", "Exit multiview",
-          "Move to corner", "Move to another corner", "Keep sound", "Restore last screens",
-        )
-          .forEachIndexed { index, label ->
-            val selected = index == menuFocusIndex
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (selected) palette.focusHighlight else palette.panelBg)
-                .focusRequester(menuFocus[index])
-                .tvDpadActivate(selected) { onMenuClick(index) }
-                .tvFocusRing(selected, 16.dp)
-                .focusable()
-                .clickable { onMenuClick(index) }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-              Text(
-                label,
-                color = if (selected) palette.selectedItemText else Color.White,
-                style = MaterialTheme.typography.bodySmall,
-              )
-            }
+          "Add screen" to "multiview_add_screen_button",
+          "Change channel" to "multiview_change_channel_button",
+          "Enlarge screen" to "multiview_enlarge_button",
+          "Full screen" to "multiview_fullscreen_button",
+          "Exit multiview" to "multiview_exit_button",
+          "Move to corner" to "multiview_move_corner_button",
+          "Move to another corner" to "multiview_move_other_corner_button",
+          "Keep sound" to "multiview_keep_sound_button",
+          "Restore last screens" to "multiview_restore_last_button",
+        ).forEachIndexed { index, (label, tag) ->
+          var itemFocused by remember { mutableStateOf(false) }
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(16.dp))
+              .background(if (itemFocused) palette.focusHighlight else palette.panelBg)
+              .focusRequester(menuFocus[index])
+              .tvDpadActivate(itemFocused) { onMenuClick(index) }
+              .tvFocusRing(itemFocused, 16.dp)
+              .onFocusChanged { itemFocused = it.isFocused }
+              .focusable()
+              .clickable { onMenuClick(index) }
+              .testTag(tag)
+              .padding(horizontal = 14.dp, vertical = 8.dp),
+          ) {
+            Text(
+              label,
+              color = if (itemFocused) palette.selectedItemText else Color.White,
+              style = MaterialTheme.typography.bodySmall,
+            )
           }
+        }
       }
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -211,74 +219,6 @@ fun MultiviewGrid(
             onPromoteFullscreen = { onPromoteFullscreen(s) },
             onRemove = { onRemoveSlot(s) },
           )
-        }
-      }
-    }
-
-    if (showControls) {
-      Surface(
-        color = Color.Black.copy(alpha = 0.82f),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier
-          .align(Alignment.TopCenter)
-          .padding(top = 56.dp),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          if (channelIds.size < MultiViewSpec.MAX_SCREENS) {
-            TextButton(
-              onClick = onRequestAddScreen,
-              modifier = Modifier.testTag("multiview_add_screen_button"),
-            ) {
-              Icon(Icons.Default.Add, contentDescription = null, tint = palette.accentLight, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(4.dp))
-              Text(stringResource(R.string.add_screen), color = Color.White, style = MaterialTheme.typography.labelMedium)
-            }
-          }
-          TextButton(
-            onClick = { onRequestChangeChannel(activeSlot) },
-            modifier = Modifier.testTag("multiview_change_channel_button"),
-          ) {
-            Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.change_channel), color = Color.White, style = MaterialTheme.typography.labelMedium)
-          }
-          TextButton(
-            onClick = { onToggleEnlarge(activeSlot) },
-            modifier = Modifier.testTag("multiview_enlarge_button"),
-          ) {
-            Icon(
-              if (enlargedSlot == activeSlot) Icons.Default.FullscreenExit else Icons.Default.ZoomOutMap,
-              contentDescription = null,
-              tint = Color.White,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-              stringResource(if (enlargedSlot == activeSlot) R.string.reduce_screen else R.string.enlarge_screen),
-              color = Color.White,
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-          TextButton(
-            onClick = { onPromoteFullscreen(activeSlot) },
-            modifier = Modifier.testTag("multiview_fullscreen_button"),
-          ) {
-            Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.full_screen), color = Color.White, style = MaterialTheme.typography.labelMedium)
-          }
-          TextButton(
-            onClick = onExitMultiview,
-            modifier = Modifier.testTag("multiview_exit_button"),
-          ) {
-            Icon(Icons.Default.Close, contentDescription = null, tint = palette.danger, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.exit_multiview), color = palette.danger, style = MaterialTheme.typography.labelMedium)
-          }
         }
       }
     }
@@ -379,7 +319,10 @@ private fun MultiviewTile(
   }
 
   Box(
+    // Tiles are selected by the Activity slot navigation, never by Compose focus, so D-pad focus
+    // stays on the multiscreen menu and player controls while the OSD is visible.
     modifier = modifier
+      .focusProperties { canFocus = false }
       .border(BorderStroke(if (isFocused) 3.dp else if (isActive) 2.5.dp else 1.dp, if (isFocused) Color.White else borderColor))
       .onFocusChanged {
         isFocused = it.isFocused
@@ -492,6 +435,7 @@ private fun TvTileIcon(
     onClick = onClick,
     modifier = Modifier
       .size(22.dp)
+      .focusProperties { canFocus = false }
       .tvDpadActivate(focused, onClick)
       .tvFocusRing(focused, 4.dp)
       .onFocusChanged { focused = it.isFocused }

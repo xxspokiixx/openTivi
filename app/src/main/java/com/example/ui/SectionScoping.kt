@@ -1,6 +1,8 @@
 package com.example.ui
 
+import com.example.data.db.ChannelEntity
 import com.example.data.repo.isMihogarPlaylist
+import com.example.ui.screens.filterAndSortChannels
 
 /** TV/Xtream and XuGar TV must never share playlists, channels, groups or VOD categories. */
 fun TvPlayerScreenState.excludingMihogar(): TvPlayerScreenState {
@@ -22,6 +24,16 @@ fun TvPlayerScreenState.excludingMihogar(): TvPlayerScreenState {
     recordings = recordings.filter { it.channelId in channelIds },
     reminders = reminders.filter { it.channelId in channelIds },
   )
+}
+
+/** Channel order used by UP/DOWN zapping: the section and category the user is browsing. */
+fun TvPlayerScreenState.zappingChannels(): List<ChannelEntity> {
+  val scoped = when (session.section) {
+    MainSection.MIHOGAR -> onlyMihogar()
+    MainSection.TV -> excludingMihogar()
+    else -> this
+  }
+  return filterAndSortChannels(scoped)
 }
 
 fun TvPlayerScreenState.onlyMihogar(): TvPlayerScreenState {

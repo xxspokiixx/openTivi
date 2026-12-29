@@ -222,9 +222,7 @@ data class TvUiSessionState(
   val epgDayOffset: Int = 0, // -1 yesterday, 0 today, +1 tomorrow
   val isLoading: Boolean = false,
   val playlistsLoaded: Boolean = false,
-  val multiviewMenuVisible: Boolean = false,
-  val multiviewMenuFocusIndex: Int = -1, // -1 = grid has focus
-  val multiviewPlayerButtonsVisible: Boolean = false,
+  val isPlayerOsdVisible: Boolean = true,
   val pendingMultiviewMenuAction: Int? = null,
   val statusBanner: String? = null,
   val reorderModeGroupId: Long? = null,
@@ -556,7 +554,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
     val prevState = sessionState.value
     if (prevState.currentRecordingId > 0L) {
-      db.userActivityDao().updateRecordingProgress(prevState.currentRecordingId, playerController.uiState.value.positionMs)
+      runCatching { db.userActivityDao().updateRecordingProgress(prevState.currentRecordingId, playerController.uiState.value.positionMs) }
     }
     val prev = prevState.playingChannelId.takeIf { it > 0L && it != channel.id }
       ?: prevState.previousChannelId
@@ -604,22 +602,25 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     prefsRepo.setLong("lastPlayedChannelId", channel.id)
 
     viewModelScope.launch {
-      val now = System.currentTimeMillis()
-      db.channelDao().recordWatch(channel.id, now, 10L)
-      if (prefsRepo.current.isIncognitoEnabled) return@launch
-      val currentProg = currentProgramFor(channel)
-      db.userActivityDao().insertHistory(
-        HistoryProgramEntity(
-          channelId = channel.id,
-          channelName = channel.displayName,
-          channelLogo = channel.logo,
-          programTitle = currentProg?.title ?: channel.displayName,
-          programDesc = currentProg?.description.orEmpty(),
-          programStartSeconds = currentProg?.startEpochSeconds ?: 0L,
-          programStopSeconds = currentProg?.stopEpochSeconds ?: 0L,
-          lastTurnOnTime = now,
-        ),
-      )
+      // A long playlist sync can hold the only writer connection; losing watch history must not crash playback.
+      runCatching {
+        val now = System.currentTimeMillis()
+        db.channelDao().recordWatch(channel.id, now, 10L)
+        if (prefsRepo.current.isIncognitoEnabled) return@runCatching
+        val currentProg = currentProgramFor(channel)
+        db.userActivityDao().insertHistory(
+          HistoryProgramEntity(
+            channelId = channel.id,
+            channelName = channel.displayName,
+            channelLogo = channel.logo,
+            programTitle = currentProg?.title ?: channel.displayName,
+            programDesc = currentProg?.description.orEmpty(),
+            programStartSeconds = currentProg?.startEpochSeconds ?: 0L,
+            programStopSeconds = currentProg?.stopEpochSeconds ?: 0L,
+            lastTurnOnTime = now,
+          ),
+        )
+      }.onFailure { Log.w("TvPlayerViewModel", "playback bookkeeping skipped: ${it.message}") }
     }
     }
   }
@@ -981,8 +982,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         multiviewChannelIds = newList,
         activeMultiviewSlot = 0,
         enlargedMultiviewSlot = null,
-        multiviewPlayerButtonsVisible = true,
-        multiviewMenuVisible = true,
+        isPlayerOsdVisible = true,
       )
     }
     }
@@ -1004,8 +1004,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         multiviewChannelIds = it.multiviewChannelIds + channel.id,
         activeMultiviewSlot = nextSlot,
-        multiviewPlayerButtonsVisible = true,
-        multiviewMenuVisible = true,
+        isPlayerOsdVisible = true,
       )
     }
     viewModelScope.launch {
@@ -1105,41 +1104,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     playChannel(ch, goFullscreen = true)
   }
 
-  fun showMultiviewMenu() {
-    sessionState.update {
-      it.copy(
-        multiviewPlayerButtonsVisible = true,
-        multiviewMenuVisible = true,
-        multiviewMenuFocusIndex = if (it.multiviewMenuFocusIndex < 0) 0 else it.multiviewMenuFocusIndex,
-      )
-    }
-  }
-
-  fun focusMultiviewMenu() {
-    sessionState.update {
-      it.copy(multiviewPlayerButtonsVisible = true, multiviewMenuVisible = true, multiviewMenuFocusIndex = 0)
-    }
-  }
-
-  fun hideMultiviewMenu() {
-    sessionState.update {
-      it.copy(multiviewPlayerButtonsVisible = false, multiviewMenuVisible = false, multiviewMenuFocusIndex = -1)
-    }
-  }
-
-  fun moveMultiviewMenuFocus(delta: Int) {
-    sessionState.update { s ->
-      val current = if (s.multiviewMenuFocusIndex < 0) 0 else s.multiviewMenuFocusIndex
-      s.copy(
-        multiviewPlayerButtonsVisible = true,
-        multiviewMenuFocusIndex = (current + delta).coerceIn(0, 8),
-        multiviewMenuVisible = true,
-      )
-    }
-  }
-
-  fun setMultiviewPlayerButtons(visible: Boolean) {
-    sessionState.update { it.copy(multiviewPlayerButtonsVisible = visible) }
+  /** Single OSD visibility for the player controls and the multiview multiscreen menu. */
+  fun setPlayerOsdVisible(visible: Boolean) {
+    sessionState.update { it.copy(isPlayerOsdVisible = visible) }
   }
 
   fun requestMultiviewMenuAction(index: Int) {

@@ -236,7 +236,7 @@ object RemoteBindings {
   private val guideDefaults = b(
     K.OK to RemoteAction.WATCH_CHANNEL,
     K.BACK to RemoteAction.GO_BACK,
-    K.DPAD_LEFT to RemoteAction.SHOW_GROUPS,
+    // Left is reserved for focus navigation; the guide's categories button (or GUIDE key) opens groups.
     K.DPAD_RIGHT to RemoteAction.SCROLL_TO_NEXT_PROGRAMS,
     K.PAGE_UP to RemoteAction.SCROLL_CHANNELS_PAGE_UP,
     K.PAGE_DOWN to RemoteAction.SCROLL_CHANNELS_PAGE_DOWN,

@@ -43,16 +43,19 @@ fun MiHogarScreen(
     playlist?.let { p -> uiState.groups.filter { it.playlistId == p.id } }.orEmpty()
   }
 
-  // Start on a real category once so the 9000+ channel list does not open unfiltered.
-  // Later explicit taps on "All channels" must stay honored.
+  // Start on the XuGar en vivo category once, and recover when a TV (Xtream) category is still selected
+  // from the TV section. Later explicit taps on All channels/Favorites stay honored.
   var needsDefault by remember { mutableStateOf(true) }
-  LaunchedEffect(playlist?.id) {
+  LaunchedEffect(playlist?.id, groups, uiState.session.groupSelection) {
     viewModel.refreshMihogarIfStale()
-    if (!needsDefault) return@LaunchedEffect
+    if (playlist == null || groups.isEmpty()) return@LaunchedEffect
+    val sel = uiState.session.groupSelection
+    val foreignGroup = sel is GroupSelection.CustomOrPlaylistGroup && groups.none { it.id == sel.groupId }
+    if (!needsDefault && !foreignGroup) return@LaunchedEffect
     needsDefault = false
     val live = groups.firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
       ?: groups.minByOrNull { it.positionInPlaylist }
-    if (playlist != null && live != null) {
+    if (live != null) {
       viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(live.id))
     }
   }

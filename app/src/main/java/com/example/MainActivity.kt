@@ -101,7 +101,7 @@ import com.example.ui.screens.SettingsDrawerOverlay
 import com.example.ui.screens.ShowsScreen
 import com.example.ui.screens.StrorrentScreen
 import com.example.ui.screens.TvGuideScreen
-import com.example.ui.screens.filterAndSortChannels
+import com.example.ui.zappingChannels
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.TiviPlayerTheme
 import kotlinx.coroutines.delay
@@ -123,16 +123,26 @@ private val DIRECT_REMOTE_ACTIONS = setOf(
   RemoteAction.VOLUME_UP, RemoteAction.VOLUME_DOWN, RemoteAction.VOLUME_MUTE,
 )
 
+private fun isOkKey(keyCode: Int): Boolean =
+  keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+    keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+private fun isNavKey(keyCode: Int): Boolean =
+  isOkKey(keyCode) || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+    keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+
 class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
   private var isInPipState by mutableStateOf(false)
   private var videoBoundsRect: Rect? = null
+  // OK long-press binding is only honored when the player OSD was hidden at key-down.
+  private var okLongPressFromHiddenOsd = false
   override fun onUserInteraction() {
     super.onUserInteraction()
     viewModel.noteUserInteraction()
   }
 
-  // Multiview tiles host native surfaces that keep Android focus; handle DPAD at Activity level.
+  // Multiview tiles host native surfaces that keep Android focus; handle hidden-OSD DPAD at Activity level.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_UP &&
       viewModel.captureRemoteKey(event.keyCode, event.scanCode)
@@ -141,64 +151,21 @@ class MainActivity : ComponentActivity() {
       if (viewModel.captureRemoteKey(event.keyCode, event.scanCode)) return true
       val ui = viewModel.uiState.value
       val s = ui.session
+      val osdVisible = s.isFullscreen && s.isPlayerOsdVisible
+      if (isOkKey(event.keyCode)) okLongPressFromHiddenOsd = s.isFullscreen && !s.isPlayerOsdVisible
       // Let Compose dialogs/pickers handle their own keys while open.
-      if (s.activeOverlay == ActiveOverlay.None && s.isFullscreen && s.isMultiview && s.multiviewChannelIds.size >= 2) {
+      if (s.activeOverlay == ActiveOverlay.None && s.isFullscreen && s.isMultiview &&
+        s.multiviewChannelIds.size >= 2
+      ) {
         val count = s.multiviewChannelIds.size
-        val menuFocused = s.multiviewMenuFocusIndex >= 0
         when (event.keyCode) {
           KeyEvent.KEYCODE_BACK -> {
-            event.startTracking()
-            if (s.multiviewPlayerButtonsVisible || s.multiviewMenuVisible) {
-              viewModel.setMultiviewPlayerButtons(false)
-              viewModel.hideMultiviewMenu()
+            if (osdVisible) {
+              viewModel.setPlayerOsdVisible(false)
             } else {
               viewModel.exitMultiview()
               viewModel.setFullscreen(false)
             }
-            return true
-          }
-          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MENU -> {
-            if (menuFocused && event.keyCode != KeyEvent.KEYCODE_MENU) {
-              when (s.multiviewMenuFocusIndex) {
-                0, 1 -> viewModel.requestMultiviewMenuAction(s.multiviewMenuFocusIndex)
-                2 -> viewModel.toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
-                3 -> viewModel.promoteMultiviewSlotToFullscreen(s.activeMultiviewSlot, ui.channels)
-                4 -> { viewModel.exitMultiview(); viewModel.setFullscreen(false) }
-                5 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_MOVE_TO_CORNER)
-                6 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_MOVE_TO_ANOTHER_CORNER)
-                7 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_KEEP_SOUND_MODE)
-                8 -> viewModel.handleMultiviewCommand(MultiViewSpec.CMD_RESTORE_LAST)
-              }
-            } else if (s.multiviewPlayerButtonsVisible || s.multiviewMenuVisible) {
-              viewModel.setMultiviewPlayerButtons(false)
-              viewModel.hideMultiviewMenu()
-            } else {
-              viewModel.setMultiviewPlayerButtons(true)
-              viewModel.focusMultiviewMenu()
-            }
-            return true
-          }
-          KeyEvent.KEYCODE_DPAD_LEFT -> {
-            if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
-            else viewModel.selectMultiviewSlot((s.activeMultiviewSlot - 1 + count) % count)
-            return true
-          }
-          KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            event.startTracking()
-            if (menuFocused) viewModel.moveMultiviewMenuFocus(1)
-            else viewModel.selectMultiviewSlot((s.activeMultiviewSlot + 1) % count)
-            return true
-          }
-          KeyEvent.KEYCODE_DPAD_UP -> {
-            if (menuFocused) viewModel.moveMultiviewMenuFocus(-1)
-            else if (s.activeMultiviewSlot < 2) {
-              viewModel.focusMultiviewMenu()
-            } else viewModel.selectMultiviewSlot(s.activeMultiviewSlot - 2)
-            return true
-          }
-          KeyEvent.KEYCODE_DPAD_DOWN -> {
-            if (menuFocused) viewModel.hideMultiviewMenu()
-            else if (s.activeMultiviewSlot + 2 < count) viewModel.selectMultiviewSlot(s.activeMultiviewSlot + 2)
             return true
           }
           in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_0 -> {
@@ -207,18 +174,59 @@ class MainActivity : ComponentActivity() {
             return true
           }
         }
+        // With the OSD hidden the D-pad moves between tiles; with it visible Compose focus navigates.
+        if (!osdVisible) {
+          when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+              viewModel.setPlayerOsdVisible(true)
+              return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+              viewModel.selectMultiviewSlot((s.activeMultiviewSlot - 1 + count) % count)
+              return true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+              event.startTracking()
+              viewModel.selectMultiviewSlot((s.activeMultiviewSlot + 1) % count)
+              return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+              if (s.activeMultiviewSlot >= 2) viewModel.selectMultiviewSlot(s.activeMultiviewSlot - 2)
+              return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+              if (s.activeMultiviewSlot + 2 < count) viewModel.selectMultiviewSlot(s.activeMultiviewSlot + 2)
+              return true
+            }
+          }
+        }
+      }
+      // Player without controls: OK only restores the OSD (long-press keeps its configurable binding).
+      if (s.activeOverlay == ActiveOverlay.None && s.isFullscreen && !s.isMultiview &&
+        !s.isPlayerOsdVisible && isOkKey(event.keyCode)
+      ) {
+        if (viewModel.resolveRemoteAction(viewModel.remoteContext(), event.keyCode, event.scanCode, true) != null) {
+          event.startTracking()
+        }
+        viewModel.setPlayerOsdVisible(true)
+        return true
       }
       if (s.activeOverlay == ActiveOverlay.None) {
         val ctx = viewModel.remoteContext()
         if (viewModel.resolveRemoteAction(ctx, event.keyCode, event.scanCode, true) != null) {
           event.startTracking()
         }
-        val bound = viewModel.resolveRemoteAction(ctx, event.keyCode, event.scanCode, false)
-        if (bound != null && bound in DIRECT_REMOTE_ACTIONS) {
-          return viewModel.executeRemoteAction(
-            bound, ui.channels,
-            if (event.repeatCount > 0) event.eventTime - event.downTime else 0L,
-          )
+        // OK only activates the focused UI control; with the OSD visible the D-pad navigates focus.
+        val reserveForFocus = isOkKey(event.keyCode) || (osdVisible && isNavKey(event.keyCode))
+        if (!reserveForFocus) {
+          val bound = viewModel.resolveRemoteAction(ctx, event.keyCode, event.scanCode, false)
+          if (bound != null && bound in DIRECT_REMOTE_ACTIONS) {
+            return viewModel.executeRemoteAction(
+              bound, ui.zappingChannels(),
+              if (event.repeatCount > 0) event.eventTime - event.downTime else 0L,
+            )
+          }
         }
       }
       // TiviMate progressive hold-scroll: ×2 at 3s, ×4 at 5s, ×8 at 7s.
@@ -241,16 +249,17 @@ class MainActivity : ComponentActivity() {
     if (s.activeOverlay != ActiveOverlay.None) {
       return super.onKeyLongPress(keyCode, event)
     }
-    // TiviMate Multiview OSD: Add screen (Hold Right), Search and add (Hold Back).
-    if (s.isFullscreen && s.isMultiview &&
-      (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_BACK)
-    ) {
+    if (isOkKey(keyCode)) {
+      // OK selects focused controls; its configurable long-press only applies in the player without controls.
+      if (!(s.isFullscreen && okLongPressFromHiddenOsd)) return true
+    } else if (s.isFullscreen && s.isMultiview && !s.isPlayerOsdVisible && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+      // TiviMate Multiview OSD: Add screen (Hold Right) while the multiscreen menu is hidden.
       viewModel.requestMultiviewMenuAction(0)
       return true
     }
     val action = viewModel.resolveRemoteAction(viewModel.remoteContext(), keyCode, event.scanCode, true)
       ?: return super.onKeyLongPress(keyCode, event)
-    return viewModel.executeRemoteAction(action, viewModel.uiState.value.channels)
+    return viewModel.executeRemoteAction(action, viewModel.uiState.value.zappingChannels())
   }
 
 
@@ -548,11 +557,12 @@ private fun TiviPlayerRoot(
     uiState.groups,
     uiState.history,
     session.groupSelection,
+    session.section,
     prefs.globalChannelSorting,
     prefs.showFavoriteChannelsFirst,
     prefs.showChannelsFromHiddenGroups,
   ) {
-    filterAndSortChannels(uiState)
+    uiState.zappingChannels()
   }
 
   LaunchedEffect(numericChannelBuffer) {
@@ -563,7 +573,6 @@ private fun TiviPlayerRoot(
       if (num != null && num > 0) {
         val target = visibleChannels.find { it.tvgChNo == num }
           ?: visibleChannels.getOrNull(num - 1)
-          ?: uiState.channels.find { it.tvgChNo == num }
         if (target != null) {
           viewModel.playChannel(target, goFullscreen = session.isFullscreen)
         }
@@ -636,7 +645,10 @@ private fun TiviPlayerRoot(
         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
         val native = keyEvent.nativeKeyEvent
-        val bound = if (session.activeOverlay == ActiveOverlay.None) {
+        val osdVisible = session.isFullscreen && session.isPlayerOsdVisible
+        val bound = if (session.activeOverlay == ActiveOverlay.None &&
+          !isOkKey(code) && !(osdVisible && isNavKey(code))
+        ) {
           viewModel.resolveRemoteAction(viewModel.remoteContext(), code, native.scanCode, false)
         } else null
         if (bound != null && bound in DIRECT_REMOTE_ACTIONS &&

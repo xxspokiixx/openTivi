@@ -13,8 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteBindingsTest {
-  @Test fun `default tables match TiviMate 27 guide and 37 player assigned bindings`() {
-    assertEquals(27, RemoteBindings.defaults(RemoteContext.TV_GUIDE).size)
+  @Test fun `default tables match TiviMate 26 guide and 37 player assigned bindings`() {
+    assertEquals(26, RemoteBindings.defaults(RemoteContext.TV_GUIDE).size)
     assertEquals(37, RemoteBindings.defaults(RemoteContext.PLAYER).size)
   }
 
@@ -36,7 +36,7 @@ class RemoteBindingsTest {
     assertEquals(RemoteAction.WATCH_CHANNEL, d[RemoteKey(66)])
     assertEquals(RemoteAction.SHOW_MENU, d[RemoteKey(66, longPress = true)])
     assertEquals(RemoteAction.RETURN_TO_PLAYER, d[RemoteKey(4, longPress = true)])
-    assertEquals(RemoteAction.SHOW_GROUPS, d[RemoteKey(21)])
+    assertNull(d[RemoteKey(21)]) // Left navigates focus in the guide instead of opening groups
     assertEquals(RemoteAction.SCROLL_TO_NEXT_PROGRAMS, d[RemoteKey(22)])
     assertEquals(RemoteAction.SEARCH, d[RemoteKey(82, longPress = true)])
     assertEquals(RemoteAction.SETTINGS, d[RemoteKey(186)]) // Blue

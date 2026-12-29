@@ -116,7 +116,9 @@ class PlaylistRepository(
   private suspend fun <R> inTransaction(block: suspend () -> R): R =
     db.useWriterConnection { transactor -> transactor.immediateTransaction { block() } }
 
-  private fun mihogarGroupName(columnName: String): String = MIHOGAR_LIVE_GROUP
+  private fun mihogarGroupName(columnName: String): String =
+    if (columnName.isBlank() || columnName.equals("ChannelList", ignoreCase = true)) MIHOGAR_LIVE_GROUP
+    else columnName
 
   /**
    * Refreshes the provider's live channels across every portal live column. Licenses are
@@ -162,21 +164,29 @@ class PlaylistRepository(
               .forEach { db.channelGroupDao().deleteById(it.id) }
 
             val existingChannels = db.channelDao().getTitanByPlaylist(current.id)
-            val byCode = existingChannels.associateBy { ch ->
-              ch.url.removePrefix("titan://").substringBefore("?")
+            val groupNameById = existingGroups.associate { it.id to it.name }
+            // One row per (category, channel code): a channel listed in several portal columns
+            // appears in each of those categories.
+            val existingByKey = HashMap<Pair<String, String>, ChannelEntity>()
+            val staleExisting = mutableListOf<ChannelEntity>()
+            existingChannels.forEach { ch ->
+              val groupName = groupNameById[ch.groupId] ?: MIHOGAR_LIVE_GROUP
+              val key = groupName to ch.url.removePrefix("titan://").substringBefore("?")
+              if (existingByKey.put(key, ch) != null) staleExisting += ch
             }
             val posInGroup = HashMap<String, Int>()
-            val liveCodes = HashSet<String>()
+            val desiredKeys = HashSet<Pair<String, String>>()
             live.forEachIndexed { idx, ch ->
               val groupName = mihogarGroupName(ch.group)
+              val key = groupName to ch.code
+              if (!desiredKeys.add(key)) return@forEachIndexed
               val gid = groupIds[groupName] ?: 0L
               val groupPos = posInGroup[groupName] ?: 0
               posInGroup[groupName] = groupPos + 1
               val enc = java.util.Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(ch.license.toByteArray(Charsets.UTF_8))
               val url = "titan://${ch.code}?lic=$enc"
-              liveCodes += ch.code
-              val existing = byCode[ch.code]
+              val existing = existingByKey.remove(key)
               if (existing == null) {
                 toInsert += ChannelEntity(
                   playlistId = current.id, groupId = gid, name = capped(ch.name) ?: "Channel", url = capped(url) ?: "",
@@ -196,12 +206,11 @@ class PlaylistRepository(
             }
             if (toInsert.isNotEmpty()) db.channelDao().insertAll(toInsert)
             if (toUpdate.isNotEmpty()) db.channelDao().updateAll(toUpdate)
-            existingChannels
-              .filter { it.url.removePrefix("titan://").substringBefore("?") !in liveCodes }
-              .forEach {
-                removed++
-                db.channelDao().deleteById(it.id)
-              }
+            // Whatever was not matched by (category, code) is gone from the portal.
+            (existingByKey.values + staleExisting).forEach {
+              removed++
+              db.channelDao().deleteById(it.id)
+            }
             db.playlistDao().update(
               current.copy(
                 name = MIHOGAR_PLAYLIST_NAME,

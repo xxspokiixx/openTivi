@@ -169,7 +169,9 @@ fun FullscreenPlayerOverlay(
     }
   }
 
-  var showOsd by remember { mutableStateOf(true) }
+  val showOsd = session.isPlayerOsdVisible
+  val setShowOsd: (Boolean) -> Unit = { viewModel.setPlayerOsdVisible(it) }
+  LaunchedEffect(Unit) { viewModel.setPlayerOsdVisible(true) }
   var modal by remember { mutableStateOf(FullscreenModal.NONE) }
   var swapTargetSlot by remember { mutableIntStateOf(0) }
   var interactionNonce by remember { mutableIntStateOf(0) }
@@ -177,8 +179,8 @@ fun FullscreenPlayerOverlay(
   LaunchedEffect(Unit) {
     viewModel.remoteUiEvents.collect { action ->
       when (action) {
-        RemoteAction.AUDIO_TRACKS -> { modal = FullscreenModal.AUDIO_TRACKS; showOsd = true }
-        RemoteAction.CLOSED_CAPTIONS_ON_OFF -> { modal = FullscreenModal.SUBTITLE_TRACKS; showOsd = true }
+        RemoteAction.AUDIO_TRACKS -> { modal = FullscreenModal.AUDIO_TRACKS; setShowOsd(true) }
+        RemoteAction.CLOSED_CAPTIONS_ON_OFF -> { modal = FullscreenModal.SUBTITLE_TRACKS; setShowOsd(true) }
         RemoteAction.SHOW_MENU,
         RemoteAction.SHOW_INFO_PANEL,
         RemoteAction.SHOW_INFO_PANEL_AND_CONTROL_PANEL,
@@ -193,7 +195,7 @@ fun FullscreenPlayerOverlay(
         RemoteAction.GROUP_OPTIONS,
         RemoteAction.HISTORY,
         RemoteAction.ENTER_CHANNEL_NUMBERS,
-        -> { showOsd = true; interactionNonce++ }
+        -> { setShowOsd(true); interactionNonce++ }
         else -> Unit
       }
     }
@@ -211,17 +213,7 @@ fun FullscreenPlayerOverlay(
     }
     if (session.pendingMultiviewMenuAction != null) viewModel.clearMultiviewMenuAction()
   }
-  // Multiview menu/controls auto-hide like the normal player OSD, re-armed by any menu move.
-  LaunchedEffect(
-    session.multiviewPlayerButtonsVisible, session.multiviewMenuVisible,
-    session.multiviewMenuFocusIndex, interactionNonce, prefs.infoPanelTimeoutSec,
-  ) {
-    if ((session.multiviewPlayerButtonsVisible || session.multiviewMenuVisible) && modal == FullscreenModal.NONE) {
-      delay(prefs.infoPanelTimeoutSec.coerceAtLeast(3) * 1000L)
-      viewModel.hideMultiviewMenu()
-    }
-  }
-
+  // Multiview menu/controls auto-hide together with the player OSD.
   // The first OSD state is the initial one; only later toggles mean the user asked for the bars.
   var osdInitialized by remember { mutableStateOf(false) }
   LaunchedEffect(showOsd) {
@@ -233,7 +225,7 @@ fun FullscreenPlayerOverlay(
   }
   val playerControlsFocus = remember { FocusRequester() }
   LaunchedEffect(showOsd, modal) {
-    if (showOsd && modal == FullscreenModal.NONE) {
+    if (showOsd && modal == FullscreenModal.NONE && !session.isMultiview) {
       runCatching { playerControlsFocus.requestFocus() }
     }
   }
@@ -241,7 +233,7 @@ fun FullscreenPlayerOverlay(
   LaunchedEffect(showOsd, interactionNonce, prefs.infoPanelTimeoutSec) {
     if (showOsd && modal == FullscreenModal.NONE) {
       delay(prefs.infoPanelTimeoutSec.coerceAtLeast(3) * 1000L)
-      showOsd = false
+      setShowOsd(false)
     }
   }
 
@@ -284,111 +276,85 @@ fun FullscreenPlayerOverlay(
         else prefs.skipStepFfSeconds * 1000L
         val rwMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwSeconds * 1000L)
         else prefs.skipStepRwSeconds * 1000L
-        val ffUpMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepFfUpSeconds * 1000L)
-        else prefs.skipStepFfUpSeconds * 1000L
-        val rwDownMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwDownSeconds * 1000L)
-        else prefs.skipStepRwDownSeconds * 1000L
         val seek = guardedSeek
+        val osdVisible = session.isPlayerOsdVisible
         interactionNonce++
         if (code == KeyEvent.KEYCODE_S && showSkipIntroButton && !drivingGuardActive) {
           viewModel.skipIntro()
           return@onPreviewKeyEvent true
         }
         if (code == KeyEvent.KEYCODE_MENU) {
-          showOsd = !showOsd
+          setShowOsd(!osdVisible)
           interactionNonce++
           return@onPreviewKeyEvent true
         }
-        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-          // Restore hidden controls; when visible, let the focused button handle OK.
-          if (!showOsd) {
-            showOsd = true
-            interactionNonce++
-            return@onPreviewKeyEvent true
-          }
-          return@onPreviewKeyEvent false
+        val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
+          code == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (isOk && !osdVisible) {
+          // Player without controls: OK only restores the controls (Hold OK keeps its binding).
+          setShowOsd(true)
+          interactionNonce++
+          return@onPreviewKeyEvent true
         }
-        if (!showOsd && code in setOf(
-          KeyEvent.KEYCODE_DPAD_UP,
-          KeyEvent.KEYCODE_DPAD_DOWN,
-          KeyEvent.KEYCODE_DPAD_LEFT,
-          KeyEvent.KEYCODE_DPAD_RIGHT,
-        )) {
-          showOsd = true
-        }
-        if (!showOsd && !session.isMultiview) {
-          when (code) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-              showOsd = true
-              true
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-              if (prefs.useDownUpForVideoSeeking) {
-                seek(ffUpMs)
-              } else if (!session.isVodFullscreen) {
-                viewModel.zapChannel(1, visibleChannels)
-              }
-              true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-              if (prefs.useDownUpForVideoSeeking) {
-                seek(-rwDownMs)
-              } else if (!session.isVodFullscreen) {
-                viewModel.zapChannel(-1, visibleChannels)
-              }
-              true
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-              if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
-                seek(-rwMs)
-              } else {
-                showOsd = true
-              }
-              true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-              if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
-                seek(ffMs)
-              } else {
-                showOsd = true
-              }
-              true
-            }
-            else -> false
-          }
-        } else {
-          if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !showOsd) {
-            showOsd = true
-            return@onPreviewKeyEvent true
-          }
-          when (code) {
+        // Controls visible: D-pad and OK navigate/activate the focused controls; only media keys act here.
+        if (osdVisible) {
+          return@onPreviewKeyEvent when (code) {
             KeyEvent.KEYCODE_MEDIA_PLAY,
             KeyEvent.KEYCODE_MEDIA_PAUSE,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             -> {
               viewModel.playerController.togglePlayPause()
-              showOsd = true
+              interactionNonce++
               true
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
               seek(ffMs)
-              showOsd = true
+              interactionNonce++
               true
             }
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
               seek(-rwMs)
-              showOsd = true
+              interactionNonce++
               true
             }
             else -> false
           }
+        }
+        // Controls hidden: UP/DOWN/RIGHT channel bindings are executed by the Activity remote engine.
+        when (code) {
+          KeyEvent.KEYCODE_MEDIA_PLAY,
+          KeyEvent.KEYCODE_MEDIA_PAUSE,
+          KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+          -> {
+            viewModel.playerController.togglePlayPause()
+            interactionNonce++
+            true
+          }
+          KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+            seek(ffMs)
+            true
+          }
+          KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+            seek(-rwMs)
+            true
+          }
+          KeyEvent.KEYCODE_DPAD_LEFT -> {
+            if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
+              seek(-rwMs)
+            } else {
+              setShowOsd(true)
+              interactionNonce++
+            }
+            true
+          }
+          else -> false
         }
       }
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
       ) {
-        showOsd = !showOsd
+        setShowOsd(!session.isPlayerOsdVisible)
         interactionNonce++
       },
   ) {
@@ -408,7 +374,7 @@ fun FullscreenPlayerOverlay(
             return@onPreviewKeyEvent true
           }
           if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
-            showOsd = true
+            setShowOsd(true)
             interactionNonce++
             return@onPreviewKeyEvent true
           }
@@ -423,7 +389,7 @@ fun FullscreenPlayerOverlay(
         activeSlot = session.activeMultiviewSlot,
         enlargedSlot = session.enlargedMultiviewSlot,
         isLandscape = isLandscape,
-        showControls = session.multiviewPlayerButtonsVisible,
+        showControls = session.isPlayerOsdVisible,
         primaryPlayer = primaryPlayer,
         primaryEngine = playback.activeEngine,
         mpvController = viewModel.playerController.mpvController,
@@ -445,8 +411,6 @@ fun FullscreenPlayerOverlay(
         onRemoveSlot = { viewModel.removeMultiviewScreen(it); interactionNonce++ },
         onRequestAddScreen = { modal = FullscreenModal.MULTIVIEW_ADD_PICKER },
         onExitMultiview = { viewModel.exitMultiview() },
-        menuVisible = session.multiviewMenuVisible,
-        menuFocusIndex = session.multiviewMenuFocusIndex,
         onMenuClick = { index ->
           when (index) {
             0, 1 -> viewModel.requestMultiviewMenuAction(index)
