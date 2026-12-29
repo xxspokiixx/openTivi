@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.asExecutor
 
 @Database(
   entities = [
@@ -60,7 +61,11 @@ abstract class TvPlayerDatabase : RoomDatabase() {
           context.applicationContext,
           TvPlayerDatabase::class.java,
           "TvPlayer.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+        )
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+          .setDriver(androidx.sqlite.driver.bundled.BundledSQLiteDriver())
+          .setQueryExecutor(kotlinx.coroutines.Dispatchers.IO.asExecutor())
+          .build().also { INSTANCE = it }
       }
   }
 }
