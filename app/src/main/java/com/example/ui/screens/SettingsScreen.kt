@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -873,15 +874,25 @@ fun SettingsDrawerOverlay(
     captureTarget = null
     viewModel.stopRemoteKeyCapture()
   }
+  BackHandler(enabled = captureTarget != null) {
+    captureTarget = null
+    captureConflict = false
+    viewModel.stopRemoteKeyCapture()
+  }
   if (captureTarget != null) {
     val (slot, currentAction) = captureTarget!!
     val captureFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = {
-      captureTarget = null; captureConflict = false; viewModel.stopRemoteKeyCapture()
-    }) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .zIndex(100f)
+        .background(Color.Black.copy(alpha = 0.78f))
+        .clickable(enabled = false) {},
+      contentAlignment = Alignment.Center,
+    ) {
       Box(
         modifier = Modifier
-          .fillMaxWidth()
+          .widthIn(max = 460.dp)
           .focusable()
           .focusRequester(captureFocus)
           .onPreviewKeyEvent { ev ->
@@ -890,31 +901,31 @@ fun SettingsDrawerOverlay(
             if (native.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
               captureTarget = null
               captureConflict = false
+              viewModel.stopRemoteKeyCapture()
               return@onPreviewKeyEvent true
             }
             viewModel.captureRemoteKey(native.keyCode, native.scanCode)
           },
       ) {
         Card(
-          modifier = Modifier.widthIn(max = 460.dp),
           colors = CardDefaults.cardColors(containerColor = palette.panelBg),
           shape = RoundedCornerShape(12.dp),
         ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Press a key on your remote control", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-          Text("Assign '${currentAction.label}' (${RemoteKeys.displayName(slot.keyCode, slot.longPress)}) to a new key.")
-          if (captureConflict) Text("This key can't be added", color = palette.danger)
-          Box(
-            modifier = Modifier.fillMaxWidth().height(56.dp).background(palette.panelHeaderBg),
-            contentAlignment = Alignment.Center,
-          ) { Text("Press any key now", color = palette.accentLight) }
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = {
-              captureTarget = null; captureConflict = false; viewModel.stopRemoteKeyCapture()
-            }) { Text(stringResource(R.string.cancel)) }
+          Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Press a key on your remote control", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+            Text("Assign '${currentAction.label}' (${RemoteKeys.displayName(slot.keyCode, slot.longPress)}) to a new key.")
+            if (captureConflict) Text("This key can't be added", color = palette.danger)
+            Box(
+              modifier = Modifier.fillMaxWidth().height(56.dp).background(palette.panelHeaderBg),
+              contentAlignment = Alignment.Center,
+            ) { Text("Press any key now", color = palette.accentLight) }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+              TextButton(onClick = {
+                captureTarget = null; captureConflict = false; viewModel.stopRemoteKeyCapture()
+              }) { Text(stringResource(R.string.cancel)) }
+            }
           }
         }
-      }
       }
     }
     LaunchedEffect(captureTarget) {
