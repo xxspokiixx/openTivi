@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.tvplayer.k7m2vx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 52
-    versionName = "0.2.0"
+    versionCode = 53
+    versionName = "0.2.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -100,6 +100,8 @@ dependencies {
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.profileinstaller)
   implementation(libs.androidx.sqlite.bundled)
+  // Media3 1.11.1 FFmpeg audio decoder extension (LGPL 2.1+ FFmpeg 6.0.2; see app/libs/BUILD_INFO.txt)
+  implementation(files("libs/media3-ffmpeg-decoder-1.11.1-1.aar"))
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
