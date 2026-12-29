@@ -221,4 +221,5 @@ data class AppPreferences(
   val lastMultiViewScreenSet: String = "",
   val remoteBindingsJson: String = "",
   val remoteInactivitySec: Int = 0,
+  val screenMarginsPerMille: Int = 0,
 )

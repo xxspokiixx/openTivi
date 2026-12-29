@@ -141,6 +141,7 @@ class PreferencesRepository(context: Context) {
       lastMultiViewScreenSet = prefs.getString(KEY_LAST_MULTIVIEW_SET, "") ?: "",
       remoteBindingsJson = prefs.getString(KEY_REMOTE_BINDINGS, "") ?: "",
       remoteInactivitySec = prefs.getInt(KEY_REMOTE_INACTIVITY_SEC, 0),
+      screenMarginsPerMille = prefs.getInt(KEY_SCREEN_MARGINS, 0),
     )
 
   private fun patchState(key: String) {
@@ -156,6 +157,7 @@ class PreferencesRepository(context: Context) {
       KEY_LAST_MULTIVIEW_SET -> _state.value.copy(lastMultiViewScreenSet = prefs.getString(key, "") ?: "")
       KEY_REMOTE_BINDINGS -> _state.value.copy(remoteBindingsJson = prefs.getString(key, "") ?: "")
       KEY_REMOTE_INACTIVITY_SEC -> _state.value.copy(remoteInactivitySec = prefs.getInt(key, 0))
+      KEY_SCREEN_MARGINS -> _state.value.copy(screenMarginsPerMille = prefs.getInt(key, 0))
       else -> loadFromPrefs()
     }
   }
@@ -310,6 +312,7 @@ class PreferencesRepository(context: Context) {
     const val KEY_LAST_MULTIVIEW_SET = "lastMultiViewScreenSet"
     const val KEY_REMOTE_BINDINGS = "remoteBindingsJson"
     const val KEY_REMOTE_INACTIVITY_SEC = "remoteInactivitySec"
+    const val KEY_SCREEN_MARGINS = "screenMarginsPerMille"
 
     fun hashPin(pin: String): String {
       val bytes = MessageDigest.getInstance("SHA-256")

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -137,6 +139,7 @@ fun SettingsDrawerOverlay(
   var showMpvFilters by remember { mutableStateOf(false) }
   var showVideoInMotionDisclaimer by remember { mutableStateOf(false) }
   var showThresholdPicker by remember { mutableStateOf(false) }
+  var showOverscanCalibration by remember { mutableStateOf(false) }
   var editStringDialog by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, label, current
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
   var bindingContext by remember { mutableStateOf(RemoteContext.PLAYER) }
@@ -439,6 +442,18 @@ fun SettingsDrawerOverlay(
                   valueRange = 0f..75f,
                   colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
                 )
+              }
+              TvSelectableRow(
+                "Screen margins (overscan)",
+                valueText = "${prefs.screenMarginsPerMille}‰",
+                tag = "app_overscan",
+              ) {
+                val opts = listOf(0, 10, 20, 30, 40, 50)
+                prefsRepo.setInt(PreferencesRepository.KEY_SCREEN_MARGINS,
+                  opts[(opts.indexOf(prefs.screenMarginsPerMille) + 1) % opts.size])
+              }
+              TvSelectableRow("Screen margins calibration", tag = "app_overscan_cal") {
+                showOverscanCalibration = true
               }
               TvSwitchRow(stringResource(R.string.show_channel_numbers), checked = prefs.showChannelNumbers, tag = "app_ch_num") {
                 prefsRepo.setBoolean("showChannelNumbers", it)
@@ -906,6 +921,28 @@ fun SettingsDrawerOverlay(
       viewModel.startRemoteKeyCapture(slot.longPress)
       delay(80L)
       runCatching { captureFocus.requestFocus() }
+    }
+  }
+
+  BackHandler(enabled = showOverscanCalibration) { showOverscanCalibration = false }
+  if (showOverscanCalibration) {
+    Dialog(onDismissRequest = { showOverscanCalibration = false }) {
+      Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f))) {
+        listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd).forEach { align ->
+          Box(
+            modifier = Modifier
+              .align(align)
+              .size(56.dp)
+              .border(3.dp, Color.White),
+          )
+        }
+        Text(
+          "All 4 corner marks must be visible. Adjust Screen margins, then press Back.",
+          color = Color.White,
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.align(Alignment.Center).padding(24.dp),
+        )
+      }
     }
   }
 }

@@ -45,6 +45,8 @@ data class TvBackgroundScheme(
   val primaryDark: Color,
   val windowBg: Color,
   val surfaceHeader: Color,
+  val selectionColor: Color = SelectedHighlight,
+  val isWhiteSelectionColor: Boolean = true,
   val isLight: Boolean = false,
 )
 
@@ -60,6 +62,7 @@ val TvAccentSchemes = listOf(
 )
 
 val TvBackgroundSchemes = listOf(
+  TvBackgroundScheme("dark_blue", "Dark • Blue", Color(0xFF142B3D), Color(0xFF102037), Color(0xFF1B304E), Color(0xFF1F415C), false),
   TvBackgroundScheme("dark", "Dark", Color(0xFF232629), Color(0xFF131619), Color(0xFF333639)),
   TvBackgroundScheme("black", "Black", Color(0xFF131313), Color(0xFF060606), Color(0xFF202020)),
   TvBackgroundScheme("grey", "Grey", Color(0xFF262626), Color(0xFF161616), Color(0xFF363636)),

@@ -27,6 +27,8 @@ data class TvPalette(
   val brandLight: Color = BrandLight,
   val brandDark: Color = BrandDark,
   val selectedItemBg: Color = SelectedHighlight,
+  val selectionColor: Color = SelectedHighlight,
+  val isWhiteSelectionColor: Boolean = true,
   val focusHighlight: Color = Color.White,
   val selectedItemText: Color = Color(0xFF131619),
   val activeProgramBg: Color = ActiveProgramBg,
@@ -101,6 +103,9 @@ fun TiviPlayerTheme(
     accentLight = accent.light,
     accentTranslucent = accent.translucent,
     activeDateText = accent.light,
+    selectedItemBg = bg.selectionColor,
+    selectionColor = bg.selectionColor,
+    isWhiteSelectionColor = bg.isWhiteSelectionColor,
     panelAlpha = alpha,
   )
 

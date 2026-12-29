@@ -580,10 +580,13 @@ private fun TiviPlayerRoot(
     }
   }
 
+  val overscanDp = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp *
+    prefs.screenMarginsPerMille.coerceIn(0, 50)) / 1000f
   Box(
     modifier = Modifier
       .fillMaxSize()
       .background(palette.videoBlack)
+      .padding(all = if (isInPipMode) 0.dp else overscanDp.dp)
       .then(if (isInPipMode) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
       .onPreviewKeyEvent { keyEvent ->
         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
