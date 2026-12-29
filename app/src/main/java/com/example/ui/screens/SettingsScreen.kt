@@ -744,6 +744,9 @@ fun SettingsDrawerOverlay(
                 val opts = ChannelSortOrder.entries
                 prefsRepo.setInt("globalChannelSorting", opts[(opts.indexOf(prefs.globalChannelSorting) + 1) % opts.size].id)
               }
+              TvSwitchRow("Incognito mode", subtitle = "Hide history and search queries", checked = prefs.isIncognitoEnabled, tag = "oth_incognito") {
+                prefsRepo.setBoolean(PreferencesRepository.KEY_INCOGNITO, it)
+              }
               TvSwitchRow(stringResource(R.string.search_history), checked = prefs.showSearchHistory, tag = "oth_search_hist") {
                 prefsRepo.setBoolean("showSearchHistory", it)
               }

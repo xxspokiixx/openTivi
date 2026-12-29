@@ -225,4 +225,5 @@ data class AppPreferences(
   val isTimeshiftEnabled: Boolean = false,
   val timeshiftMaxCacheMb: Int = 256,
   val autoDeleteRecordingsDays: Int = 30,
+  val isIncognitoEnabled: Boolean = false,
 )

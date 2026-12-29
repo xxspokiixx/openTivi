@@ -361,8 +361,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       series = vodEpg.series,
       recordings = act.recordings,
       reminders = act.reminders,
-      history = act.history,
-      searchQueries = act.queries,
+      history = if (core.prefs.isIncognitoEnabled) emptyList() else act.history,
+      searchQueries = if (core.prefs.isIncognitoEnabled) emptyList() else act.queries,
       playback = playback,
       session = session,
     )
@@ -582,6 +582,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       val now = System.currentTimeMillis()
       db.channelDao().recordWatch(channel.id, now, 10L)
+      if (prefsRepo.current.isIncognitoEnabled) return@launch
       val currentProg = currentProgramFor(channel)
       db.userActivityDao().insertHistory(
         HistoryProgramEntity(
