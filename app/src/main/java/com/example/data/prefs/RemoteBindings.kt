@@ -1,6 +1,6 @@
 package com.example.data.prefs
 
-/** Exact action labels from TiviMate 6.0.0 Remote control settings (33 TV guide + 36 Player rows). */
+/** Exact action labels from TiviMate 6.0.0 Remote control settings (27 TV guide + 37 Player assigned rows). */
 enum class RemoteAction(val label: String) {
   IGNORE("Ignore"),
   WATCH_CHANNEL("Watch channel"),
