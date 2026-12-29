@@ -144,6 +144,7 @@ class PreferencesRepository(context: Context) {
       screenMarginsPerMille = prefs.getInt(KEY_SCREEN_MARGINS, 0),
       isTimeshiftEnabled = prefs.getBoolean(KEY_TIMESHIFT_ENABLED, false),
       timeshiftMaxCacheMb = prefs.getInt(KEY_TIMESHIFT_CACHE_MB, 256),
+      autoDeleteRecordingsDays = prefs.getInt(KEY_AUTO_DELETE_DAYS, 30),
     )
 
   private fun patchState(key: String) {
@@ -162,6 +163,7 @@ class PreferencesRepository(context: Context) {
       KEY_SCREEN_MARGINS -> _state.value.copy(screenMarginsPerMille = prefs.getInt(key, 0))
       KEY_TIMESHIFT_ENABLED -> _state.value.copy(isTimeshiftEnabled = prefs.getBoolean(key, false))
       KEY_TIMESHIFT_CACHE_MB -> _state.value.copy(timeshiftMaxCacheMb = prefs.getInt(key, 256))
+      KEY_AUTO_DELETE_DAYS -> _state.value.copy(autoDeleteRecordingsDays = prefs.getInt(key, 30))
       else -> loadFromPrefs()
     }
   }
@@ -319,6 +321,7 @@ class PreferencesRepository(context: Context) {
     const val KEY_SCREEN_MARGINS = "screenMarginsPerMille"
     const val KEY_TIMESHIFT_ENABLED = "isTimeshiftEnabled"
     const val KEY_TIMESHIFT_CACHE_MB = "timeshiftMaxCacheMb"
+    const val KEY_AUTO_DELETE_DAYS = "autoDeleteRecordingsDays"
 
     fun hashPin(pin: String): String {
       val bytes = MessageDigest.getInstance("SHA-256")

@@ -228,6 +228,7 @@ data class RecordingEntity(
   val status: String = "SCHEDULED", // SCHEDULED | RECORDING | COMPLETED | FAILED | CANCELLED
   val repeatDaily: Boolean = false,
   val lastPlayedPositionMs: Long = 0L,
+  val failureReason: String = "",
 )
 
 @Entity(tableName = "reminders")

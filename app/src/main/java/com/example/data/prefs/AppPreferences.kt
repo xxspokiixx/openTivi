@@ -224,4 +224,5 @@ data class AppPreferences(
   val screenMarginsPerMille: Int = 0,
   val isTimeshiftEnabled: Boolean = false,
   val timeshiftMaxCacheMb: Int = 256,
+  val autoDeleteRecordingsDays: Int = 30,
 )

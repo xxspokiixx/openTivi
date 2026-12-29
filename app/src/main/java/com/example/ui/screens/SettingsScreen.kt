@@ -731,6 +731,15 @@ fun SettingsDrawerOverlay(
               TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { stringResource(R.string.app_private) }, tag = "oth_rec_folder", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 onPickRecordingsFolder()
               }
+              TvSelectableRow(
+                "Auto-delete old recordings",
+                valueText = if (prefs.autoDeleteRecordingsDays == 0) "Off" else "${prefs.autoDeleteRecordingsDays} days",
+                tag = "oth_autodel",
+              ) {
+                val opts = listOf(0, 7, 30, 90)
+                prefsRepo.setInt(PreferencesRepository.KEY_AUTO_DELETE_DAYS,
+                  opts[(opts.indexOf(prefs.autoDeleteRecordingsDays) + 1) % opts.size])
+              }
               TvSelectableRow(stringResource(R.string.channels_sorting), valueText = prefs.globalChannelSorting.name, tag = "oth_sort") {
                 val opts = ChannelSortOrder.entries
                 prefsRepo.setInt("globalChannelSorting", opts[(opts.indexOf(prefs.globalChannelSorting) + 1) % opts.size].id)

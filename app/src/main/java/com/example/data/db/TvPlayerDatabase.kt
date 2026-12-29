@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     HistoryProgramEntity::class,
     SearchQueryEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class TvPlayerDatabase : RoomDatabase() {
@@ -45,6 +45,12 @@ abstract class TvPlayerDatabase : RoomDatabase() {
       }
     }
 
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE recordings ADD COLUMN failureReason TEXT NOT NULL DEFAULT ''")
+      }
+    }
+
     @Volatile
     private var INSTANCE: TvPlayerDatabase? = null
 
@@ -54,7 +60,7 @@ abstract class TvPlayerDatabase : RoomDatabase() {
           context.applicationContext,
           TvPlayerDatabase::class.java,
           "TvPlayer.db",
-        ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
       }
   }
 }

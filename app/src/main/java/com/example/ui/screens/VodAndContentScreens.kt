@@ -485,7 +485,12 @@ fun RecordingsAndRemindersScreen(
                 Column {
                   Text(rec.programTitle, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
                   Text(
-                    "${rec.channelName} • ${rec.status} • ${dateFmt.format(Date(rec.startSeconds * 1000L))}",
+                    listOfNotNull(
+                      rec.channelName,
+                      rec.status,
+                      rec.failureReason.takeIf { rec.status == "FAILED" && it.isNotBlank() },
+                      dateFmt.format(Date(rec.startSeconds * 1000L)),
+                    ).joinToString(" • "),
                     color = palette.textSecondary,
                     style = MaterialTheme.typography.bodySmall,
                   )

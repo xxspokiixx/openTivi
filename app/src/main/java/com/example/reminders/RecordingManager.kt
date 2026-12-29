@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Request
 import java.io.File
@@ -33,10 +34,31 @@ class RecordingManager(
 
   fun startOrScheduleRecording(recording: RecordingEntity) {
     val nowSec = System.currentTimeMillis() / 1000L
+    pruneOldRecordings(nowSec)
     if (recording.startSeconds <= nowSec + 5L) {
       startImmediateCapture(recording)
     } else {
       scheduleRecordingAlarm(recording)
+    }
+  }
+
+  private suspend fun failRecording(id: Long, reason: String) {
+    val rec = db.userActivityDao().getRecording(id) ?: return
+    db.userActivityDao().updateRecording(rec.copy(status = "FAILED", failureReason = reason))
+  }
+
+  /** TiviMate auto-delete old recordings; 0 disables pruning. */
+  private fun pruneOldRecordings(nowSec: Long) {
+    val days = prefs.current.autoDeleteRecordingsDays
+    if (days <= 0) return
+    scope.launch {
+      val cutoff = nowSec - days * 86_400L
+      db.userActivityDao().observeRecordings().first()
+        .filter { it.status == "COMPLETED" && it.stopSeconds < cutoff }
+        .forEach { old ->
+          runCatching { if (old.filePath.isNotBlank()) File(old.filePath).delete() }
+          db.userActivityDao().deleteRecording(old.id)
+        }
     }
   }
 
@@ -69,7 +91,7 @@ class RecordingManager(
         }
 
         if (outStream == null) {
-          db.userActivityDao().updateRecordingStatus(recording.id, "FAILED", "")
+          failRecording(recording.id, "Cannot create output file")
           return@launch
         }
 
@@ -82,11 +104,11 @@ class RecordingManager(
 
         okHttp.newCall(req).execute().use { resp ->
           if (!resp.isSuccessful) {
-            db.userActivityDao().updateRecordingStatus(recording.id, "FAILED", outPath)
+            failRecording(recording.id, "HTTP ${resp.code}")
             return@launch
           }
           val input = resp.body?.byteStream() ?: run {
-            db.userActivityDao().updateRecordingStatus(recording.id, "FAILED", outPath)
+            failRecording(recording.id, "Empty stream response")
             return@launch
           }
           val buffer = ByteArray(16 * 1024)
@@ -98,10 +120,10 @@ class RecordingManager(
           }
         }
         db.userActivityDao().updateRecordingStatus(recording.id, "COMPLETED", outPath)
-      } catch (_: Exception) {
+      } catch (e: Exception) {
         val current = db.userActivityDao().getRecording(recording.id)
         if (current?.status == "RECORDING") {
-          db.userActivityDao().updateRecordingStatus(recording.id, "COMPLETED", outPath)
+          failRecording(recording.id, e.message ?: "Stream interrupted")
         }
       } finally {
         runCatching { outStream?.close() }
