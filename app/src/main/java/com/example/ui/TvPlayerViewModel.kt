@@ -1118,6 +1118,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     sessionState.update { it.copy(pendingMultiviewMenuAction = index) }
   }
 
+  /** TiviMate "Add to Multiview" from the channel options menu. */
+  fun startMultiviewFromChannel(channel: ChannelEntity) {
+    if (sessionState.value.playingChannelId != channel.id) {
+      playChannel(channel, goFullscreen = true)
+    } else {
+      setFullscreen(true)
+    }
+    requestMultiviewMenuAction(0)
+  }
+
   fun clearMultiviewMenuAction() {
     sessionState.update { it.copy(pendingMultiviewMenuAction = null) }
   }

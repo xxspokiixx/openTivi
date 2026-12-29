@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Reorder
@@ -86,6 +87,9 @@ fun ChannelOptionsSheet(
 
         TvSelectableRow(stringResource(R.string.watch), leadingIcon = Icons.Default.PlayArrow, tag = "ch_opt_play") {
           onDismiss(); viewModel.playChannel(channel, goFullscreen = true)
+        }
+        TvSelectableRow("Add to Multiview", leadingIcon = Icons.Default.GridView, tag = "ch_opt_multiview") {
+          onDismiss(); viewModel.startMultiviewFromChannel(channel)
         }
         TvSelectableRow(
           title = stringResource(if (channel.isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites),

@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
         val menuFocused = s.multiviewMenuFocusIndex >= 0
         when (event.keyCode) {
           KeyEvent.KEYCODE_BACK -> {
+            event.startTracking()
             if (s.multiviewPlayerButtonsVisible || s.multiviewMenuVisible) {
               viewModel.setMultiviewPlayerButtons(false)
               viewModel.hideMultiviewMenu()
@@ -183,6 +184,7 @@ class MainActivity : ComponentActivity() {
             return true
           }
           KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            event.startTracking()
             if (menuFocused) viewModel.moveMultiviewMenuFocus(1)
             else viewModel.selectMultiviewSlot((s.activeMultiviewSlot + 1) % count)
             return true
@@ -235,8 +237,16 @@ class MainActivity : ComponentActivity() {
 
   /** TiviMate-style long-press bindings (Hold OK / Hold Back / Hold Menu / Hold *). */
   override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
-    if (viewModel.uiState.value.session.activeOverlay != ActiveOverlay.None) {
+    val s = viewModel.uiState.value.session
+    if (s.activeOverlay != ActiveOverlay.None) {
       return super.onKeyLongPress(keyCode, event)
+    }
+    // TiviMate Multiview OSD: Add screen (Hold Right), Search and add (Hold Back).
+    if (s.isFullscreen && s.isMultiview &&
+      (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_BACK)
+    ) {
+      viewModel.requestMultiviewMenuAction(0)
+      return true
     }
     val action = viewModel.resolveRemoteAction(viewModel.remoteContext(), keyCode, event.scanCode, true)
       ?: return super.onKeyLongPress(keyCode, event)
