@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
 import com.example.data.network.UpdateChecker
+import com.example.data.prefs.HoldGestures
 import com.example.data.prefs.MultiViewSpec
 import com.example.ui.ActiveOverlay
 import com.example.ui.excludingMihogar
@@ -181,6 +182,16 @@ class MainActivity : ComponentActivity() {
             return true
           }
         }
+      }
+      // TiviMate progressive hold-scroll: ×2 at 3s, ×4 at 5s, ×8 at 7s.
+      if (event.repeatCount > 0 && !s.isFullscreen && s.section == MainSection.TV &&
+        s.activeOverlay == ActiveOverlay.None &&
+        (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)
+      ) {
+        val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) 1 else -1
+        val step = HoldGestures.scrollStep(event.eventTime - event.downTime)
+        viewModel.zapChannel(dir * step, ui.channels)
+        return true
       }
     }
     return super.dispatchKeyEvent(event)
