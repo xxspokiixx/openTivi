@@ -534,6 +534,30 @@ fun SettingsDrawerOverlay(
               TvSelectableRow(stringResource(R.string.video_decoder), valueText = prefs.videoDecoder.name, tag = "pb_vid") {
                 viewModel.setVideoDecoder(if (prefs.videoDecoder == DecoderMode.HARDWARE) DecoderMode.SOFTWARE else DecoderMode.HARDWARE)
               }
+              TvSwitchRow(
+                "Local Timeshift",
+                subtitle = "Live buffer with 10 s rewind guard",
+                checked = prefs.isTimeshiftEnabled,
+                tag = "pb_timeshift",
+              ) {
+                if (it && !com.example.player.TimeshiftController.hasEnoughSpace(
+                    java.io.File(context.filesDir, "timeshift"),
+                  )
+                ) {
+                  viewModel.showStatus("At least 1 GB free space is required for Timeshift")
+                } else {
+                  prefsRepo.setBoolean(PreferencesRepository.KEY_TIMESHIFT_ENABLED, it)
+                }
+              }
+              TvSelectableRow(
+                "Timeshift buffer size",
+                valueText = "${prefs.timeshiftMaxCacheMb} MB",
+                tag = "pb_timeshift_size",
+              ) {
+                val opts = listOf(128, 256, 512, 1024)
+                prefsRepo.setInt(PreferencesRepository.KEY_TIMESHIFT_CACHE_MB,
+                  opts[(opts.indexOf(prefs.timeshiftMaxCacheMb) + 1) % opts.size])
+              }
               TvSwitchRow(stringResource(R.string.auto_frame_rate), checked = prefs.isAutoFrameRateEnabled, tag = "pb_afr") {
                 prefsRepo.setBoolean("isAutoFrameRateEnabled", it)
               }

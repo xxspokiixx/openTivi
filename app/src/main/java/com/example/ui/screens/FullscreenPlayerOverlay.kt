@@ -277,6 +277,13 @@ fun FullscreenPlayerOverlay(
         else prefs.skipStepFfSeconds * 1000L
         val rwMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwSeconds * 1000L)
         else prefs.skipStepRwSeconds * 1000L
+        fun seek(deltaMs: Long) {
+          if (prefs.isTimeshiftEnabled && deltaMs < 0L && !viewModel.playerController.timeshiftBufferAvailable()) {
+            viewModel.showStatus("Timeshift buffer not ready")
+            return
+          }
+          viewModel.playerController.seekBy(deltaMs)
+        }
         interactionNonce++
         if (code == KeyEvent.KEYCODE_S && showSkipIntroButton && !drivingGuardActive) {
           viewModel.skipIntro()
@@ -312,7 +319,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
               if (prefs.useDownUpForVideoSeeking) {
-                viewModel.playerController.seekBy(ffMs)
+                seek(ffMs)
               } else if (!session.isVodFullscreen) {
                 viewModel.zapChannel(1, visibleChannels)
               }
@@ -320,7 +327,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
               if (prefs.useDownUpForVideoSeeking) {
-                viewModel.playerController.seekBy(-rwMs)
+                seek(-rwMs)
               } else if (!session.isVodFullscreen) {
                 viewModel.zapChannel(-1, visibleChannels)
               }
@@ -328,7 +335,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
               if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
-                viewModel.playerController.seekBy(-rwMs)
+                seek(-rwMs)
               } else {
                 showOsd = true
               }
@@ -336,7 +343,7 @@ fun FullscreenPlayerOverlay(
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
               if (prefs.useLeftRightForVideoSeeking || session.isVodFullscreen) {
-                viewModel.playerController.seekBy(ffMs)
+                seek(ffMs)
               } else {
                 showOsd = true
               }
@@ -359,12 +366,12 @@ fun FullscreenPlayerOverlay(
               true
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
-              viewModel.playerController.seekBy(ffMs)
+              seek(ffMs)
               showOsd = true
               true
             }
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-              viewModel.playerController.seekBy(-rwMs)
+              seek(-rwMs)
               showOsd = true
               true
             }

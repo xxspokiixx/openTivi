@@ -142,6 +142,8 @@ class PreferencesRepository(context: Context) {
       remoteBindingsJson = prefs.getString(KEY_REMOTE_BINDINGS, "") ?: "",
       remoteInactivitySec = prefs.getInt(KEY_REMOTE_INACTIVITY_SEC, 0),
       screenMarginsPerMille = prefs.getInt(KEY_SCREEN_MARGINS, 0),
+      isTimeshiftEnabled = prefs.getBoolean(KEY_TIMESHIFT_ENABLED, false),
+      timeshiftMaxCacheMb = prefs.getInt(KEY_TIMESHIFT_CACHE_MB, 256),
     )
 
   private fun patchState(key: String) {
@@ -158,6 +160,8 @@ class PreferencesRepository(context: Context) {
       KEY_REMOTE_BINDINGS -> _state.value.copy(remoteBindingsJson = prefs.getString(key, "") ?: "")
       KEY_REMOTE_INACTIVITY_SEC -> _state.value.copy(remoteInactivitySec = prefs.getInt(key, 0))
       KEY_SCREEN_MARGINS -> _state.value.copy(screenMarginsPerMille = prefs.getInt(key, 0))
+      KEY_TIMESHIFT_ENABLED -> _state.value.copy(isTimeshiftEnabled = prefs.getBoolean(key, false))
+      KEY_TIMESHIFT_CACHE_MB -> _state.value.copy(timeshiftMaxCacheMb = prefs.getInt(key, 256))
       else -> loadFromPrefs()
     }
   }
@@ -313,6 +317,8 @@ class PreferencesRepository(context: Context) {
     const val KEY_REMOTE_BINDINGS = "remoteBindingsJson"
     const val KEY_REMOTE_INACTIVITY_SEC = "remoteInactivitySec"
     const val KEY_SCREEN_MARGINS = "screenMarginsPerMille"
+    const val KEY_TIMESHIFT_ENABLED = "isTimeshiftEnabled"
+    const val KEY_TIMESHIFT_CACHE_MB = "timeshiftMaxCacheMb"
 
     fun hashPin(pin: String): String {
       val bytes = MessageDigest.getInstance("SHA-256")

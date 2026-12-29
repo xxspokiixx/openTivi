@@ -1918,7 +1918,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       -> {
         val forward = action == RemoteAction.SHOW_INFO_PANEL_FOR_NEXT_CHANNEL
         if (prefs.useRwFfPauseInCatchup && (s.isVodFullscreen || !current?.catchupSource.isNullOrBlank())) {
-          playerController.seekBy(if (forward) ffMs else -rwMs)
+          val delta = if (forward) ffMs else -rwMs
+          if (prefs.isTimeshiftEnabled && delta < 0L && !playerController.timeshiftBufferAvailable()) {
+            showStatus("Timeshift buffer not ready")
+          } else playerController.seekBy(delta)
         } else if (s.isFullscreen) {
           zapChannel(if (forward) 1 else -1, channels)
           remoteUiEvents.tryEmit(action)

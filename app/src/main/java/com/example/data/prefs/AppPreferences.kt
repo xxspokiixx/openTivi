@@ -222,4 +222,6 @@ data class AppPreferences(
   val remoteBindingsJson: String = "",
   val remoteInactivitySec: Int = 0,
   val screenMarginsPerMille: Int = 0,
+  val isTimeshiftEnabled: Boolean = false,
+  val timeshiftMaxCacheMb: Int = 256,
 )

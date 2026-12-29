@@ -252,7 +252,12 @@ class PlayerController(private val context: Context) {
       .setConnectTimeoutMs(15_000)
       .setReadTimeoutMs(25_000)
     // Local recordings are file:// URIs; a plain HTTP factory alone reports source error.
-    val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+    val upstreamFactory = DefaultDataSource.Factory(context, httpFactory)
+    val dataSourceFactory: androidx.media3.datasource.DataSource.Factory =
+      if (prefs.isTimeshiftEnabled &&
+        TimeshiftController.hasEnoughSpace(File(context.filesDir, "timeshift"))
+      ) TimeshiftController.cacheFactory(context, upstreamFactory, prefs.timeshiftMaxCacheMb)
+      else upstreamFactory
 
     val loadControl = DefaultLoadControl.Builder()
       .setBufferDurationsMs(
@@ -550,6 +555,11 @@ class PlayerController(private val context: Context) {
     }
     _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
     runCatching { context.getExternalFilesDir(null)?.let { File(it, "playback-active.txt").delete() } }
+  }
+
+  fun timeshiftBufferAvailable(): Boolean {
+    val p = _exoPlayer ?: return false
+    return TimeshiftController.canSeekBackward(p.bufferedPosition, p.currentPosition)
   }
 
   fun seekBy(deltaMs: Long) {
