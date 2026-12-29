@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,9 +64,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -73,6 +71,9 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -140,7 +141,8 @@ fun SettingsDrawerOverlay(
   var showResetWatchTimeConfirm by remember { mutableStateOf(false) }
   var bindingContext by remember { mutableStateOf(RemoteContext.PLAYER) }
   var captureTarget by remember { mutableStateOf<Pair<RemoteKey, RemoteAction>?>(null) }
-  val captureFocus = remember { FocusRequester() }
+  var captureConflict by remember { mutableStateOf(false) }
+  var captureUseScanCode by remember { mutableStateOf(false) }
   val debridPrefs = remember { context.getSharedPreferences("strorrent", android.content.Context.MODE_PRIVATE) }
   var debridKey by remember { mutableStateOf(debridPrefs.getString("realdebrid_key", "").orEmpty()) }
   val paneFocus = remember { FocusRequester() }
@@ -600,8 +602,15 @@ fun SettingsDrawerOverlay(
                     tag = "rc_bind_${bindingContext.id}_${key.keyCode}_${if (key.longPress) 1 else 0}",
                   ) { captureTarget = key to action }
                 }
+              TvSelectableRow(
+                "Other keys (by scan code)",
+                valueText = if (captureUseScanCode) "On" else "Off",
+                tag = "rc_scancode",
+              ) { captureUseScanCode = !captureUseScanCode }
               TvSelectableRow("Restore to defaults", tag = "rc_reset") {
-                prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, "")
+                val all = RemoteBindings.fromJson(prefs.remoteBindingsJson).toMutableMap()
+                all[bindingContext] = emptyMap()
+                prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, RemoteBindings.toJson(all))
               }
               TvSelectableRow(
                 "Stop playback when inactive",
@@ -831,40 +840,62 @@ fun SettingsDrawerOverlay(
 
   if (captureTarget != null) {
     val (slot, currentAction) = captureTarget!!
-    AlertDialog(
-      onDismissRequest = { captureTarget = null },
-      title = { Text("Press a key on your remote control") },
-      text = {
-        Column {
+    val captureFocus = remember { FocusRequester() }
+    Dialog(onDismissRequest = { captureTarget = null; captureConflict = false }) {
+      Card(
+        modifier = Modifier
+          .widthIn(max = 460.dp)
+          .focusable()
+          .focusRequester(captureFocus)
+          .onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val native = ev.nativeKeyEvent
+            if (native.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+              captureTarget = null
+              captureConflict = false
+              return@onPreviewKeyEvent true
+            }
+            val newKey = RemoteKey(
+              native.keyCode,
+              if (captureUseScanCode) native.scanCode else -1,
+              slot.longPress,
+            )
+            val custom = RemoteBindings.fromJson(prefs.remoteBindingsJson).toMutableMap()
+            if (RemoteBindings.isConflicting(bindingContext, newKey, custom)) {
+              captureConflict = true
+              return@onPreviewKeyEvent true
+            }
+            captureConflict = false
+            val ctxCustom = custom[bindingContext].orEmpty().toMutableMap()
+            ctxCustom[newKey] = currentAction
+            custom[bindingContext] = ctxCustom
+            prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, RemoteBindings.toJson(custom))
+            captureTarget = null
+            true
+          },
+        colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+        shape = RoundedCornerShape(12.dp),
+      ) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Press a key on your remote control", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
           Text("Assign '${currentAction.label}' (${RemoteKeys.displayName(slot.keyCode, slot.longPress)}) to a new key.")
-          Spacer(Modifier.height(8.dp))
+          if (captureConflict) Text("This key can't be added", color = palette.danger)
           Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(56.dp)
-              .background(palette.panelBg)
-              .focusable()
-              .focusRequester(captureFocus)
-              .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val code = ev.nativeKeyEvent.keyCode
-                if (code == android.view.KeyEvent.KEYCODE_BACK) {
-                  captureTarget = null
-                  return@onPreviewKeyEvent true
-                }
-                val custom = RemoteBindings.fromJson(prefs.remoteBindingsJson).toMutableMap()
-                custom[RemoteKey(code, -1, slot.longPress)] = currentAction
-                prefsRepo.setString(PreferencesRepository.KEY_REMOTE_BINDINGS, RemoteBindings.toJson(custom))
-                captureTarget = null
-                true
-              },
+            modifier = Modifier.fillMaxWidth().height(56.dp).background(palette.panelHeaderBg),
             contentAlignment = Alignment.Center,
           ) { Text("Press any key now", color = palette.accentLight) }
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { captureTarget = null; captureConflict = false }) {
+              Text(stringResource(R.string.cancel))
+            }
+          }
         }
-      },
-      confirmButton = { TextButton(onClick = { captureTarget = null }) { Text(stringResource(R.string.cancel)) } },
-    )
-    LaunchedEffect(Unit) { runCatching { captureFocus.requestFocus() } }
+      }
+    }
+    LaunchedEffect(captureTarget) {
+      delay(80L)
+      runCatching { captureFocus.requestFocus() }
+    }
   }
 }
 

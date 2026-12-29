@@ -69,6 +69,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
 import com.example.data.network.UpdateChecker
 import com.example.data.prefs.HoldGestures
+import com.example.data.prefs.RemoteAction
 import com.example.data.prefs.MultiViewSpec
 import com.example.ui.ActiveOverlay
 import com.example.ui.excludingMihogar
@@ -108,6 +109,19 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
+
+/** Actions executed directly by the ViewModel; UI-only actions stay on the legacy focus handlers. */
+private val DIRECT_REMOTE_ACTIONS = setOf(
+  RemoteAction.IGNORE, RemoteAction.WATCH_CHANNEL, RemoteAction.RETURN_TO_PLAYER,
+  RemoteAction.SHOW_GROUPS, RemoteAction.SCROLL_CHANNELS_PAGE_UP, RemoteAction.SCROLL_CHANNELS_PAGE_DOWN,
+  RemoteAction.SEARCH, RemoteAction.OPEN_IN_EXTERNAL_PLAYER, RemoteAction.CHANGE_FAVORITE_STATUS,
+  RemoteAction.SHOW_TV_GUIDE_IN_OVERLAY_MODE, RemoteAction.TURN_ON_MOST_RECENT_CHANNEL,
+  RemoteAction.TURN_ON_NEXT_CHANNEL, RemoteAction.TURN_ON_PREVIOUS_CHANNEL,
+  RemoteAction.PLAY_PAUSE, RemoteAction.STOP_PLAYBACK, RemoteAction.GO_TO_LIVE_STREAM,
+  RemoteAction.START_STOP_RECORDING, RemoteAction.RECORD, RemoteAction.SETTINGS,
+  RemoteAction.SHOW_INFO_PANEL_FOR_NEXT_CHANNEL, RemoteAction.SHOW_INFO_PANEL_FOR_PREVIOUS_CHANNEL,
+  RemoteAction.VOLUME_UP, RemoteAction.VOLUME_DOWN, RemoteAction.VOLUME_MUTE,
+)
 
 class MainActivity : ComponentActivity() {
   private val viewModel: TvPlayerViewModel by viewModels()
@@ -188,6 +202,19 @@ class MainActivity : ComponentActivity() {
           }
         }
       }
+      if (s.activeOverlay == ActiveOverlay.None) {
+        val ctx = viewModel.remoteContext()
+        if (viewModel.resolveRemoteAction(ctx, event.keyCode, event.scanCode, true) != null) {
+          event.startTracking()
+        }
+        val bound = viewModel.resolveRemoteAction(ctx, event.keyCode, event.scanCode, false)
+        if (bound != null && bound in DIRECT_REMOTE_ACTIONS) {
+          return viewModel.executeRemoteAction(
+            bound, ui.channels,
+            if (event.repeatCount > 0) event.eventTime - event.downTime else 0L,
+          )
+        }
+      }
       // TiviMate progressive hold-scroll: ×2 at 3s, ×4 at 5s, ×8 at 7s.
       if (event.repeatCount > 0 && !s.isFullscreen && s.section == MainSection.TV &&
         s.activeOverlay == ActiveOverlay.None &&
@@ -204,9 +231,15 @@ class MainActivity : ComponentActivity() {
 
   /** TiviMate-style long-press bindings (Hold OK / Hold Back / Hold Menu / Hold *). */
   override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
-    val action = viewModel.resolveRemoteAction(viewModel.remoteContext(), keyCode, true) ?: return super.onKeyLongPress(keyCode, event)
+    if (viewModel.uiState.value.session.activeOverlay != ActiveOverlay.None) {
+      return super.onKeyLongPress(keyCode, event)
+    }
+    val action = viewModel.resolveRemoteAction(viewModel.remoteContext(), keyCode, event.scanCode, true)
+      ?: return super.onKeyLongPress(keyCode, event)
     return viewModel.executeRemoteAction(action, viewModel.uiState.value.channels)
   }
+
+
 
   private val requestLocationPermissions = registerForActivityResult(
     ActivityResultContracts.RequestMultiplePermissions(),
@@ -422,6 +455,22 @@ private fun TiviPlayerRoot(
     }
   }
 
+  LaunchedEffect(Unit) {
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+    viewModel.remoteUiEvents.collect { action ->
+      when (action) {
+        RemoteAction.VOLUME_UP -> audio?.adjustVolume(android.media.AudioManager.ADJUST_RAISE, 0)
+        RemoteAction.VOLUME_DOWN -> audio?.adjustVolume(android.media.AudioManager.ADJUST_LOWER, 0)
+        RemoteAction.VOLUME_MUTE -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          audio?.adjustVolume(android.media.AudioManager.ADJUST_TOGGLE_MUTE, 0)
+        }
+        RemoteAction.GO_BACK -> (context as? androidx.activity.ComponentActivity)
+          ?.onBackPressedDispatcher?.onBackPressed()
+        else -> Unit
+      }
+    }
+  }
+
   LaunchedEffect(Unit) { viewModel.checkForUpdates() }
   LaunchedEffect(session.pendingInstallPath) {
     val path = session.pendingInstallPath
@@ -538,8 +587,13 @@ private fun TiviPlayerRoot(
       .onPreviewKeyEvent { keyEvent ->
         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
-        val bound = viewModel.resolveRemoteAction(viewModel.remoteContext(), code, false)
-        if (bound != null && viewModel.executeRemoteAction(bound, visibleChannels)) return@onPreviewKeyEvent true
+        val native = keyEvent.nativeKeyEvent
+        val bound = if (session.activeOverlay == ActiveOverlay.None) {
+          viewModel.resolveRemoteAction(viewModel.remoteContext(), code, native.scanCode, false)
+        } else null
+        if (bound != null && bound in DIRECT_REMOTE_ACTIONS &&
+          viewModel.executeRemoteAction(bound, visibleChannels, native.eventTime - native.downTime)
+        ) return@onPreviewKeyEvent true
         when (code) {
           KeyEvent.KEYCODE_MENU -> {
             // In fullscreen the player overlay owns MENU and toggles its OSD.

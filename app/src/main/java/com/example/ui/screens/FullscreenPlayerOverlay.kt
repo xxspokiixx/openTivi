@@ -83,6 +83,7 @@ import com.example.auto.VideoMotionGuard
 import com.example.data.db.ChannelEntity
 import com.example.data.prefs.HoldGestures
 import com.example.data.prefs.MultiViewSpec
+import com.example.data.prefs.RemoteAction
 import com.example.data.prefs.PlayerEngine
 import com.example.player.VideoPlayerSurface
 import com.example.ui.TvPlayerScreenState
@@ -166,6 +167,30 @@ fun FullscreenPlayerOverlay(
   var swapTargetSlot by remember { mutableIntStateOf(0) }
   var interactionNonce by remember { mutableIntStateOf(0) }
   var secondaryControlsOpen by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    viewModel.remoteUiEvents.collect { action ->
+      when (action) {
+        RemoteAction.AUDIO_TRACKS -> { modal = FullscreenModal.AUDIO_TRACKS; showOsd = true }
+        RemoteAction.CLOSED_CAPTIONS_ON_OFF -> { modal = FullscreenModal.SUBTITLE_TRACKS; showOsd = true }
+        RemoteAction.SHOW_MENU,
+        RemoteAction.SHOW_INFO_PANEL,
+        RemoteAction.SHOW_INFO_PANEL_AND_CONTROL_PANEL,
+        RemoteAction.SHOW_INFO_PANEL_FOR_NEXT_CHANNEL,
+        RemoteAction.SHOW_INFO_PANEL_FOR_PREVIOUS_CHANNEL,
+        RemoteAction.SHOW_CONTROL_PANEL,
+        RemoteAction.SHOW_PROGRAM_DESCRIPTION,
+        RemoteAction.SHOW_CHANNEL_LIST_IN_OVERLAY_MODE,
+        RemoteAction.SHOW_CHANNEL_LIST_IN_PREVIEW_MODE,
+        RemoteAction.SHOW_TV_GUIDE_GROUPS_IN_OVERLAY_MODE,
+        RemoteAction.CHANNEL_OPTIONS,
+        RemoteAction.GROUP_OPTIONS,
+        RemoteAction.HISTORY,
+        RemoteAction.ENTER_CHANNEL_NUMBERS,
+        -> { showOsd = true; interactionNonce++ }
+        else -> Unit
+      }
+    }
+  }
   val compactControls = com.example.ui.theme.rememberFormFactor() == com.example.ui.theme.FormFactor.PHONE
   LaunchedEffect(showOsd, modal) {
     if (!showOsd || modal != FullscreenModal.NONE) secondaryControlsOpen = false

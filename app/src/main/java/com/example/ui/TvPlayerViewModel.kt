@@ -35,6 +35,7 @@ import com.example.data.prefs.MultiViewSpec
 import com.example.data.prefs.RemoteAction
 import com.example.data.prefs.RemoteBindings
 import com.example.data.prefs.RemoteContext
+import com.example.data.prefs.RemoteKey
 import com.example.data.prefs.MpvPreset
 import com.example.data.prefs.PinInputMethod
 import com.example.data.prefs.PinUnlockDuration
@@ -1761,6 +1762,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   var lastRemoteInteractionMs: Long = android.os.SystemClock.elapsedRealtime()
+  val remoteUiEvents = kotlinx.coroutines.flow.MutableSharedFlow<RemoteAction>(extraBufferCapacity = 16)
 
   fun noteUserInteraction() {
     lastRemoteInteractionMs = android.os.SystemClock.elapsedRealtime()
@@ -1770,37 +1772,121 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     if (sessionState.value.isFullscreen && !sessionState.value.isMultiview) RemoteContext.PLAYER
     else RemoteContext.TV_GUIDE
 
-  fun resolveRemoteAction(context: RemoteContext, keyCode: Int, longPress: Boolean): RemoteAction? =
-    RemoteBindings.resolve(context, keyCode, -1, longPress, RemoteBindings.fromJson(prefsRepo.current.remoteBindingsJson))
+  fun resolveRemoteAction(
+    context: RemoteContext,
+    keyCode: Int,
+    scanCode: Int = -1,
+    longPress: Boolean = false,
+  ): RemoteAction? = RemoteBindings.resolve(
+    context, keyCode, scanCode, longPress, RemoteBindings.fromJson(prefsRepo.current.remoteBindingsJson)
+  )
 
-  /** Unified executor for the remote binding engine; unhandled actions fall through to existing handlers. */
-  fun executeRemoteAction(action: RemoteAction, channels: List<ChannelEntity>): Boolean {
+  /** Exhaustive executor for all 40 TiviMate RemoteAction values. UI-only actions emit remoteUiEvents. */
+  fun executeRemoteAction(action: RemoteAction, channels: List<ChannelEntity>, heldMs: Long = 0L): Boolean {
     val s = sessionState.value
+    val prefs = prefsRepo.current
+    val current = channels.firstOrNull { it.id == s.playingChannelId }
+    val step = if (heldMs > 0L) com.example.data.prefs.HoldGestures.scrollStep(heldMs) else 1
+    val ffMs = if (heldMs > 0L) com.example.data.prefs.HoldGestures.holdSeekMs(heldMs, prefs.skipStepFfSeconds * 1000L)
+    else prefs.skipStepFfSeconds * 1000L
+    val rwMs = if (heldMs > 0L) com.example.data.prefs.HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwSeconds * 1000L)
+    else prefs.skipStepRwSeconds * 1000L
+    fun ui() = remoteUiEvents.tryEmit(action).let { true }
     return when (action) {
-      RemoteAction.SETTINGS -> {
-        if (!s.isFullscreen) { openSettings(); true } else false
+      RemoteAction.IGNORE -> true
+      RemoteAction.WATCH_CHANNEL -> {
+        if (current != null) { playChannel(current, goFullscreen = true); true } else false
+      }
+      RemoteAction.SHOW_MENU,
+      RemoteAction.GO_BACK,
+      RemoteAction.SHOW_PROGRAM_DESCRIPTION,
+      RemoteAction.CHANNEL_OPTIONS,
+      RemoteAction.GROUP_OPTIONS,
+      RemoteAction.SHOW_CHANNEL_LIST_IN_OVERLAY_MODE,
+      RemoteAction.SHOW_CHANNEL_LIST_IN_PREVIEW_MODE,
+      RemoteAction.SHOW_TV_GUIDE_GROUPS_IN_OVERLAY_MODE,
+      RemoteAction.SHOW_INFO_PANEL,
+      RemoteAction.SHOW_INFO_PANEL_AND_CONTROL_PANEL,
+      RemoteAction.SHOW_INFO_PANEL_FOR_NEXT_CHANNEL,
+      RemoteAction.SHOW_INFO_PANEL_FOR_PREVIOUS_CHANNEL,
+      RemoteAction.SHOW_CONTROL_PANEL,
+      RemoteAction.SCROLL_TO_NEXT_PROGRAMS,
+      RemoteAction.HISTORY,
+      RemoteAction.AUDIO_TRACKS,
+      RemoteAction.CLOSED_CAPTIONS_ON_OFF,
+      RemoteAction.ENTER_CHANNEL_NUMBERS,
+      RemoteAction.VOLUME_UP,
+      RemoteAction.VOLUME_DOWN,
+      RemoteAction.VOLUME_MUTE,
+      -> ui()
+      RemoteAction.RETURN_TO_PLAYER -> { setFullscreen(true); true }
+      RemoteAction.SHOW_GROUPS -> {
+        if (s.isFullscreen) { setFullscreen(false); selectSection(MainSection.TV); true }
+        else { toggleGroupsPanel(); true }
+      }
+      RemoteAction.SCROLL_CHANNELS_PAGE_UP, RemoteAction.TURN_ON_NEXT_CHANNEL -> {
+        zapChannel(step, channels); true
+      }
+      RemoteAction.SCROLL_CHANNELS_PAGE_DOWN, RemoteAction.TURN_ON_PREVIOUS_CHANNEL -> {
+        zapChannel(-step, channels); true
       }
       RemoteAction.SEARCH -> {
         if (!s.isFullscreen && s.activeOverlay == ActiveOverlay.None) {
           selectSection(MainSection.SEARCH); true
         } else false
       }
-      RemoteAction.SHOW_TV_GUIDE_IN_OVERLAY_MODE, RemoteAction.SHOW_GROUPS -> {
-        if (s.isFullscreen) {
-          setFullscreen(false)
-          selectSection(MainSection.TV)
+      RemoteAction.OPEN_IN_EXTERNAL_PLAYER -> {
+        if (current != null) {
+          viewModelScope.launch {
+            val url = fullUrlFor(current)
+            if (url.isNotBlank()) playerController.openInExternalPlayer(url, current.displayName)
+          }
           true
         } else false
       }
-      RemoteAction.STOP_PLAYBACK -> { playerController.stop(); true }
+      RemoteAction.CHANGE_FAVORITE_STATUS -> {
+        if (current != null) { toggleChannelFavorite(current); true } else false
+      }
+      RemoteAction.SHOW_TV_GUIDE_IN_OVERLAY_MODE -> {
+        if (s.isFullscreen) setFullscreen(false)
+        selectSection(MainSection.TV)
+        true
+      }
+      RemoteAction.TURN_ON_MOST_RECENT_CHANNEL -> { switchToPreviousChannel(channels); true }
       RemoteAction.PLAY_PAUSE -> { playerController.togglePlayPause(); true }
-      RemoteAction.TURN_ON_NEXT_CHANNEL, RemoteAction.SCROLL_CHANNELS_PAGE_UP -> {
-        zapChannel(1, channels); true
+      RemoteAction.STOP_PLAYBACK -> { playerController.stop(); true }
+      RemoteAction.GO_TO_LIVE_STREAM -> {
+        if (s.isVodFullscreen) { exitVodPlayback(); true }
+        else { playerController.seekTo(Long.MAX_VALUE / 4); true }
       }
-      RemoteAction.TURN_ON_PREVIOUS_CHANNEL, RemoteAction.SCROLL_CHANNELS_PAGE_DOWN -> {
-        zapChannel(-1, channels); true
+      RemoteAction.START_STOP_RECORDING, RemoteAction.RECORD -> {
+        val active = uiState.value.recordings.firstOrNull {
+          it.channelId == s.playingChannelId && (it.status == "RECORDING" || it.status == "SCHEDULED")
+        }
+        if (active != null) stopOrDeleteRecording(active)
+        else if (current != null) {
+          val nowSec = System.currentTimeMillis() / 1000L
+          startRecording(current, currentProgramFor(current)?.title.orEmpty(), nowSec - 5L, nowSec + 3600L)
+        }
+        active != null || current != null
       }
-      else -> false
+      RemoteAction.SETTINGS -> {
+        if (!s.isFullscreen) { openSettings(); true } else false
+      }
+      RemoteAction.SHOW_INFO_PANEL_FOR_NEXT_CHANNEL,
+      RemoteAction.SHOW_INFO_PANEL_FOR_PREVIOUS_CHANNEL,
+      -> {
+        val forward = action == RemoteAction.SHOW_INFO_PANEL_FOR_NEXT_CHANNEL
+        if (prefs.useRwFfPauseInCatchup && (s.isVodFullscreen || !current?.catchupSource.isNullOrBlank())) {
+          playerController.seekBy(if (forward) ffMs else -rwMs)
+        } else if (s.isFullscreen) {
+          zapChannel(if (forward) 1 else -1, channels)
+          remoteUiEvents.tryEmit(action)
+        } else {
+          zapChannel(if (forward) 1 else -1, channels)
+        }
+        true
+      }
     }
   }
 

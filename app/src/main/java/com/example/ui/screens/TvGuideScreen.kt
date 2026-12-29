@@ -92,6 +92,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -211,6 +212,15 @@ fun TvGuideScreen(
   val slotCount = 12 // 6 hours in 30-min intervals
   val slotWidthDp: Dp = 156.dp
   val gridScrollState = rememberScrollState()
+  val guideDensity = LocalDensity.current
+  LaunchedEffect(Unit) {
+    viewModel.remoteUiEvents.collect { action ->
+      if (action == com.example.data.prefs.RemoteAction.SCROLL_TO_NEXT_PROGRAMS) {
+        val stepPx = with(guideDensity) { (slotWidthDp * 4).toPx().toInt() }
+        gridScrollState.animateScrollTo((gridScrollState.value + stepPx).coerceAtMost(gridScrollState.maxValue))
+      }
+    }
+  }
 
   BoxWithConstraints(
     modifier = modifier

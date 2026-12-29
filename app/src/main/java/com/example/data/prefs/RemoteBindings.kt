@@ -76,14 +76,14 @@ object RemoteKeys {
   const val FAST_FORWARD = 90
   const val VOLUME_UP = 24
   const val VOLUME_DOWN = 25
-  const val MUTE = 164
+  const val MUTE = 91
   const val BACKSPACE = 67
-  const val INFO = 100
-  const val GUIDE = 168
-  const val RED = 182
-  const val YELLOW = 183
+  const val INFO = 165
+  const val GUIDE = 172
+  const val RED = 183
   const val GREEN = 184
-  const val BLUE = 185
+  const val YELLOW = 185
+  const val BLUE = 186
   const val SUBTITLES = 1000
   const val AUDIO = 1001
   const val LAST_CHANNEL = 1002
@@ -123,43 +123,64 @@ object RemoteBindings {
     keyCode: Int,
     scanCode: Int = -1,
     longPress: Boolean = false,
-    custom: Map<RemoteKey, RemoteAction> = emptyMap(),
+    custom: Map<RemoteContext, Map<RemoteKey, RemoteAction>> = emptyMap(),
   ): RemoteAction? {
+    val ctxCustom = custom[context].orEmpty()
+    val ctxDefaults = defaults(context)
     val exact = RemoteKey(keyCode, scanCode, longPress)
     val anyScan = RemoteKey(keyCode, -1, longPress)
-    return custom[exact] ?: custom[anyScan]
-      ?: defaults(context)[exact] ?: defaults(context)[anyScan]
+    return ctxCustom[exact] ?: ctxCustom[anyScan]
+      ?: ctxDefaults[exact] ?: ctxDefaults[anyScan]
+  }
+
+  /** TiviMate "This key can't be added": a key slot already assigned in this context. */
+  fun isConflicting(
+    context: RemoteContext,
+    key: RemoteKey,
+    custom: Map<RemoteContext, Map<RemoteKey, RemoteAction>> = emptyMap(),
+  ): Boolean {
+    val anyScan = RemoteKey(key.keyCode, -1, key.longPress)
+    return defaults(context).containsKey(anyScan) ||
+      custom[context].orEmpty().keys.any {
+        it.keyCode == key.keyCode && it.longPress == key.longPress && it.scanCode != key.scanCode
+      }
   }
 
   /** JSON of custom overrides: {"context:keyCode:scanCode:longPress":"Action label"}. */
-  fun toJson(custom: Map<RemoteKey, RemoteAction>): String = buildString {
+  fun toJson(custom: Map<RemoteContext, Map<RemoteKey, RemoteAction>>): String = buildString {
     append('{')
     var first = true
-    custom.forEach { (k, a) ->
-      if (!first) append(',')
-      first = false
-      append("\"${k.keyCode}:${k.scanCode}:${if (k.longPress) 1 else 0}\":\"${a.label}\"")
+    custom.forEach { (ctx, entries) ->
+      entries.forEach { (k, a) ->
+        if (!first) append(',')
+        first = false
+        append("\"${ctx.id}:${k.keyCode}:${k.scanCode}:${if (k.longPress) 1 else 0}\":\"${a.label}\"")
+      }
     }
     append('}')
   }
 
-  fun fromJson(json: String): Map<RemoteKey, RemoteAction> {
-    if (json.isBlank()) return emptyMap()
-    val result = mutableMapOf<RemoteKey, RemoteAction>()
+  /** Reads context-scoped overrides; legacy 3-part keys migrate to both contexts. */
+  fun fromJson(json: String): Map<RemoteContext, Map<RemoteKey, RemoteAction>> {
+    val result = RemoteContext.entries.associateWith { mutableMapOf<RemoteKey, RemoteAction>() }
+    if (json.isBlank()) return result.mapValues { it.value.toMap() }
     val body = json.trim().removePrefix("{").removeSuffix("}")
-    if (body.isBlank()) return result
+    if (body.isBlank()) return result.mapValues { it.value.toMap() }
     Regex("\"([^\"]+)\"\\s*:\\s*\"([^\"]+)\"").findAll(body).forEach { m ->
-      val keyRaw = m.groupValues[1]
-      val labelRaw = m.groupValues[2]
-      val parts = keyRaw.split(':')
-      if (parts.size != 3) return@forEach
-      val keyCode = parts[0].toIntOrNull() ?: return@forEach
-      val scanCode = parts[1].toIntOrNull() ?: return@forEach
-      val longPress = parts[2] == "1"
-      val action = RemoteAction.fromLabel(labelRaw) ?: return@forEach
-      result[RemoteKey(keyCode, scanCode, longPress)] = action
+      val parts = m.groupValues[1].split(':')
+      val action = RemoteAction.fromLabel(m.groupValues[2]) ?: return@forEach
+      val (contexts, offset) = if (parts.size == 4) {
+        val ctx = RemoteContext.entries.firstOrNull { it.id == parts[0] } ?: return@forEach
+        listOf(ctx) to 1
+      } else if (parts.size == 3) RemoteContext.entries to 0
+      else return@forEach
+      val keyCode = parts[offset].toIntOrNull() ?: return@forEach
+      val scanCode = parts[offset + 1].toIntOrNull() ?: return@forEach
+      val longPress = parts[offset + 2] == "1"
+      val key = RemoteKey(keyCode, scanCode, longPress)
+      contexts.forEach { ctx -> result.getValue(ctx)[key] = action }
     }
-    return result
+    return result.mapValues { it.value.toMap() }
   }
 
   private val K = RemoteKeys
