@@ -383,15 +383,15 @@ fun TvSelectableRow(
       .background(bg)
       .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
       .onPreviewKeyEvent { event ->
-        if (focused &&
-          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
-          event.nativeKeyEvent.keyCode in setOf(
+        val native = event.nativeKeyEvent
+        if (focused && native.keyCode in setOf(
             android.view.KeyEvent.KEYCODE_DPAD_CENTER,
             android.view.KeyEvent.KEYCODE_ENTER,
             android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
           )
         ) {
-          onClick()
+          if (native.action == android.view.KeyEvent.ACTION_DOWN && native.repeatCount == 0) onClick()
+          // Consume KeyUp too, otherwise clickable() fires onClick a second time.
           true
         } else false
       }
@@ -468,15 +468,17 @@ fun TvSwitchRow(
       .background(bg)
       .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
       .onPreviewKeyEvent { event ->
-        if (focused &&
-          event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
-          event.nativeKeyEvent.keyCode in setOf(
+        val native = event.nativeKeyEvent
+        if (focused && native.keyCode in setOf(
             android.view.KeyEvent.KEYCODE_DPAD_CENTER,
             android.view.KeyEvent.KEYCODE_ENTER,
             android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
           )
         ) {
-          onCheckedChange(!checked)
+          if (native.action == android.view.KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+            onCheckedChange(!checked)
+          }
+          // Consume KeyUp too, otherwise toggleable() toggles back and the switch appears stuck.
           true
         } else false
       }

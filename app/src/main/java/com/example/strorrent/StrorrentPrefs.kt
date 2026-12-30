@@ -173,6 +173,44 @@ class StrorrentPrefs(context: Context) {
     get() = prefs.getString("realdebrid_key", "").orEmpty()
     set(value) = prefs.edit().putString("realdebrid_key", value.trim()).apply()
 
+  val realdebridRefreshToken: String
+    get() = prefs.getString("realdebrid_refresh_token", "").orEmpty()
+
+  val realdebridOauthClientId: String
+    get() = prefs.getString("realdebrid_client_id", "").orEmpty()
+
+  val realdebridOauthClientSecret: String
+    get() = prefs.getString("realdebrid_client_secret", "").orEmpty()
+
+  val realdebridTokenExpiresAt: Long
+    get() = prefs.getLong("realdebrid_expires_at", 0L)
+
+  /** Stores the OAuth device-flow tokens; the access token is used as the Real-Debrid API key. */
+  fun saveRealDebridOauth(
+    accessToken: String,
+    refreshToken: String,
+    clientId: String,
+    clientSecret: String,
+    expiresInSec: Long,
+  ) {
+    prefs.edit()
+      .putString("realdebrid_key", accessToken.trim())
+      .putString("realdebrid_refresh_token", refreshToken.trim())
+      .putString("realdebrid_client_id", clientId.trim())
+      .putString("realdebrid_client_secret", clientSecret.trim())
+      .putLong("realdebrid_expires_at", System.currentTimeMillis() + expiresInSec.coerceAtLeast(0L) * 1000L)
+      .apply()
+  }
+
+  fun clearRealDebridOauth() {
+    prefs.edit()
+      .remove("realdebrid_refresh_token")
+      .remove("realdebrid_client_id")
+      .remove("realdebrid_client_secret")
+      .remove("realdebrid_expires_at")
+      .apply()
+  }
+
   var opensubtitlesApiKey: String
     get() = prefs.getString("opensubtitles_api_key", "").orEmpty()
     set(value) = prefs.edit().putString("opensubtitles_api_key", value.trim()).apply()

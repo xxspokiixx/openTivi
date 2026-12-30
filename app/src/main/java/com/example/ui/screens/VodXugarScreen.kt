@@ -134,7 +134,11 @@ fun VodXugarScreen(
     episodeIndex: Int,
     showName: String,
     showImage: String,
-  ) -> Unit = { _, _, _, _, _, _, _ -> },
+    subtitleTitle: String,
+    subtitleAltTitle: String,
+    subtitleYear: String,
+    subtitleSeason: Int,
+  ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
 ) {
   val palette = LocalTvPalette.current
   val context = LocalContext.current
@@ -281,14 +285,34 @@ fun VodXugarScreen(
     episodeQueue: List<VodEpisode> = emptyList(),
     episodeIndex: Int = -1,
   ) {
+    val item = selected
+    val isEpisode = episodeIndex >= 0 && episodeQueue.isNotEmpty()
+    val subtitleTitle: String
+    val subtitleAltTitle: String
+    val subtitleSeason: Int
+    if (isEpisode) {
+      val baseName = seriesBase(item?.name.orEmpty())
+      val baseAlias = seriesBase(item?.alias.orEmpty())
+      subtitleTitle = baseName.ifBlank { baseAlias }
+      subtitleAltTitle = baseAlias.takeIf { it.isNotBlank() && !it.equals(subtitleTitle, true) }.orEmpty()
+      subtitleSeason = seasonLabel(item?.alias ?: item?.name.orEmpty()).toIntOrNull() ?: 1
+    } else {
+      subtitleTitle = item?.name ?: title
+      subtitleAltTitle = item?.alias.orEmpty().takeIf { !it.equals(subtitleTitle, true) }.orEmpty()
+      subtitleSeason = 0
+    }
+    val subtitleYear = item?.year.orEmpty()
     loading = true
     error = ""
     scope.launch {
       val url = RangerVodBridge.playVod(context, contentId, title, seriesId)
       if (url != null) {
-        val showName = seriesBase(selected?.name.orEmpty())
-        val showImage = selected?.backdrop?.ifBlank { selected?.icon }.orEmpty()
-        onPlay(url, title, seriesId, episodeQueue, episodeIndex, showName, showImage)
+        val showName = seriesBase(item?.name.orEmpty())
+        val showImage = item?.backdrop?.ifBlank { item?.icon }.orEmpty()
+        onPlay(
+          url, title, seriesId, episodeQueue, episodeIndex, showName, showImage,
+          subtitleTitle, subtitleAltTitle, subtitleYear, subtitleSeason,
+        )
         selected = null
       } else {
         error = "Could not start playback"

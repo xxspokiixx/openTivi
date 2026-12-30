@@ -468,6 +468,13 @@
     <string name="strorrent_opt_subtitle_lang">Subtitle language</string>
     <string name="strorrent_opt_os_key">OpenSubtitles API key</string>
     <string name="strorrent_opt_rd_key">RealDebrid API key</string>
+    <string name="strorrent_rd_connect">Connect Real-Debrid (web)</string>
+    <string name="strorrent_rd_login_title">Real-Debrid login</string>
+    <string name="strorrent_rd_login_instructions">On your phone or PC open %1$s and enter this code:</string>
+    <string name="strorrent_rd_login_waiting">Waiting for approval...</string>
+    <string name="strorrent_rd_login_connected">Real-Debrid connected: %1$s</string>
+    <string name="strorrent_rd_login_connected_generic">Real-Debrid connected</string>
+    <string name="strorrent_rd_login_failed">Could not sign in to Real-Debrid. Try again.</string>
     <string name="strorrent_subtitles">Subtitles</string>
     <string name="strorrent_subtitles_loading">Searching subtitles…</string>
     <string name="strorrent_subtitles_empty">No subtitles found for this title</string>

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,10 +41,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.prefs.AppPreferences
 import com.example.strorrent.AddonManager
+import com.example.strorrent.RealDebridAuth
+import com.example.strorrent.RealDebridDeviceLogin
 import com.example.strorrent.StrorrentPrefs
 import com.example.strorrent.StrorrentSubtitle
 import com.example.strorrent.SubtitleRepository
@@ -52,6 +57,8 @@ import com.example.ui.theme.FocusableTvBox
 import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.tvDpadActivate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.ui.trackTextInput
 
@@ -67,8 +74,77 @@ fun StrorrentOptionsDialog(
   var tick by remember { mutableIntStateOf(0) }
   fun changed() { tick++ }
   val s = remember(tick) { prefs.read() }
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var rdLogin by remember { mutableStateOf<RealDebridDeviceLogin?>(null) }
+  var rdStatus by remember { mutableStateOf("") }
+  var rdError by remember { mutableStateOf("") }
+  var rdBusy by remember { mutableStateOf(false) }
+  var rdJob by remember { mutableStateOf<Job?>(null) }
+  val rdScroll = rememberScrollState()
+  LaunchedEffect(rdLogin != null) {
+    if (rdLogin != null) {
+      delay(120L)
+      rdScroll.animateScrollTo(rdScroll.maxValue)
+    }
+  }
+  DisposableEffect(Unit) {
+    onDispose { rdJob?.cancel() }
+  }
+  fun cancelRdLogin() {
+    rdJob?.cancel()
+    rdJob = null
+    rdLogin = null
+    rdBusy = false
+  }
+  fun startRdLogin() {
+    rdJob?.cancel()
+    rdError = ""
+    rdStatus = ""
+    rdLogin = null
+    rdBusy = true
+    rdJob = scope.launch {
+      val login = RealDebridAuth.startDeviceLogin()
+      if (login == null) {
+        rdError = context.getString(R.string.strorrent_rd_login_failed)
+        rdBusy = false
+        rdJob = null
+        return@launch
+      }
+      rdLogin = login
+      val deadline = System.currentTimeMillis() + login.expiresInSec * 1000L
+      var connected = false
+      while (System.currentTimeMillis() < deadline) {
+        delay(login.intervalSec * 1000L)
+        val creds = RealDebridAuth.pollCredentials(login.deviceCode) ?: continue
+        val tokens = RealDebridAuth.requestToken(creds.first, creds.second, login.deviceCode) ?: continue
+        prefs.saveRealDebridOauth(
+          tokens.accessToken, tokens.refreshToken, creds.first, creds.second, tokens.expiresInSec,
+        )
+        val account = RealDebridAuth.accountInfo(tokens.accessToken)
+        rdLogin = null
+        connected = true
+        rdStatus = if (account != null && account.username.isNotBlank()) {
+          context.getString(R.string.strorrent_rd_login_connected, account.username)
+        } else {
+          context.getString(R.string.strorrent_rd_login_connected_generic)
+        }
+        changed()
+        break
+      }
+      if (!connected) {
+        rdLogin = null
+        rdError = context.getString(R.string.strorrent_rd_login_failed)
+      }
+      rdBusy = false
+      rdJob = null
+    }
+  }
 
-  Dialog(onDismissRequest = onDismiss) {
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
     Surface(
       shape = RoundedCornerShape(20.dp),
       color = palette.panelBg,
@@ -81,7 +157,7 @@ fun StrorrentOptionsDialog(
         modifier = Modifier
           .fillMaxHeight()
           .padding(18.dp)
-          .verticalScroll(rememberScrollState()),
+          .verticalScroll(rdScroll),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
           Text(
@@ -224,11 +300,69 @@ fun StrorrentOptionsDialog(
         )
         TextField(
           value = s.realdebridKey,
-          onValueChange = { prefs.realdebridKey = it; changed() },
+          onValueChange = {
+            prefs.realdebridKey = it
+            prefs.clearRealDebridOauth()
+            changed()
+          },
           label = { Text(stringResource(R.string.strorrent_opt_rd_key)) },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("strorrent_opt_rd_key").trackTextInput(),
         )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        ) {
+          FocusableTvBox(
+            onClick = { if (rdBusy) cancelRdLogin() else startRdLogin() },
+            tag = "strorrent_opt_rd_login",
+          ) {
+            Text(
+              stringResource(if (rdBusy) R.string.cancel else R.string.strorrent_rd_connect),
+              color = palette.accentLight,
+              modifier = Modifier.padding(8.dp),
+            )
+          }
+          if (rdStatus.isNotBlank()) {
+            Text(rdStatus, color = palette.accentLight, style = MaterialTheme.typography.bodySmall)
+          }
+          if (rdError.isNotBlank()) {
+            Text(rdError, color = palette.danger, style = MaterialTheme.typography.bodySmall)
+          }
+        }
+        rdLogin?.let { login ->
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 6.dp)
+              .background(palette.panelHeaderBg, RoundedCornerShape(8.dp))
+              .padding(12.dp),
+          ) {
+            Text(
+              stringResource(R.string.strorrent_rd_login_title),
+              color = palette.textPrimary,
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              stringResource(R.string.strorrent_rd_login_instructions, login.verificationUrl),
+              color = palette.textSecondary,
+              style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+              login.userCode,
+              color = palette.accentLight,
+              style = MaterialTheme.typography.headlineMedium,
+              modifier = Modifier.padding(vertical = 6.dp).testTag("strorrent_opt_rd_code"),
+            )
+            Text(
+              stringResource(R.string.strorrent_rd_login_waiting),
+              color = palette.textSecondary,
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
+        }
         Spacer(Modifier.height(12.dp))
       }
     }
@@ -316,7 +450,10 @@ fun StrorrentAddonsDialog(
   var status by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
 
-  Dialog(onDismissRequest = onDismiss) {
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
     Surface(
       shape = RoundedCornerShape(20.dp),
       color = palette.panelBg,
@@ -412,8 +549,9 @@ fun StrorrentAddonsDialog(
 }
 
 /**
- * Subtitle picker shown inside the fullscreen modal for Strorrent playback: searches subtitle
- * addons/OpenSubtitles, applies the selection and remembers the per-video delay.
+ * Subtitle picker shown inside the fullscreen modal for every VOD playback: searches the built-in
+ * OpenSubtitles v3 addon (English/Spanish only) plus subtitle addons, applies the selection and
+ * remembers the per-video delay.
  */
 @Composable
 fun StrorrentSubtitlesPanel(
@@ -422,21 +560,28 @@ fun StrorrentSubtitlesPanel(
 ) {
   val palette = LocalTvPalette.current
   val context = LocalContext.current
-  val d by viewModel.strorrentDialog.collectAsStateWithLifecycle()
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val session = uiState.session
   val prefs = remember { StrorrentPrefs(context) }
   val repository = remember { SubtitleRepository(context) }
-  val meta = d.meta
-  val videoId = remember(meta?.imdbId, d.season, d.episode) {
-    meta?.let { com.example.ui.strorrentVideoId(it, d.season, d.episode) }.orEmpty()
-  }
+  val videoKey = session.subtitleVideoKey
   var loading by remember { mutableStateOf(false) }
   var results by remember { mutableStateOf<List<StrorrentSubtitle>>(emptyList()) }
-  var offsetMs by remember(videoId) { mutableLongStateOf(viewModel.strorrentSubtitleOffset(videoId)) }
+  var offsetMs by remember(videoKey) { mutableLongStateOf(viewModel.strorrentSubtitleOffset(videoKey)) }
 
-  LaunchedEffect(meta?.imdbId, d.season, d.episode) {
-    val current = meta ?: return@LaunchedEffect
+  LaunchedEffect(videoKey, session.subtitleTitle, session.subtitleSeason, session.subtitleEpisode) {
     loading = true
-    results = runCatching { repository.search(current, d.season, d.episode, prefs) }.getOrElse { emptyList() }
+    results = runCatching {
+      repository.searchFor(
+        titles = listOf(session.subtitleTitle, session.subtitleAltTitle).filter { it.isNotBlank() },
+        year = session.subtitleYear,
+        type = session.subtitleType,
+        imdbId = session.subtitleImdbId,
+        season = session.subtitleSeason,
+        episode = session.subtitleEpisode,
+        prefs = prefs,
+      )
+    }.getOrElse { emptyList() }
     loading = false
   }
 
@@ -454,7 +599,7 @@ fun StrorrentSubtitlesPanel(
         tag = "strorrent_sub_minus",
         onClick = {
           offsetMs -= 500
-          viewModel.setStrorrentSubtitleOffset(videoId, offsetMs)
+          viewModel.setStrorrentSubtitleOffset(videoKey, offsetMs)
         },
       )
       FocusableTvChip(
@@ -463,7 +608,7 @@ fun StrorrentSubtitlesPanel(
         tag = "strorrent_sub_plus",
         onClick = {
           offsetMs += 500
-          viewModel.setStrorrentSubtitleOffset(videoId, offsetMs)
+          viewModel.setStrorrentSubtitleOffset(videoKey, offsetMs)
         },
       )
       FocusableTvChip(
@@ -472,7 +617,7 @@ fun StrorrentSubtitlesPanel(
         tag = "strorrent_sub_reset",
         onClick = {
           offsetMs = 0L
-          viewModel.setStrorrentSubtitleOffset(videoId, 0L)
+          viewModel.setStrorrentSubtitleOffset(videoKey, 0L)
         },
       )
     }

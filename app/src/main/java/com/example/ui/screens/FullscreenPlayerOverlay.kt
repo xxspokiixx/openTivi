@@ -653,7 +653,7 @@ fun FullscreenPlayerOverlay(
               PlaybackControlButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }, contentDescription = stringResource(R.string.closed_captions), label = "CC") {
                 Icon(Icons.Default.ClosedCaption, contentDescription = null, tint = Color.White)
               }
-              if (isStrorrentPlayback) {
+              if (session.isVodFullscreen) {
                 PlaybackControlButton(
                   onClick = { modal = FullscreenModal.STRORRENT_SUBTITLES; interactionNonce++ },
                   contentDescription = stringResource(R.string.strorrent_subtitles),

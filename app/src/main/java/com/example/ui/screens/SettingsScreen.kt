@@ -132,6 +132,11 @@ fun SettingsDrawerOverlay(
   val wideSettings = rememberFormFactor() != FormFactor.PHONE
   var settingsSearch by rememberSaveable { mutableStateOf("") }
   val category = uiState.session.settingsCategory
+  // On TV/tablet the left rail already lists the categories, so ROOT shows the first category
+  // content instead of repeating the same options in the right pane.
+  val activeCategory = if (wideSettings && category == SettingsCategory.ROOT && settingsSearch.isBlank()) {
+    SettingsCategory.GENERAL
+  } else category
   val prefs = uiState.prefs
   val prefsRepo = viewModel.prefsRepo
   val context = LocalContext.current
@@ -153,16 +158,28 @@ fun SettingsDrawerOverlay(
   val paneFocus = remember { FocusRequester() }
   val firstRowFocus = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
-  LaunchedEffect(category) {
+  LaunchedEffect(activeCategory) {
     delay(200)
     focusManager.clearFocus()
     runCatching { paneFocus.requestFocus() }
     delay(100)
     runCatching { firstRowFocus.requestFocus() }
   }
+  var restoreSettingsFocus by remember { mutableStateOf(false) }
+  LaunchedEffect(captureTarget) {
+    if (captureTarget != null) {
+      restoreSettingsFocus = true
+    } else if (restoreSettingsFocus) {
+      restoreSettingsFocus = false
+      delay(120L)
+      focusManager.clearFocus()
+      runCatching { paneFocus.requestFocus() }
+      runCatching { firstRowFocus.requestFocus() }
+    }
+  }
 
   BackHandler {
-    if (category == SettingsCategory.ROOT) {
+    if (category == SettingsCategory.ROOT || wideSettings) {
       viewModel.closeOverlay()
     } else {
       viewModel.navigateSettingsCategory(SettingsCategory.ROOT)
@@ -173,6 +190,16 @@ fun SettingsDrawerOverlay(
     modifier = modifier
       .fillMaxSize()
       .background(Color.Black.copy(alpha = 0.52f))
+      .onPreviewKeyEvent { ev ->
+        // Backspace on the remote acts as Back in settings unless a text field owns it.
+        if (ev.type == KeyEventType.KeyDown &&
+          ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DEL &&
+          captureTarget == null && !com.example.ui.TextInputTracker.isActive
+        ) {
+          viewModel.closeOverlay()
+          true
+        } else false
+      }
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
@@ -200,7 +227,7 @@ fun SettingsDrawerOverlay(
       ) {
         IconButton(
           onClick = {
-            if (category == SettingsCategory.ROOT) viewModel.closeOverlay()
+            if (category == SettingsCategory.ROOT || wideSettings) viewModel.closeOverlay()
             else viewModel.navigateSettingsCategory(SettingsCategory.ROOT)
           },
           modifier = Modifier.testTag("settings_back_button").focusRequester(paneFocus),
@@ -209,7 +236,7 @@ fun SettingsDrawerOverlay(
         }
         Spacer(Modifier.width(4.dp))
         Text(
-          text = settingsCategoryTitle(category),
+          text = settingsCategoryTitle(activeCategory),
           style = MaterialTheme.typography.titleLarge,
           color = palette.textPrimary,
         )
@@ -227,7 +254,7 @@ fun SettingsDrawerOverlay(
             items(SettingsCategory.entries.filter { it != SettingsCategory.ROOT }, key = { it.name }) { cat ->
               TvSelectableRow(
                 settingsCategoryTitle(cat),
-                selected = category == cat,
+                selected = activeCategory == cat,
                 tag = "settings_nav_${cat.name}",
               ) { viewModel.navigateSettingsCategory(cat) }
             }
@@ -255,7 +282,7 @@ fun SettingsDrawerOverlay(
           CompositionLocalProvider(LocalSettingsSearch provides settingsSearch) {
             LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
               val scope = this
-              val cats = if (settingsSearch.isBlank()) listOf(category)
+              val cats = if (settingsSearch.isBlank()) listOf(activeCategory)
                 else SettingsCategory.entries.filter { it != SettingsCategory.ROOT }
               for (cat in cats) {
                 if (settingsSearch.isNotBlank()) {
@@ -271,7 +298,7 @@ fun SettingsDrawerOverlay(
                 when (cat) {
           SettingsCategory.ROOT -> {
             scope.item {
-              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
+              TvSelectableRow(stringResource(R.string.settings_general), leadingIcon = Icons.Default.Settings, tag = "set_general", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 viewModel.navigateSettingsCategory(SettingsCategory.GENERAL)
               }
               TvSelectableRow(stringResource(R.string.settings_playlists), valueText = "${uiState.playlists.size}", leadingIcon = Icons.AutoMirrored.Filled.PlaylistPlay, tag = "set_playlists") {
@@ -303,7 +330,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.GENERAL -> {
             scope.item {
-              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
+              TvSwitchRow(stringResource(R.string.turn_on_last_channel), checked = prefs.turnOnLastChannel, tag = "gen_last_ch", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 prefsRepo.setBoolean("turnOnLastChannel", it)
               }
               TvSwitchRow(stringResource(R.string.switch_to_pip_on_home), checked = prefs.switchToPipOnHome, tag = "gen_pip") {
@@ -327,7 +354,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.PLAYLISTS -> {
             scope.item {
-              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
+              TvSelectableRow(stringResource(R.string.add_playlist), leadingIcon = Icons.Default.Add, tag = "pl_add", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 viewModel.openOverlay(ActiveOverlay.AddPlaylistWizard)
               }
               TvSelectableRow(
@@ -369,7 +396,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.EPG -> {
             scope.item {
-              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
+              TvSelectableRow(stringResource(R.string.add_epg_source), leadingIcon = Icons.Default.Add, tag = "epg_add", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 viewModel.openOverlay(ActiveOverlay.AddEpgSource)
               }
               TvSelectableRow(stringResource(R.string.update_epg), leadingIcon = Icons.Default.Refresh, tag = "epg_update") {
@@ -421,7 +448,7 @@ fun SettingsDrawerOverlay(
                 stringResource(R.string.language_label),
                 subtitle = stringResource(languages[langIndex].second),
                 tag = "app_language",
-                modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier,
+                modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier,
               ) {
                 prefsRepo.setString("language", languages[(langIndex + 1) % languages.size].first)
                 activity?.recreate()
@@ -515,7 +542,7 @@ fun SettingsDrawerOverlay(
                   if (prefs.playerEngine == PlayerEngine.MPVRX) R.string.engine_mpvrx else R.string.engine_exoplayer,
                 ),
                 tag = "pb_engine",
-                modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier,
+                modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier,
               ) {
                 val next = if (prefs.playerEngine == PlayerEngine.EXOPLAYER) PlayerEngine.MPVRX else PlayerEngine.EXOPLAYER
                 viewModel.setPlayerEngine(next)
@@ -610,7 +637,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.REMOTE_CONTROL -> {
             scope.item {
-              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
+              TvSwitchRow(stringResource(R.string.use_rw_ff_pause_catchup), checked = prefs.useRwFfPauseInCatchup, tag = "rc_rwff", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 prefsRepo.setBoolean("useRwFfPauseInCatchup", it)
               }
               TvSwitchRow(stringResource(R.string.use_left_right_seeking), checked = prefs.useLeftRightForVideoSeeking, tag = "rc_lr") {
@@ -709,7 +736,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.PARENTAL_CONTROLS -> {
             scope.item {
-              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) { enabled ->
+              TvSwitchRow(stringResource(R.string.parental_controls_enable), checked = prefs.parentalEnabled, tag = "par_enable", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) { enabled ->
                 if (enabled && prefs.pinHash.isBlank()) {
                   viewModel.requestPinFor(PendingPinAction.SETUP_PIN, context.getString(R.string.create_pin), PinDialogMode.CREATE_NEW)
                 } else {
@@ -767,7 +794,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.OTHER -> {
             scope.item {
-              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { stringResource(R.string.app_private) }, tag = "oth_rec_folder", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {
+              TvSelectableRow(stringResource(R.string.recordings_folder), valueText = prefs.recordingsFolder.ifBlank { stringResource(R.string.app_private) }, tag = "oth_rec_folder", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {
                 onPickRecordingsFolder()
               }
               TvSelectableRow(
@@ -806,7 +833,7 @@ fun SettingsDrawerOverlay(
 
           SettingsCategory.ABOUT -> {
             scope.item {
-              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver", modifier = if (cat == category) Modifier.focusRequester(firstRowFocus) else Modifier) {}
+              TvSelectableRow(stringResource(R.string.version_label), valueText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", tag = "abt_ver", modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier) {}
               TvSelectableRow(stringResource(R.string.update_check), tag = "abt_check_update") { onCheckForUpdates() }
               TvSelectableRow(stringResource(R.string.terms_title), tag = "abt_terms") { showTermsViewer = true }
               TvSelectableRow(stringResource(R.string.privacy_policy), tag = "abt_privacy") {
@@ -1011,8 +1038,9 @@ fun SettingsDrawerOverlay(
       }
     }
     LaunchedEffect(captureTarget) {
+      // Wait for the OK release that opened this capture box before listening for the new key.
+      delay(450L)
       viewModel.startRemoteKeyCapture(slot.longPress)
-      delay(80L)
       runCatching { captureFocus.requestFocus() }
     }
   }

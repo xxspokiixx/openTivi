@@ -13,6 +13,28 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/** OpenSubtitles v3 Stremio addon base; queried directly, never listed as a Strorrent addon tab. */
+const val OPENSUBTITLES_V3_BASE = "https://opensubtitles-v3.strem.io"
+private const val OPENSUBTITLES_V3_ID = "opensubtitles_v3"
+
+object SubtitleLanguages {
+  /** Maps ISO 639-2/B codes returned by Stremio subtitle addons to the app's two-letter tags. */
+  fun normalize(raw: String): String {
+    val code = raw.trim().lowercase().substringBefore("-").substringBefore("_")
+    return when (code) {
+      "eng", "en" -> "en"
+      "spa", "spl", "es" -> "es"
+      else -> code
+    }
+  }
+
+  fun label(raw: String): String = when (normalize(raw)) {
+    "en" -> "English"
+    "es" -> "Spanish"
+    else -> normalize(raw).uppercase()
+  }
+}
+
 data class StrorrentSubtitle(
   val id: String,
   val language: String,
@@ -36,13 +58,20 @@ object SubtitleCodec {
       val o = arr.optJSONObject(i) ?: return@mapNotNull null
       val url = o.optString("url").trim()
       if (url.isEmpty()) return@mapNotNull null
-      val rawLang = o.optString("lang").ifBlank { o.optString("language") }.lowercase()
-      val lang = rawLang.substringBefore("-").ifBlank { "und" }
+      val rawLang = o.optString("lang").ifBlank { o.optString("language") }
+      val lang = SubtitleLanguages.normalize(rawLang).ifBlank { "und" }
       val sid = o.optString("id").trim()
+      val release = o.optString("subtitleFileName").trim()
+        .ifBlank { o.optString("movieReleaseName").trim() }
+        .ifBlank { o.optString("releaseGroup").trim() }
       StrorrentSubtitle(
         id = sid.ifBlank { url },
         language = lang,
-        label = lang.uppercase() + if (sid.isNotBlank()) " • $sid" else "",
+        label = buildString {
+          append(SubtitleLanguages.label(rawLang))
+          if (release.isNotBlank()) append(" • ").append(release.take(48))
+          else if (sid.isNotBlank()) append(" • ").append(sid)
+        },
         url = url,
       )
     }
@@ -100,15 +129,46 @@ class SubtitleRepository(context: Context) {
   private val client = StremioClient.client
   private val dir = File(appContext.filesDir, "strorrent/subs")
 
-  /** Searches subtitle addons (Stremio protocol) plus OpenSubtitles when an API key is set. */
+  /**
+   * Subtitle search for a VOD playback context. Uses the known IMDb id when available, otherwise
+   * resolves it from the candidate titles through Cinemeta search (XuGar/Xtream VOD).
+   */
+  suspend fun searchFor(
+    titles: List<String>,
+    year: String,
+    type: String,
+    imdbId: String,
+    season: Int,
+    episode: Int,
+    prefs: StrorrentPrefs,
+  ): List<StrorrentSubtitle> {
+    val resolved = imdbId.trim().takeIf { it.startsWith("tt") }
+      ?: StremioClient.resolveImdbId(titles, year, type)
+      ?: return emptyList()
+    val meta = StremioMeta(
+      imdbId = resolved,
+      name = titles.firstOrNull().orEmpty(),
+      year = year,
+      type = if (type == "series") "series" else "movie",
+      poster = "",
+    )
+    return search(meta, season, episode, prefs)
+  }
+
+  /**
+   * Searches the built-in OpenSubtitles v3 addon (English/Spanish only), any enabled subtitle
+   * addons (Stremio protocol) and the OpenSubtitles REST API when an API key is set.
+   */
   suspend fun search(
     meta: StremioMeta,
     season: Int,
     episode: Int,
     prefs: StrorrentPrefs,
   ): List<StrorrentSubtitle> = coroutineScope {
+    if (!meta.imdbId.startsWith("tt")) return@coroutineScope emptyList()
     val preferred = prefs.subtitleLanguage
     val jobs = mutableListOf<kotlinx.coroutines.Deferred<List<StrorrentSubtitle>>>()
+    jobs += async(Dispatchers.IO) { searchOpenSubtitlesV3(meta, season, episode) }
     val addons = prefs.addons().filter { it.enabled && it.supports(StremioAddon.RES_SUBTITLES) }
     val resourceId = if (meta.type == "series") "${meta.imdbId}:$season:$episode" else meta.imdbId
     addons.forEach { addon ->
@@ -125,8 +185,25 @@ class SubtitleRepository(context: Context) {
       jobs += async(Dispatchers.IO) { searchOpenSubtitles(meta, season, episode, apiKey, preferred) }
     }
     jobs.awaitAll().flatten()
+      .filter { it.language == "en" || it.language == "es" }
       .distinctBy { "${it.provider}|${it.url}|${it.fileId}|${it.language}" }
-      .sortedByDescending { it.language == preferred }
+      .sortedWith(compareByDescending<StrorrentSubtitle> { it.language == preferred }
+        .thenByDescending { it.language == "es" })
+  }
+
+  private suspend fun searchOpenSubtitlesV3(
+    meta: StremioMeta,
+    season: Int,
+    episode: Int,
+  ): List<StrorrentSubtitle> {
+    val resourceId = if (meta.type == "series") "${meta.imdbId}:$season:$episode" else meta.imdbId
+    val json = StremioClient.getJsonAsync(
+      "$OPENSUBTITLES_V3_BASE/subtitles/${meta.type}/$resourceId.json",
+      timeoutSec = 12L,
+    ) ?: return emptyList()
+    return SubtitleCodec.parseAddon(json)
+      .filter { it.language == "en" || it.language == "es" }
+      .map { it.copy(provider = StrorrentSubtitle.PROVIDER_STREMIO, addonId = OPENSUBTITLES_V3_ID) }
   }
 
   private suspend fun searchOpenSubtitles(

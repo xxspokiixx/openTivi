@@ -55,15 +55,15 @@ fun Modifier.tvFocusRing(focused: Boolean, corner: Dp = 8.dp): Modifier =
 /** DPAD OK/ENTER activation; must precede focusable() in the modifier chain on TVs. */
 fun Modifier.tvDpadActivate(focused: Boolean, onClick: () -> Unit): Modifier =
   this.onPreviewKeyEvent { event ->
-    if (focused &&
-      event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
-      event.nativeKeyEvent.keyCode in setOf(
+    val native = event.nativeKeyEvent
+    if (focused && native.keyCode in setOf(
         android.view.KeyEvent.KEYCODE_DPAD_CENTER,
         android.view.KeyEvent.KEYCODE_ENTER,
         android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
       )
     ) {
-      onClick()
+      if (native.action == android.view.KeyEvent.ACTION_DOWN && native.repeatCount == 0) onClick()
+      // Consume KeyUp as well, otherwise clickable() fires onClick a second time.
       true
     } else false
   }

@@ -131,8 +131,9 @@ object StreamHealthChecker {
     }
 
   /**
-   * Concurrent health check for direct URLs. Drops 401/403/404 (and persisted bad keys) and
-   * attaches latency/size for the rest. Inconclusive network errors keep the stream.
+   * Concurrent health probe for direct URLs. Attaches latency/size as ranking hints, but never
+   * removes a stream: addons may serve links that reject HEAD/Range or are geo/IP-bound (e.g.
+   * 403 here, playable on the device), and Stremio lists them all.
    */
   suspend fun checkAll(
     streams: List<StremioStream>,
@@ -147,20 +148,11 @@ object StreamHealthChecker {
         val url = stream.url
         if (url.isNullOrBlank()) return@async stream
         val key = StreamHealthKeys.key(stream)
-        if (store?.isKnownBad(key) == true) return@async null
+        if (store?.isKnownBad(key) == true) return@async stream
         val health = semaphore.withPermit { check(client, url, timeoutMs) } ?: return@async stream
-        when {
-          isDefinitivelyDead(health.status) -> {
-            store?.markBad(key)
-            null
-          }
-          health.ok -> {
-            store?.markGood(key)
-            stream.copy(health = health)
-          }
-          else -> stream.copy(health = health)
-        }
+        if (health.ok) store?.markGood(key) else if (isDefinitivelyDead(health.status)) store?.markBad(key)
+        stream.copy(health = health)
       }
-    }.awaitAll().filterNotNull()
+    }.awaitAll()
   }
 }

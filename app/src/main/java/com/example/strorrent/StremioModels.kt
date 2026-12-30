@@ -88,8 +88,46 @@ data class StremioAddon(
       transportUrl = "https://addonlatam.duckdns.org/Gi-Ipl_szz0ltFgZvyLWfWjp/manifest.json",
       builtin = true,
     )
-    val BUILTINS: List<StremioAddon> = listOf(TORRENTIO, REAL_DEBRID, SPANISH_STREAMS, ENOROZCO)
+    val COMET = StremioAddon(
+      id = "comet",
+      label = "Comet",
+      baseUrl = "https://comet.elfhosted.com",
+      transportUrl = "https://comet.elfhosted.com/manifest.json",
+      builtin = true,
+      resources = listOf("stream"),
+    )
+    val JACKETTIO = StremioAddon(
+      id = "jackettio",
+      label = "Jackettio",
+      baseUrl = "https://jackettio.elfhosted.com",
+      transportUrl = "https://jackettio.elfhosted.com/manifest.json",
+      builtin = true,
+      resources = listOf("stream"),
+    )
+    val LATINOBOX = StremioAddon(
+      id = "latinobox",
+      label = "LatinoBox",
+      baseUrl = "https://latinobox.daleplay.biz",
+      transportUrl = "https://latinobox.daleplay.biz/manifest.json",
+      builtin = true,
+      resources = listOf("stream"),
+    )
+    val EASTFRAME = StremioAddon(
+      id = "eastframe",
+      label = "Eastframe",
+      baseUrl = "https://stremio-asian-movies.onrender.com",
+      transportUrl = "https://stremio-asian-movies.onrender.com/manifest.json",
+      builtin = true,
+      resources = listOf("catalog"),
+      types = listOf("movie"),
+    )
+    val BUILTINS: List<StremioAddon> =
+      listOf(TORRENTIO, REAL_DEBRID, SPANISH_STREAMS, ENOROZCO, COMET, JACKETTIO, LATINOBOX, EASTFRAME)
   }
+
+  /** True for addons whose stream endpoint needs a Real-Debrid key configured in Strorrent settings. */
+  val needsDebridKey: Boolean
+    get() = id == REAL_DEBRID.id || id == COMET.id || id == JACKETTIO.id
 }
 
 data class StremioStream(

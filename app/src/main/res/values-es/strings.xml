@@ -468,6 +468,13 @@
     <string name="strorrent_opt_subtitle_lang">Idioma de subtítulos</string>
     <string name="strorrent_opt_os_key">Clave API de OpenSubtitles</string>
     <string name="strorrent_opt_rd_key">Clave API de RealDebrid</string>
+    <string name="strorrent_rd_connect">Conectar Real-Debrid (web)</string>
+    <string name="strorrent_rd_login_title">Inicio de sesión de Real-Debrid</string>
+    <string name="strorrent_rd_login_instructions">En tu teléfono o PC abrí %1$s e ingresá este código:</string>
+    <string name="strorrent_rd_login_waiting">Esperando autorización...</string>
+    <string name="strorrent_rd_login_connected">Real-Debrid conectado: %1$s</string>
+    <string name="strorrent_rd_login_connected_generic">Real-Debrid conectado</string>
+    <string name="strorrent_rd_login_failed">No se pudo iniciar sesión en Real-Debrid. Intentá de nuevo.</string>
     <string name="strorrent_subtitles">Subtítulos</string>
     <string name="strorrent_subtitles_loading">Buscando subtítulos…</string>
     <string name="strorrent_subtitles_empty">No se encontraron subtítulos para este título</string>

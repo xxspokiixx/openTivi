@@ -159,6 +159,13 @@ class MainActivity : ComponentActivity() {
       val ui = viewModel.uiState.value
       val s = ui.session
       val osdVisible = s.isFullscreen && s.isPlayerOsdVisible
+      // VOD playback has no channel list: D-pad only reveals the player OSD so focus navigates its buttons.
+      if (s.activeOverlay == ActiveOverlay.None && s.isFullscreen && s.isVodFullscreen &&
+        !s.isPlayerOsdVisible && isNavKey(event.keyCode) && !isOkKey(event.keyCode)
+      ) {
+        viewModel.setPlayerOsdVisible(true)
+        return true
+      }
       if (isOkKey(event.keyCode)) okLongPressFromHiddenOsd = s.isFullscreen && !s.isPlayerOsdVisible
       // Let Compose dialogs/pickers handle their own keys while open.
       if (s.activeOverlay == ActiveOverlay.None && s.isFullscreen && s.isMultiview &&
@@ -816,14 +823,22 @@ private fun TiviPlayerRoot(
             MainSection.MIHOGAR -> MiHogarScreen(uiState = uiState, viewModel = viewModel)
             MainSection.VODXUGAR -> VodXugarScreen(
               kind = XugarVodKind.MOVIES,
-              onPlay = { url, title, seriesId, episodes, index, showName, showImage ->
-                viewModel.playVodUrl(url, title, seriesId, episodes, index, showName, showImage)
+              onPlay = { url, title, seriesId, episodes, index, showName, showImage,
+                subtitleTitle, subtitleAltTitle, subtitleYear, subtitleSeason ->
+                viewModel.playVodUrl(
+                  url, title, seriesId, episodes, index, showName, showImage,
+                  subtitleTitle, subtitleAltTitle, subtitleYear, subtitleSeason,
+                )
               },
             )
             MainSection.SERIESXUGAR -> VodXugarScreen(
               kind = XugarVodKind.SERIES,
-              onPlay = { url, title, seriesId, episodes, index, showName, showImage ->
-                viewModel.playVodUrl(url, title, seriesId, episodes, index, showName, showImage)
+              onPlay = { url, title, seriesId, episodes, index, showName, showImage,
+                subtitleTitle, subtitleAltTitle, subtitleYear, subtitleSeason ->
+                viewModel.playVodUrl(
+                  url, title, seriesId, episodes, index, showName, showImage,
+                  subtitleTitle, subtitleAltTitle, subtitleYear, subtitleSeason,
+                )
               },
             )
             MainSection.STRORRENT -> StrorrentScreen(viewModel = viewModel)

@@ -250,6 +250,15 @@ data class TvUiSessionState(
   val currentEpisodeId: Long = -1L,
   val currentSeriesId: Long = -1L,
   val currentRecordingId: Long = -1L,
+  // Subtitle lookup context for the current VOD playback (all five VOD sections).
+  val subtitleVideoKey: String = "",
+  val subtitleTitle: String = "",
+  val subtitleAltTitle: String = "",
+  val subtitleYear: String = "",
+  val subtitleType: String = "movie",
+  val subtitleSeason: Int = 0,
+  val subtitleEpisode: Int = 0,
+  val subtitleImdbId: String = "",
   val hasNextEpisode: Boolean = false,
   val nextEpisodeSeason: Int = 0,
   val nextEpisodeNumber: Int = 0,
@@ -347,6 +356,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private var xugarEpisodeIndex = -1
   private var xugarShowName = ""
   private var xugarShowImage = ""
+  private var xugarSubtitleTitle = ""
+  private var xugarSubtitleAltTitle = ""
+  private var xugarSubtitleYear = ""
+  private var xugarSubtitleSeason = 0
   private var strorrentQueue: StrorrentQueue? = null
   private var strorrentPlayback: StrorrentPlaybackSession? = null
   private var strorrentPriorityJob: Job? = null
@@ -802,6 +815,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun zapChannel(delta: Int, visibleChannels: List<ChannelEntity>) {
+    // VOD playback must never jump to a live channel from the D-pad/channel keys.
+    if (sessionState.value.isVodFullscreen) return
     if (visibleChannels.isEmpty()) return
     val currentId = sessionState.value.playingChannelId
     val idx = visibleChannels.indexOfFirst { it.id == currentId }
@@ -810,6 +825,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun switchToPreviousChannel(allChannels: List<ChannelEntity>) {
+    if (sessionState.value.isVodFullscreen) return
     val prevId = sessionState.value.previousChannelId
     val prevCh = allChannels.find { it.id == prevId } ?: return
     playChannel(prevCh, goFullscreen = sessionState.value.isFullscreen)
@@ -849,6 +865,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentVodUrl = fullUrl,
         currentMovieId = movie.id,
         currentEpisodeId = -1L,
+        subtitleVideoKey = "xtream:movie:${movie.id}",
+        subtitleTitle = movie.name,
+        subtitleAltTitle = "",
+        subtitleYear = movie.year,
+        subtitleType = "movie",
+        subtitleSeason = 0,
+        subtitleEpisode = 0,
+        subtitleImdbId = "",
         hasNextEpisode = false,
         nextEpisodeSeason = 0,
         nextEpisodeNumber = 0,
@@ -871,6 +895,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     episodeIndex: Int = -1,
     showName: String = "",
     showImage: String = "",
+    subtitleTitle: String = "",
+    subtitleAltTitle: String = "",
+    subtitleYear: String = "",
+    subtitleSeason: Int = 0,
   ) {
     activeXtreamSeries = null
     xugarSeriesId = seriesId
@@ -878,10 +906,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     xugarEpisodeIndex = episodeIndex
     xugarShowName = showName
     xugarShowImage = showImage
+    xugarSubtitleTitle = subtitleTitle
+    xugarSubtitleAltTitle = subtitleAltTitle
+    xugarSubtitleYear = subtitleYear
+    xugarSubtitleSeason = subtitleSeason
     val prefs = prefsRepo.current
     strorrentPlayback = null
     strorrentPriorityJob?.cancel()
     val next = nextEpisodeIndex(episodes, episodeIndex)?.let { episodes.getOrNull(it) }
+    val isSeries = episodes.isNotEmpty()
+    val epNumber = if (isSeries) episodes.getOrNull(episodeIndex)?.number ?: 0 else 0
     sessionState.update {
       it.copy(
         isVodFullscreen = true,
@@ -891,6 +925,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentVodUrl = url,
         currentMovieId = -1L,
         currentEpisodeId = -1L,
+        subtitleVideoKey = if (isSeries) "xugar:$seriesId:$subtitleSeason:$epNumber" else "xugar:$title",
+        subtitleTitle = subtitleTitle.ifBlank { if (isSeries) showName else title },
+        subtitleAltTitle = subtitleAltTitle,
+        subtitleYear = subtitleYear,
+        subtitleType = if (isSeries) "series" else "movie",
+        subtitleSeason = if (isSeries) subtitleSeason else 0,
+        subtitleEpisode = epNumber,
+        subtitleImdbId = "",
         hasNextEpisode = hasNextQueuedEpisode(),
         nextEpisodeSeason = 0,
         nextEpisodeNumber = next?.number ?: 0,
@@ -971,6 +1013,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       finishStrorrentFailure(sp, PlaybackIssue.Engine("engine"))
       return
     }
+    val currentEpisode = sp.episodes.getOrNull(sp.episodeIndex)
     sessionState.update {
       it.copy(
         isVodFullscreen = true,
@@ -981,6 +1024,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         currentSeriesId = -1L,
+        subtitleVideoKey = sp.videoId,
+        subtitleTitle = sp.meta.name,
+        subtitleAltTitle = "",
+        subtitleYear = sp.meta.year,
+        subtitleType = if (sp.meta.type == "series") "series" else "movie",
+        subtitleSeason = currentEpisode?.season ?: 0,
+        subtitleEpisode = currentEpisode?.number ?: 0,
+        subtitleImdbId = sp.meta.imdbId,
         hasNextEpisode = hasNextQueuedEpisode(),
         introEndMs = if (sp.episodes.isNotEmpty()) 90_000L else 0L,
         introSkipped = false,
@@ -1059,38 +1110,35 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     exitVodPlayback()
   }
 
-  /** Downloads and applies a subtitle to the current Strorrent playback. */
+  /** Downloads and applies a subtitle to the current VOD playback (any section). */
   fun applyStrorrentSubtitle(subtitle: StrorrentSubtitle?) {
-    val sp = strorrentPlayback
-    if (sp == null) {
-      strorrentEngine.clearExternalSubtitle()
-      return
-    }
     if (subtitle == null) {
-      strorrentEngine.clearExternalSubtitle()
+      playerController.clearExternalSubtitle()
       return
     }
+    val videoKey = sessionState.value.subtitleVideoKey
     viewModelScope.launch {
       val file = subtitleRepository.download(subtitle, strorrentPrefs)
       if (file == null) {
         showStatus("Subtitle download failed")
         return@launch
       }
-      if (strorrentPlayback?.videoId != sp.videoId || !sessionState.value.isVodFullscreen) return@launch
-      strorrentEngine.setExternalSubtitle(
+      val state = sessionState.value
+      if (!state.isVodFullscreen || state.subtitleVideoKey != videoKey) return@launch
+      playerController.setExternalSubtitle(
         "file://${file.absolutePath}",
         SrtConverter.mimeTypeFor(file),
         subtitle.language,
         subtitle.label,
       )
-      strorrentEngine.setSubtitleDelayMs(strorrentPrefs.subtitleOffsetMs(sp.videoId))
+      playerController.setSubtitleDelayMs(strorrentPrefs.subtitleOffsetMs(videoKey))
     }
   }
 
   /** Persists the per-video subtitle delay and applies it live (mpv sub-delay; Media3 keeps UI state). */
   fun setStrorrentSubtitleOffset(videoId: String, offsetMs: Long) {
     strorrentPrefs.setSubtitleOffsetMs(videoId, offsetMs)
-    if (strorrentPlayback?.videoId == videoId) strorrentEngine.setSubtitleDelayMs(offsetMs)
+    if (sessionState.value.subtitleVideoKey == videoId) playerController.setSubtitleDelayMs(offsetMs)
   }
 
   fun strorrentSubtitleOffset(videoId: String): Long = strorrentPrefs.subtitleOffsetMs(videoId)
@@ -1137,6 +1185,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentMovieId = -1L,
         currentSeriesId = series.id,
         currentEpisodeId = episode.id,
+        subtitleVideoKey = "xtream:episode:${episode.id}",
+        subtitleTitle = series.name,
+        subtitleAltTitle = "",
+        subtitleYear = series.year,
+        subtitleType = "series",
+        subtitleSeason = episode.seasonNumber,
+        subtitleEpisode = episode.episodeNumber,
+        subtitleImdbId = "",
         hasNextEpisode = nextEpisode != null,
         nextEpisodeSeason = nextEpisode?.seasonNumber ?: 0,
         nextEpisodeNumber = nextEpisode?.episodeNumber ?: 0,
@@ -1164,6 +1220,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     strorrentPriorityJob?.cancel()
     strorrentPriorityJob = null
     activeXtreamSeries = null
+    xugarSubtitleTitle = ""
+    xugarSubtitleAltTitle = ""
+    xugarSubtitleYear = ""
+    xugarSubtitleSeason = 0
   }
 
   /** Manual "next episode" action from the credits button, independent of the autoplay setting. */
@@ -1213,7 +1273,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       if (!state.isVodFullscreen || xugarEpisodes !== episodes || xugarEpisodeIndex != currentIndex) return@launch
       val url = RangerVodBridge.playVod(getApplication(), next.id, next.name, seriesId)
       if (url != null && sessionState.value.isVodFullscreen && xugarEpisodeIndex == currentIndex) {
-        playVodUrl(url, next.name, seriesId, episodes, nextIndex, xugarShowName, xugarShowImage)
+        playVodUrl(
+          url, next.name, seriesId, episodes, nextIndex, xugarShowName, xugarShowImage,
+          xugarSubtitleTitle, xugarSubtitleAltTitle, xugarSubtitleYear, xugarSubtitleSeason,
+        )
       } else if (url == null) {
         showStatus("Could not start next episode")
         exitVodPlayback()
@@ -1312,6 +1375,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         currentVodTitle = "",
         currentVodUrl = "",
         playingChannelId = -1L,
+        subtitleVideoKey = "",
+        subtitleTitle = "",
+        subtitleAltTitle = "",
+        subtitleYear = "",
+        subtitleType = "movie",
+        subtitleSeason = 0,
+        subtitleEpisode = 0,
+        subtitleImdbId = "",
       )
     }
   }

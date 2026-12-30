@@ -277,7 +277,7 @@ object StremioClient {
       )
       val s = StreamClassifier.enrich(raw)
       if (!StreamClassifier.languageAllowed(s) || (s.url == null && s.infoHash == null)) return@mapNotNull null
-      if (!seen.add(s.infoHash ?: s.title)) return@mapNotNull null
+      if (!seen.add(s.infoHash ?: s.url ?: s.title)) return@mapNotNull null
       s
     }
   }
@@ -314,10 +314,94 @@ object StremioClient {
     return streams.sortedByDescending { score(it) }
   }
 
-  private fun streamBaseFor(addon: StremioAddon, debridKey: String): String? = when {
-    addon.id == StremioAddon.REAL_DEBRID.id ->
+  /** Refreshes an expiring Real-Debrid OAuth token before the addons use it. */
+  private suspend fun freshRealDebridKey(debridKey: String): String {
+    val ctx = appContext ?: return debridKey
+    val stored = runCatching { StrorrentPrefs(ctx) }.getOrNull() ?: return debridKey
+    if (stored.realdebridKey.isBlank() && debridKey.isBlank()) return debridKey
+    return runCatching { RealDebridAuth.ensureFreshAccessToken(stored) }.getOrNull()
+      ?.takeIf { it.isNotBlank() } ?: debridKey
+  }
+
+  private fun streamBaseFor(addon: StremioAddon, debridKey: String): String? = when (addon.id) {
+    StremioAddon.REAL_DEBRID.id ->
       debridKey.takeIf { it.isNotBlank() }?.let { "${addon.streamBaseUrl}/limit=3|realdebrid=$it" }
+    StremioAddon.COMET.id -> BuiltinAddonConfig.cometStreamBase(debridKey)
+    StremioAddon.JACKETTIO.id -> BuiltinAddonConfig.jackettioStreamBase(debridKey)
+    StremioAddon.LATINOBOX.id -> BuiltinAddonConfig.latinoBoxStreamBase()
     else -> addon.streamBaseUrl.takeIf { it.isNotBlank() }
+  }
+
+  /**
+   * Resolves the IMDb id for a title that lacks one (XuGar/Xtream VOD) through Cinemeta search.
+   * Tries each candidate title (localized name, alias) and prefers exact title + matching year.
+   */
+  suspend fun resolveImdbId(titles: List<String>, year: String, type: String): String? {
+    val candidates = titles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (candidates.isEmpty()) return null
+    for (raw in candidates) {
+      if (raw.startsWith("tt") && raw.drop(2).all { it.isDigit() } && raw.length > 2) return raw
+      val hits = runCatching { search(raw, type) }.getOrDefault(emptyList())
+      pickImdbId(hits, raw, year)?.let { return it }
+    }
+    return null
+  }
+
+  /** Picks the closest Cinemeta hit for a title/year pair; null when no title resembles the query. */
+  internal fun pickImdbId(hits: List<StremioMeta>, rawTitle: String, year: String): String? {
+    val want = normalizeTitle(rawTitle)
+    if (want.isEmpty()) return null
+    fun titleScore(name: String): Int {
+      val got = normalizeTitle(name)
+      return when {
+        got == want -> 100
+        got.startsWith(want) || want.startsWith(got) -> 60
+        got.contains(want) || want.contains(got) -> 40
+        else -> 0
+      }
+    }
+    val best = hits.maxByOrNull { meta ->
+      var score = titleScore(meta.name)
+      if (year.isNotBlank() && meta.year.isNotBlank()) {
+        score += if (meta.year.startsWith(year) || year.startsWith(meta.year)) 25 else -15
+      }
+      if (meta.imdbId.startsWith("tt")) score += 5
+      score
+    } ?: return null
+    return best.imdbId.takeIf { titleScore(best.name) >= 40 && it.startsWith("tt") }
+  }
+
+  private fun normalizeTitle(raw: String): String =
+    raw.lowercase().filter { it.isLetterOrDigit() }
+
+  /** Catalog rows from enabled catalog-only addons (e.g. Eastframe); skips catalogs with required extras. */
+  suspend fun fetchAddonCatalogs(
+    addons: List<StremioAddon>,
+    type: String,
+  ): List<Pair<String, List<StremioMeta>>> = coroutineScope {
+    addons.filter { it.enabled && it.supports(StremioAddon.RES_CATALOG) && !it.supports(StremioAddon.RES_STREAM) }
+      .map { addon ->
+        async(Dispatchers.IO) {
+          val manifest = getJsonAsync(addon.transportUrl, timeoutSec = 15L) ?: return@async emptyList()
+          val cats = manifest.optJSONArray("catalogs") ?: return@async emptyList()
+          val base = addon.streamBaseUrl
+          val rows = (0 until cats.length()).mapNotNull { i ->
+            val cat = cats.optJSONObject(i) ?: return@mapNotNull null
+            val id = cat.optString("id")
+            if (cat.optString("type") != type || id.isBlank()) return@mapNotNull null
+            val extra = cat.optJSONArray("extra")
+            if (extra != null && (0 until extra.length()).any {
+                extra.optJSONObject(it)?.optBoolean("isRequired") == true
+              }
+            ) return@mapNotNull null
+            cat.optString("name").ifBlank { id } to id
+          }
+          rows.map { (name, id) ->
+            val json = getJsonAsync("$base/catalog/$type/$id.json", timeoutSec = 20L)
+            name to parseMetas(json?.optJSONArray("metas"), type)
+          }.filter { it.second.isNotEmpty() }
+        }
+      }.awaitAll().flatten()
   }
 
   /**
@@ -336,10 +420,11 @@ object StremioClient {
   ): List<StremioStream> = withContext(Dispatchers.IO) {
     val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
     val enabled = addons.filter { it.enabled && it.supports(StremioAddon.RES_STREAM) }
+    val effectiveKey = freshRealDebridKey(debridKey)
     val fetched = coroutineScope {
       enabled.map { addon ->
         async {
-          val base = streamBaseFor(addon, debridKey)
+          val base = streamBaseFor(addon, effectiveKey)
           if (base == null) emptyList()
           else parseStreams(getJsonAsync("$base/stream/$resource.json")?.optJSONArray("streams"), addon)
         }
