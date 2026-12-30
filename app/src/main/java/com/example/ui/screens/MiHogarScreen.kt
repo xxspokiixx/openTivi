@@ -45,16 +45,21 @@ fun MiHogarScreen(
   }
 
   // Start on the XuGar en vivo category once, and recover when a TV (Xtream) category is still selected
-  // from the TV section. Later explicit taps on All channels/Favorites stay honored.
-  var needsDefault by remember { mutableStateOf(true) }
+  // from the TV section. Later explicit taps on All channels/Favorites stay honored, including after
+  // returning from fullscreen (this screen remounts, so the "applied" flag lives in the ViewModel).
   LaunchedEffect(playlist?.id, groups, uiState.session.groupSelection) {
     viewModel.refreshMihogarIfStale()
     if (playlist == null || groups.isEmpty()) return@LaunchedEffect
     val sel = uiState.session.groupSelection
     val foreignGroup = sel is GroupSelection.CustomOrPlaylistGroup && groups.none { it.id == sel.groupId }
-    if (!needsDefault && !foreignGroup) return@LaunchedEffect
-    needsDefault = false
-    val live = groups.firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
+    val firstEntry = !viewModel.mihogarDefaultApplied
+    if (!firstEntry && !foreignGroup) return@LaunchedEffect
+    viewModel.mihogarDefaultApplied = true
+    if (firstEntry && !foreignGroup && sel != GroupSelection.AllChannels) return@LaunchedEffect
+    val playingGroup = uiState.channels.find { it.id == uiState.session.playingChannelId }
+      ?.groupId?.takeIf { gid -> groups.any { it.id == gid } }
+    val live = groups.firstOrNull { it.id == playingGroup }
+      ?: groups.firstOrNull { it.name == MIHOGAR_LIVE_GROUP }
       ?: groups.minByOrNull { it.positionInPlaylist }
     if (live != null) {
       viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(live.id))

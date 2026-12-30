@@ -68,10 +68,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -150,6 +152,7 @@ fun FullscreenPlayerOverlay(
   val progress by viewModel.playerController.progress.collectAsStateWithLifecycle()
   val nowSec by viewModel.clockSeconds.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val focusManager = LocalFocusManager.current
   val strorrentPrefs = remember(context) { StrorrentPrefs(context) }
   val isStrorrentPlayback = session.isStrorrentPlayback
   val strorrentSeekSec = if (isStrorrentPlayback) strorrentPrefs.seekStepSec else prefs.skipStepFfSeconds
@@ -607,18 +610,20 @@ fun FullscreenPlayerOverlay(
                 valueRange = 0f..progress.durationMs.toFloat().coerceAtLeast(1f),
                 colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
                 modifier = Modifier.weight(1f).onPreviewKeyEvent { ev ->
-                  if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                  when (ev.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                      guardedSeek(-prefs.skipStepTimeBarBackwardSeconds * 1000L)
-                      true
+                  val code = ev.nativeKeyEvent.keyCode
+                  val isSeekKey = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                  val isFocusKey = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                  if (!isSeekKey && !isFocusKey) return@onPreviewKeyEvent false
+                  if (ev.type == KeyEventType.KeyDown) {
+                    when (code) {
+                      KeyEvent.KEYCODE_DPAD_LEFT -> guardedSeek(-prefs.skipStepTimeBarBackwardSeconds * 1000L)
+                      KeyEvent.KEYCODE_DPAD_RIGHT -> guardedSeek(prefs.skipStepTimeBarForwardSeconds * 1000L)
+                      KeyEvent.KEYCODE_DPAD_UP -> focusManager.moveFocus(FocusDirection.Up)
+                      KeyEvent.KEYCODE_DPAD_DOWN -> focusManager.moveFocus(FocusDirection.Down)
                     }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                      guardedSeek(prefs.skipStepTimeBarForwardSeconds * 1000L)
-                      true
-                    }
-                    else -> false
                   }
+                  // Consume KeyUp as well: Up/Down must move focus, never change the timeline value.
+                  true
                 },
               )
               Text(formatDurationMs(progress.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)

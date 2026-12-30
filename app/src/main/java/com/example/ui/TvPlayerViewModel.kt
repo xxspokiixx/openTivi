@@ -43,6 +43,10 @@ import com.example.data.prefs.PinVerifyResult
 import com.example.data.prefs.PlayerEngine
 import com.example.data.repo.CatalogSnapshot
 import com.example.data.repo.CatalogSnapshotStore
+import com.example.data.repo.EpgNameIndex
+import com.example.data.repo.buildEpgMatchMap
+import com.example.data.repo.epgChannelPairs
+import com.example.data.repo.epgKeyFor
 import com.example.data.repo.isMihogarPlaylist
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.repo.PlaylistRepository
@@ -303,6 +307,8 @@ data class TvPlayerScreenState(
   val groups: List<ChannelGroupEntity> = emptyList(),
   val channels: List<ChannelEntity> = emptyList(),
   val epgSources: List<TvgSourceEntity> = emptyList(),
+  /** Name-resolved EPG id for channels that have no tvgId/userTvgId (e.g. XuGar TV). */
+  val epgMatchByChannelId: Map<Long, String> = emptyMap(),
   val programsByChannelXmlId: Map<String, List<TvgProgramEntity>> = emptyMap(),
   val movieCategories: List<MovieCategoryEntity> = emptyList(),
   val movies: List<MovieEntity> = emptyList(),
@@ -321,6 +327,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     withContext(Dispatchers.IO) { db.channelDao().getUrlById(channel.id) ?: channel.url }
 
   private val db = TvPlayerDatabase.getInstance(application)
+
+  /** Background DB write for UI actions: a saturated writer (long sync) must never crash the app. */
+  private fun launchDbWrite(block: suspend () -> Unit) {
+    viewModelScope.launch {
+      runCatching { block() }.onFailure { Log.w("TvPlayerViewModel", "db write skipped: ${it.message}") }
+    }
+  }
+
   val prefsRepo = PreferencesRepository(application)
   val playlistRepo = PlaylistRepository(application, db, prefsRepo)
   val playerController = PlayerController(application)
@@ -371,8 +385,18 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
   private var activeXtreamSeries: SeriesEntity? = null
   private var autoStartedLastChannel = false
+  /** True once the XuGar TV default ("XuGar en vivo") category was selected in this process. */
+  var mihogarDefaultApplied: Boolean = false
+  /** True once the TV section's default category was selected in this process. */
+  var tvDefaultApplied: Boolean = false
   private var cachedProgramsRef: List<TvgProgramEntity>? = null
   private var cachedProgramMap: Map<String, List<TvgProgramEntity>> = emptyMap()
+  private var epgIndexTvgRef: List<TvgChannelEntity>? = null
+  private var epgIndexProgramsRef: Map<String, List<TvgProgramEntity>>? = null
+  private var epgIndex: EpgNameIndex? = null
+  private var epgMatchChannelsRef: List<ChannelEntity>? = null
+  private var epgMatchIndexRef: EpgNameIndex? = null
+  private var epgMatchMap: Map<Long, String> = emptyMap()
 
   private val lowRamDevice: Boolean by lazy {
     val app = getApplication<Application>()
@@ -398,7 +422,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     CoreBundle(prefs, playlists, groups, channels, sources)
   }
 
-  private val vodDataFlow = combine(
+  private val vodEpgFlow = combine(
     playlistRepo.movieCategories,
     playlistRepo.movies,
     playlistRepo.seriesCategories,
@@ -406,6 +430,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     epgProgramsFlow,
   ) { mCats, movies, sCats, series, progs ->
     VodEpgBundle(mCats, movies, sCats, series, progs)
+  }
+
+  private val vodDataFlow = combine(vodEpgFlow, playlistRepo.tvgChannels) { vod, epgChannels ->
+    vod.copy(epgChannels = epgChannels)
   }
 
   private val activityDataFlow = combine(
@@ -432,12 +460,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       cachedProgramMap = vodEpg.programs.groupBy { it.xmltvChannelId }
       cachedProgramMap
     }
+    val matchIndex = if (epgIndex != null && epgIndexTvgRef === vodEpg.epgChannels && epgIndexProgramsRef === progMap) {
+      epgIndex
+    } else {
+      epgIndexTvgRef = vodEpg.epgChannels
+      epgIndexProgramsRef = progMap
+      EpgNameIndex(epgChannelPairs(vodEpg.epgChannels), progMap.keys).also { epgIndex = it }
+    }
+    val epgMatch = if (epgMatchChannelsRef === core.channels && epgMatchIndexRef === matchIndex) {
+      epgMatchMap
+    } else {
+      epgMatchChannelsRef = core.channels
+      epgMatchIndexRef = matchIndex
+      buildEpgMatchMap(core.channels, matchIndex).also { epgMatchMap = it }
+    }
     val state = TvPlayerScreenState(
       prefs = core.prefs,
       playlists = core.playlists,
       groups = core.groups,
       channels = core.channels,
       epgSources = core.sources,
+      epgMatchByChannelId = epgMatch,
       programsByChannelXmlId = progMap,
       movieCategories = vodEpg.movieCategories,
       movies = vodEpg.movies,
@@ -574,6 +617,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     // Mi Hogar playlist bootstrap (staleness-aware live refresh).
     runCatching { playlistRepo.ensureMiHogarPlaylist() }
       .onFailure { Log.e("TvPlayerViewModel", "startup Mi Hogar refresh failed", it) }
+    // Provision EPG sources before the long playlist sync so XuGar/global EPG appears sooner.
+    runCatching { playlistRepo.ensureXtreamEpgSources() }
+    runCatching { playlistRepo.ensureGlobalEpgSources() }
+      .onFailure { Log.e("TvPlayerViewModel", "global EPG bootstrap failed", it) }
     // On weak TVs avoid wiping/reinserting the whole catalog on every launch; manual refresh
     // and the 12h timer keep it current.
     runCatching {
@@ -586,7 +633,6 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
           .onSuccess { prefsRepo.setLastPlaylistSyncMs(nowMs) }
       }
     }.onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
-    runCatching { playlistRepo.ensureXtreamEpgSources() }
     if (prefsRepo.current.shouldUpdateTvGuideOnAppStart) {
       runCatching { playlistRepo.updateAllEpg() }
     }
@@ -1206,7 +1252,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     playerController.playMedia(fullUrl, title, prefs, startMs)
     withContext(Dispatchers.IO) {
-      db.vodDao().updateSeriesLastEpisode(series.id, episode.id, System.currentTimeMillis())
+      runCatching { db.vodDao().updateSeriesLastEpisode(series.id, episode.id, System.currentTimeMillis()) }
+        .onFailure { Log.w("TvPlayerViewModel", "db write skipped: ${it.message}") }
     }
     }
   }
@@ -1344,7 +1391,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     clearSeriesQueues()
     val state = sessionState.value
     val pb = playerController.uiState.value
-    viewModelScope.launch {
+    launchDbWrite {
       if (state.currentMovieId > 0L) {
         db.vodDao().updateMovieProgress(state.currentMovieId, pb.positionMs, pb.durationMs, System.currentTimeMillis())
       } else if (state.currentEpisodeId > 0L) {
@@ -1402,7 +1449,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun toggleMovieFavorite(movie: MovieEntity) {
-    viewModelScope.launch {
+    launchDbWrite {
       val next = !movie.isFavorite
       db.vodDao().setMovieFavorite(movie.id, next)
       sessionState.update {
@@ -1412,7 +1459,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun toggleSeriesFavorite(series: SeriesEntity) {
-    viewModelScope.launch {
+    launchDbWrite {
       val next = !series.isFavorite
       db.vodDao().setSeriesFavorite(series.id, next)
       sessionState.update {
@@ -1845,49 +1892,49 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun toggleChannelFavorite(channel: ChannelEntity) {
-    viewModelScope.launch {
+    launchDbWrite {
       db.channelDao().setFavorite(channel.id, !channel.isFavorite)
     }
   }
 
   fun setChannelVisible(channelId: Long, visible: Boolean) {
-    viewModelScope.launch { db.channelDao().setVisible(channelId, visible) }
+    launchDbWrite { db.channelDao().setVisible(channelId, visible) }
   }
 
   fun setChannelBlocked(channelId: Long, blocked: Boolean) {
-    viewModelScope.launch { db.channelDao().setBlocked(channelId, blocked) }
+    launchDbWrite { db.channelDao().setBlocked(channelId, blocked) }
   }
 
   fun renameChannel(channelId: Long, customName: String?) {
-    viewModelScope.launch { db.channelDao().setCustomName(channelId, customName?.takeIf { it.isNotBlank() }) }
+    launchDbWrite { db.channelDao().setCustomName(channelId, customName?.takeIf { it.isNotBlank() }) }
   }
 
   fun assignChannelEpg(channelId: Long, xmltvId: String?) {
-    viewModelScope.launch { db.channelDao().setUserTvgId(channelId, xmltvId) }
+    launchDbWrite { db.channelDao().setUserTvgId(channelId, xmltvId) }
   }
 
   fun setChannelExternalPlayer(channelId: Long, useExternal: Boolean) {
-    viewModelScope.launch { db.channelDao().setUseExternalPlayer(channelId, useExternal) }
+    launchDbWrite { db.channelDao().setUseExternalPlayer(channelId, useExternal) }
   }
 
   fun setGroupVisible(groupId: Long, visible: Boolean) {
-    viewModelScope.launch { db.channelGroupDao().setVisible(groupId, visible) }
+    launchDbWrite { db.channelGroupDao().setVisible(groupId, visible) }
   }
 
   fun setGroupBlocked(groupId: Long, blocked: Boolean) {
-    viewModelScope.launch { db.channelGroupDao().setBlocked(groupId, blocked) }
+    launchDbWrite { db.channelGroupDao().setBlocked(groupId, blocked) }
   }
 
   fun renameGroup(groupId: Long, customName: String?) {
-    viewModelScope.launch { db.channelGroupDao().setCustomName(groupId, customName?.takeIf { it.isNotBlank() }) }
+    launchDbWrite { db.channelGroupDao().setCustomName(groupId, customName?.takeIf { it.isNotBlank() }) }
   }
 
   fun setGroupSorting(groupId: Long, sort: ChannelSortOrder) {
-    viewModelScope.launch { db.channelGroupDao().setSorting(groupId, sort.id) }
+    launchDbWrite { db.channelGroupDao().setSorting(groupId, sort.id) }
   }
 
   fun resetGroupPositions(groupId: Long) {
-    viewModelScope.launch {
+    launchDbWrite {
       db.channelDao().resetGroupPositions(groupId)
       showStatus("Channel positions reset")
     }
@@ -2015,7 +2062,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun deleteEpgSource(id: Long) {
-    viewModelScope.launch {
+    launchDbWrite {
       db.epgDao().deleteProgramsBySource(id)
       db.epgDao().deleteTvgChannelsBySource(id)
       db.epgDao().deleteSource(id)
@@ -2023,7 +2070,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun clearAllEpg() {
-    viewModelScope.launch {
+    launchDbWrite {
       db.epgDao().clearAllPrograms()
       showStatus("EPG cleared")
     }
@@ -2035,7 +2082,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun addReminder(channel: ChannelEntity, program: TvgProgramEntity) {
-    viewModelScope.launch {
+    launchDbWrite {
       val entity = ReminderEntity(
         channelId = channel.id,
         channelName = channel.displayName,
@@ -2052,7 +2099,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun deleteReminder(reminderId: Long) {
-    viewModelScope.launch {
+    launchDbWrite {
       reminderScheduler.cancel(reminderId)
       db.userActivityDao().deleteReminder(reminderId)
       showStatus("Reminder removed")
@@ -2070,7 +2117,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     stopSec: Long,
     repeatDaily: Boolean = false,
   ) {
-    viewModelScope.launch {
+    launchDbWrite {
       val fullChannel = db.channelDao().getById(channel.id) ?: channel
       val adjStart = startSec - prefsRepo.current.recordingBeforeMinutes * 60L
       val adjStop = stopSec + prefsRepo.current.recordingAfterMinutes * 60L
@@ -2104,7 +2151,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       recordingManager.stopRecording(rec.id)
       showStatus("Recording stopped")
     } else {
-      viewModelScope.launch { db.userActivityDao().deleteRecording(rec.id) }
+      launchDbWrite { db.userActivityDao().deleteRecording(rec.id) }
     }
   }
 
@@ -2139,15 +2186,15 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun clearSearchQueryHistory() {
-    viewModelScope.launch { db.userActivityDao().clearSearchQueries() }
+    launchDbWrite { db.userActivityDao().clearSearchQueries() }
   }
 
   fun clearWatchHistory() {
-    viewModelScope.launch { db.userActivityDao().clearHistory() }
+    launchDbWrite { db.userActivityDao().clearHistory() }
   }
 
   fun resetWatchTime() {
-    viewModelScope.launch {
+    launchDbWrite {
       db.channelDao().resetAllWatchTime()
       showStatus("Watch time reset")
     }
@@ -2170,10 +2217,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun currentProgramFor(channel: ChannelEntity): TvgProgramEntity? {
-    val key = channel.userTvgId?.takeIf { it.isNotBlank() }
-      ?: channel.tvgId?.takeIf { it.isNotBlank() }
-      ?: return null
-    val list = uiState.value.programsByChannelXmlId[key] ?: return null
+    val state = uiState.value
+    val key = epgKeyFor(channel, state.epgMatchByChannelId) ?: return null
+    val list = state.programsByChannelXmlId[key] ?: return null
     val now = clockSeconds.value
     return list.find { it.startEpochSeconds <= now && now < it.stopEpochSeconds }
   }
@@ -2451,6 +2497,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val seriesCategories: List<SeriesCategoryEntity>,
     val series: List<SeriesEntity>,
     val programs: List<TvgProgramEntity>,
+    val epgChannels: List<TvgChannelEntity> = emptyList(),
   )
 
   private data class ActivityBundle(

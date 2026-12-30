@@ -234,6 +234,9 @@ interface EpgDao {
   @Query("SELECT * FROM tvg_channels ORDER BY displayName ASC")
   suspend fun getAllTvgChannels(): List<TvgChannelEntity>
 
+  @Query("SELECT * FROM tvg_channels ORDER BY tvgSourceId ASC, displayName ASC")
+  fun observeTvgChannels(): Flow<List<TvgChannelEntity>>
+
   @Query("DELETE FROM tvg_channels WHERE tvgSourceId = :sourceId")
   suspend fun deleteTvgChannelsBySource(sourceId: Long)
 
@@ -252,6 +255,16 @@ interface EpgDao {
   /** Chunked bounded projection: uncapped provider titles can overflow Android's 2 MB CursorWindow. */
   @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, substr(title, 1, 200) AS title, substr(program_desc, 1, 160) AS program_desc, substr(category, 1, 64) AS category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC LIMIT :limit OFFSET :offset")
   suspend fun getProgramsChunk(windowStart: Long, windowEnd: Long, limit: Int, offset: Int): List<TvgProgramEntity>
+
+  /** Keyset page for the EPG window: seeks the startEpochSeconds index (no OFFSET/TEMP B-TREE scan). */
+  @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, substr(title, 1, 200) AS title, substr(program_desc, 1, 160) AS program_desc, substr(category, 1, 64) AS category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd AND startEpochSeconds >= :afterStart AND (startEpochSeconds > :afterStart OR id > :afterId) ORDER BY startEpochSeconds ASC, id ASC LIMIT :limit")
+  suspend fun getProgramsChunkAfter(
+    windowStart: Long,
+    windowEnd: Long,
+    afterStart: Long,
+    afterId: Long,
+    limit: Int,
+  ): List<TvgProgramEntity>
 
   @Query("SELECT * FROM tvg_programs WHERE (title LIKE '%' || :query || '%' OR program_desc LIKE '%' || :query || '%') AND stopEpochSeconds >= :minStop ORDER BY startEpochSeconds ASC LIMIT 100")
   suspend fun searchPrograms(query: String, minStop: Long): List<TvgProgramEntity>

@@ -38,6 +38,22 @@ class EpgCursorWindowTest {
     assertEquals(64, row.category.length)
     // Worst-case UTF-16 row bytes must stay below Android's 2 MB CursorWindow.
     assertTrue(EPG_CHUNK_SIZE * ((200 + 160 + 64) * 2 + 48) < 2 * 1024 * 1024)
+    // Keyset pagination visits every row once even when several share a start time.
+    db.epgDao().insertPrograms(
+      (0L..5L).map { idx ->
+        TvgProgramEntity(
+          tvgSourceId = 1L, xmltvChannelId = "ch1",
+          startEpochSeconds = 300L, stopEpochSeconds = 400L, title = "t$idx",
+        )
+      },
+    )
+    val first = db.epgDao().getProgramsChunkAfter(0L, 1_000L, Long.MIN_VALUE, Long.MIN_VALUE, 3)
+    assertEquals(3, first.size)
+    val next = db.epgDao().getProgramsChunkAfter(
+      0L, 1_000L, first.last().startEpochSeconds, first.last().id, 10,
+    )
+    assertEquals(4, next.size)
+    assertEquals(7, (first + next).map { it.id }.distinct().size)
     db.close()
   }
 }

@@ -48,6 +48,23 @@ const val MIHOGAR_SYNC_STALE_MS = 30 * 60 * 1000L
 private fun capped(value: String?, max: Int = 2048): String? = value?.take(max)
 
 const val EPG_CHUNK_SIZE = 1_000
+const val GLOBAL_EPG_URL = "https://epg.kanya.io/us/guide.xml.gz"
+const val GLOBAL_EPG_NAME = "Global EPG (iptv-org)"
+private const val GLOBAL_EPG_SEED_VERSION = 3
+private const val EPGSHARE_BASE = "https://epgshare01.online/epgshare01/epg_ripper_"
+private val GLOBAL_EPG_SOURCES = listOf(
+  GLOBAL_EPG_NAME to GLOBAL_EPG_URL,
+  "Global EPG MX" to "${EPGSHARE_BASE}MX1.xml.gz",
+  "Global EPG AR" to "${EPGSHARE_BASE}AR1.xml.gz",
+  "Global EPG CL" to "${EPGSHARE_BASE}CL1.xml.gz",
+  "Global EPG CO" to "${EPGSHARE_BASE}CO1.xml.gz",
+  "Global EPG PE" to "${EPGSHARE_BASE}PE1.xml.gz",
+  "Global EPG ES" to "${EPGSHARE_BASE}ES1.xml.gz",
+  "Global EPG UY" to "${EPGSHARE_BASE}UY1.xml.gz",
+  "Global EPG CR" to "${EPGSHARE_BASE}CR1.xml.gz",
+  "Global EPG EC" to "${EPGSHARE_BASE}EC1.xml.gz",
+  "Global EPG PA" to "${EPGSHARE_BASE}PA1.xml.gz",
+)
 
 fun isMihogarPlaylist(playlist: PlaylistEntity): Boolean =
   playlist.playlistType == MIHOGAR_PLAYLIST_TYPE ||
@@ -95,6 +112,7 @@ class PlaylistRepository(
   val groups: Flow<List<ChannelGroupEntity>> = seeded(db.channelGroupDao().observeAll(), 1) { it.groups }
   val channels: Flow<List<ChannelEntity>> = seeded(roomChannels, 2) { it.channels }
   val epgSources: Flow<List<TvgSourceEntity>> = seeded(db.epgDao().observeSources(), 3) { it.epgSources }
+  val tvgChannels: Flow<List<TvgChannelEntity>> = db.epgDao().observeTvgChannels()
   val movieCategories: Flow<List<MovieCategoryEntity>> =
     seeded(db.vodDao().observeMovieCategories(), 4) { it.movieCategories }
   val movies: Flow<List<MovieEntity>> = seeded(db.vodDao().observeMoviesLight(), 5) { it.movies }
@@ -113,12 +131,15 @@ class PlaylistRepository(
     emitAll(
       db.invalidationTracker.createFlow("tvg_programs", emitInitialState = true).map {
         buildList {
-          var offset = 0
+          var afterStart = Long.MIN_VALUE
+          var afterId = Long.MIN_VALUE
           while (true) {
-            val chunk = db.epgDao().getProgramsChunk(startSec, endSec, EPG_CHUNK_SIZE, offset)
+            val chunk = db.epgDao().getProgramsChunkAfter(startSec, endSec, afterStart, afterId, EPG_CHUNK_SIZE)
             addAll(chunk)
             if (chunk.size < EPG_CHUNK_SIZE) break
-            offset += EPG_CHUNK_SIZE
+            val last = chunk.last()
+            afterStart = last.startEpochSeconds
+            afterId = last.id
           }
         }
       },
@@ -739,6 +760,28 @@ class PlaylistRepository(
       syncEpgSource(entity.copy(id = id))
       created++
     }
+    created
+  }
+
+  /**
+   * Adds the built-in global guides once per install (iptv-org US + epgshare01 Latin/Spain)
+   * to cover channels the provider EPG misses. Sources already present are left untouched;
+   * the seed version keeps deleted sources from coming back.
+   */
+  suspend fun ensureGlobalEpgSources(): Int = withContext(Dispatchers.IO) {
+    val sp = context.getSharedPreferences("ar.tvplayer.tv_preferences", Context.MODE_PRIVATE)
+    if (sp.getInt("globalEpgSeedVersion", 0) >= GLOBAL_EPG_SEED_VERSION) return@withContext 0
+    val known = db.epgDao().getSources().map { it.url }.toMutableSet()
+    var created = 0
+    for ((name, url) in GLOBAL_EPG_SOURCES) {
+      if (url in known) continue
+      val entity = TvgSourceEntity(name = name, url = url)
+      val id = db.epgDao().insertSource(entity)
+      syncEpgSource(entity.copy(id = id))
+      known.add(url)
+      created++
+    }
+    sp.edit().putInt("globalEpgSeedVersion", GLOBAL_EPG_SEED_VERSION).apply()
     created
   }
 

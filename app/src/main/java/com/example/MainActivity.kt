@@ -798,20 +798,29 @@ private fun TiviPlayerRoot(
             MainSection.TV -> {
               // TV shows only the TV provider's channels; XuGar TV has its own section.
               val tvState = scoped
-              // Open on a real category instead of an unwieldy all-channels list.
-              var needsDefaultGroup by remember { mutableStateOf(true) }
+              // Open on a real category instead of an unwieldy all-channels list. The applied flag
+              // lives in the ViewModel so returning from fullscreen keeps the user's category.
               LaunchedEffect(tvState.groups, uiState.session.groupSelection) {
                 val sel = uiState.session.groupSelection
                 // A playlist sync recreates groups with new ids; re-pick the default by name.
                 val staleGroup = sel is GroupSelection.CustomOrPlaylistGroup &&
                   tvState.groups.isNotEmpty() && tvState.groups.none { it.id == sel.groupId }
-                if (!needsDefaultGroup && !staleGroup) return@LaunchedEffect
-                if (sel != GroupSelection.AllChannels && !staleGroup) return@LaunchedEffect
-                val group = tvState.groups.firstOrNull { it.name.equals("CANALES 24/7", true) }
+                val firstEntry = !viewModel.tvDefaultApplied
+                if (!firstEntry && !staleGroup) return@LaunchedEffect
+                if (!staleGroup && sel != GroupSelection.AllChannels) {
+                  viewModel.tvDefaultApplied = true
+                  return@LaunchedEffect
+                }
+                if (tvState.groups.isEmpty()) return@LaunchedEffect
+                // Prefer the group of the channel that is already playing (auto-start / return to guide).
+                val playingGroup = uiState.channels.find { it.id == uiState.session.playingChannelId }
+                  ?.groupId?.takeIf { gid -> tvState.groups.any { it.id == gid } }
+                val group = tvState.groups.firstOrNull { it.id == playingGroup }
+                  ?: tvState.groups.firstOrNull { it.name.equals("CANALES 24/7", true) }
                   ?: tvState.groups.firstOrNull()
                 if (group != null) {
+                  viewModel.tvDefaultApplied = true
                   viewModel.selectGroup(GroupSelection.CustomOrPlaylistGroup(group.id))
-                  needsDefaultGroup = false
                 }
               }
               TvGuideScreen(

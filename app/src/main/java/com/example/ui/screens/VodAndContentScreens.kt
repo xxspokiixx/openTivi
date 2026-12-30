@@ -110,6 +110,7 @@ import com.example.ui.ALL_CATEGORIES_ID
 import com.example.ui.ActiveOverlay
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.data.repo.epgKeyFor
 import com.example.ui.components.TvSelectableRow
 import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
@@ -748,13 +749,13 @@ fun SearchScreen(
               items = res.programs,
               id = { it.id },
               tagPrefix = "search_pr",
-              imageUrl = { prog -> uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }?.logo },
+              imageUrl = { prog -> uiState.channels.find { epgKeyFor(it, uiState.epgMatchByChannelId) == prog.xmltvChannelId }?.logo },
               label = { it.title },
               subtitle = { prog ->
-                uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }?.displayName ?: prog.xmltvChannelId
+                uiState.channels.find { epgKeyFor(it, uiState.epgMatchByChannelId) == prog.xmltvChannelId }?.displayName ?: prog.xmltvChannelId
               },
               onClick = { prog ->
-                uiState.channels.find { (it.userTvgId ?: it.tvgId) == prog.xmltvChannelId }?.let {
+                uiState.channels.find { epgKeyFor(it, uiState.epgMatchByChannelId) == prog.xmltvChannelId }?.let {
                   viewModel.playChannel(it, goFullscreen = true)
                 }
               },

@@ -168,8 +168,8 @@ fun TvGuideScreen(
       ?: visibleChannels.firstOrNull()
   }
 
-  val focusedPrograms = remember(focusedChannel, uiState.programsByChannelXmlId) {
-    val key = focusedChannel?.userTvgId?.takeIf { it.isNotBlank() } ?: focusedChannel?.tvgId
+  val focusedPrograms = remember(focusedChannel, uiState.programsByChannelXmlId, uiState.epgMatchByChannelId) {
+    val key = com.example.data.repo.epgKeyFor(focusedChannel, uiState.epgMatchByChannelId)
     if (key.isNullOrBlank()) emptyList() else uiState.programsByChannelXmlId[key].orEmpty()
   }
 
@@ -216,6 +216,28 @@ fun TvGuideScreen(
   val guideDensity = LocalDensity.current
   val channelListState = rememberLazyListState()
   var fastScrollStep by remember { mutableStateOf(1) }
+  // Returning from fullscreen restarts this screen: open the guide on the current channel.
+  val currentChannelId = remember(session.playingChannelId, session.selectedChannelId, visibleChannels) {
+    val playing = session.playingChannelId
+    when {
+      playing > 0L && visibleChannels.any { it.id == playing } -> playing
+      session.selectedChannelId > 0L && visibleChannels.any { it.id == session.selectedChannelId } ->
+        session.selectedChannelId
+      else -> -1L
+    }
+  }
+  val currentChannelIndex = remember(visibleChannels, currentChannelId) {
+    if (currentChannelId > 0L) visibleChannels.indexOfFirst { it.id == currentChannelId } else -1
+  }
+  val currentChannelFocus = remember { FocusRequester() }
+  var didInitialGuideScroll by remember { mutableStateOf(false) }
+  LaunchedEffect(visibleChannels, currentChannelIndex) {
+    if (didInitialGuideScroll || currentChannelIndex < 0) return@LaunchedEffect
+    didInitialGuideScroll = true
+    channelListState.scrollToItem(currentChannelIndex)
+    delay(80L)
+    runCatching { currentChannelFocus.requestFocus() }
+  }
   LaunchedEffect(Unit) {
     viewModel.remoteUiEvents.collect { action ->
       if (action == com.example.data.prefs.RemoteAction.SCROLL_TO_NEXT_PROGRAMS) {
@@ -273,7 +295,7 @@ fun TvGuideScreen(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .height(132.dp)
+              .height(148.dp)
               .background(palette.panelBg)
               .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -326,6 +348,7 @@ fun TvGuideScreen(
               },
               onChannelOptions = { focusedChannel?.let { viewModel.openChannelOptions(it.id) } },
               modifier = Modifier.weight(1f).fillMaxHeight(),
+              inlineActions = true,
             )
           }
         } else {
@@ -517,7 +540,7 @@ fun TvGuideScreen(
             itemsIndexed(visibleChannels, key = { _, c -> c.id }) { index, channel ->
               val isPlaying = channel.id == session.playingChannelId
               val isSelected = channel.id == session.selectedChannelId
-              val epgKey = channel.userTvgId?.takeIf { it.isNotBlank() } ?: channel.tvgId.orEmpty()
+              val epgKey = com.example.data.repo.epgKeyFor(channel, uiState.epgMatchByChannelId).orEmpty()
               val allChannelProgs = uiState.programsByChannelXmlId[epgKey].orEmpty()
               val timelineEndSec = timelineStartSec + slotCount * 1800L
               val windowProgs = allChannelProgs.filter {
@@ -544,6 +567,9 @@ fun TvGuideScreen(
                   modifier = Modifier
                     .width(channelColWidth)
                     .minimumInteractiveComponentSize()
+                    .then(
+                      if (channel.id == currentChannelId) Modifier.focusRequester(currentChannelFocus) else Modifier,
+                    )
                     .tvDpadActivate(rowFocused) {
                       if (isPlaying) viewModel.setFullscreen(true)
                       else {
@@ -1125,18 +1151,14 @@ private fun ProgramDetailsSummaryCard(
   onRecord: () -> Unit,
   onChannelOptions: () -> Unit,
   modifier: Modifier = Modifier,
+  inlineActions: Boolean = false,
 ) {
   val palette = LocalTvPalette.current
   val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-
-  Column(
-    modifier = modifier
-      .clip(RoundedCornerShape(8.dp))
-      .background(palette.panelHeaderBg.copy(alpha = 0.7f))
-      .padding(12.dp),
-    verticalArrangement = Arrangement.SpaceBetween,
-  ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  // Narrow layouts stack the actions under the text; the wide header keeps them beside it so a
+  // program description can never push the Watch button out of the fixed-height card.
+  val info: @Composable (Modifier) -> Unit = { infoModifier ->
+    Column(modifier = infoModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1192,9 +1214,9 @@ private fun ProgramDetailsSummaryCard(
         )
       }
     }
-
+  }
+  val actions: @Composable () -> Unit = {
     Row(
-      modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1237,6 +1259,22 @@ private fun ProgramDetailsSummaryCard(
           tint = palette.textSecondary,
         )
       }
+    }
+  }
+  val cardModifier = modifier
+    .clip(RoundedCornerShape(8.dp))
+    .background(palette.panelHeaderBg.copy(alpha = 0.7f))
+    .padding(12.dp)
+  if (inlineActions) {
+    Row(modifier = cardModifier, verticalAlignment = Alignment.CenterVertically) {
+      info(Modifier.weight(1f))
+      Spacer(Modifier.width(12.dp))
+      actions()
+    }
+  } else {
+    Column(modifier = cardModifier, verticalArrangement = Arrangement.SpaceBetween) {
+      info(Modifier.fillMaxWidth())
+      actions()
     }
   }
 }
