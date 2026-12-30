@@ -53,6 +53,7 @@ import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.tvDpadActivate
 import kotlinx.coroutines.launch
+import com.example.ui.trackTextInput
 
 /** Strorrent settings: playback, subtitles, torrent tunables. Changes are saved immediately. */
 @Composable
@@ -219,14 +220,14 @@ fun StrorrentOptionsDialog(
           onValueChange = { prefs.opensubtitlesApiKey = it; changed() },
           label = { Text(stringResource(R.string.strorrent_opt_os_key)) },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("strorrent_opt_os_key"),
+          modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("strorrent_opt_os_key").trackTextInput(),
         )
         TextField(
           value = s.realdebridKey,
           onValueChange = { prefs.realdebridKey = it; changed() },
           label = { Text(stringResource(R.string.strorrent_opt_rd_key)) },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("strorrent_opt_rd_key"),
+          modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("strorrent_opt_rd_key").trackTextInput(),
         )
         Spacer(Modifier.height(12.dp))
       }
@@ -377,7 +378,7 @@ fun StrorrentAddonsDialog(
             onValueChange = { url = it },
             singleLine = true,
             placeholder = { Text(stringResource(R.string.strorrent_addons_add_hint)) },
-            modifier = Modifier.weight(1f).testTag("strorrent_addon_url"),
+            modifier = Modifier.weight(1f).testTag("strorrent_addon_url").trackTextInput(),
           )
           TextButton(
             onClick = {

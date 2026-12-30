@@ -120,6 +120,7 @@ import com.example.ui.theme.tvFocusRing
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.ui.trackTextInput
 
 @Composable
 private fun FocusableFilterChip(
@@ -147,7 +148,7 @@ private fun SectionSearchField(query: String, onQueryChange: (String) -> Unit) {
     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
       imeAction = androidx.compose.ui.text.input.ImeAction.Search,
     ),
-    modifier = Modifier.fillMaxWidth().testTag("section_search"),
+    modifier = Modifier.fillMaxWidth().testTag("section_search").trackTextInput(),
   )
 }
 
@@ -683,7 +684,7 @@ fun SearchScreen(
           }
         },
         singleLine = true,
-        modifier = Modifier.weight(1f).testTag("search_input"),
+        modifier = Modifier.weight(1f).testTag("search_input").trackTextInput(),
       )
       IconButton(
         onClick = {

@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.db.TvPlayerDatabase
 import com.example.data.network.UpdateChecker
+import com.example.ui.TextInputTracker
 import com.example.data.prefs.HoldGestures
 import com.example.data.prefs.RemoteAction
 import com.example.data.prefs.MultiViewSpec
@@ -144,6 +145,8 @@ class MainActivity : ComponentActivity() {
 
   // Multiview tiles host native surfaces that keep Android focus; handle hidden-OSD DPAD at Activity level.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    // Focused text fields own their keys (Backspace, digits, navigation); remote bindings must not fire while typing.
+    if (TextInputTracker.isActive) return super.dispatchKeyEvent(event)
     if (event.action == KeyEvent.ACTION_UP &&
       viewModel.captureRemoteKey(event.keyCode, event.scanCode)
     ) return true
@@ -245,6 +248,7 @@ class MainActivity : ComponentActivity() {
 
   /** TiviMate-style long-press bindings (Hold OK / Hold Back / Hold Menu / Hold *). */
   override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+    if (TextInputTracker.isActive) return super.onKeyLongPress(keyCode, event)
     val s = viewModel.uiState.value.session
     if (s.activeOverlay != ActiveOverlay.None) {
       return super.onKeyLongPress(keyCode, event)
@@ -643,6 +647,7 @@ private fun TiviPlayerRoot(
       .then(if (isInPipMode) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
       .onPreviewKeyEvent { keyEvent ->
         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (TextInputTracker.isActive) return@onPreviewKeyEvent false
         val code = keyEvent.nativeKeyEvent.keyCode
         val native = keyEvent.nativeKeyEvent
         val osdVisible = session.isFullscreen && session.isPlayerOsdVisible

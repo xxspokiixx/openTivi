@@ -66,6 +66,7 @@ import com.example.ui.theme.LocalTvPalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.ui.trackTextInput
 
 @Composable
 fun ChannelOptionsSheet(
@@ -157,7 +158,7 @@ fun ChannelOptionsSheet(
       Card(modifier = Modifier.widthIn(max = 440.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(stringResource(R.string.assign_epg), style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-          OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("XMLTV ID / Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("XMLTV ID / Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().trackTextInput())
           LazyColumn(modifier = Modifier.height(260.dp)) {
             val matches = uiState.session.allTvgChannels.filter {
               filter.isBlank() || it.displayName.contains(filter, true) || it.xmltvChannelId.contains(filter, true)
@@ -319,7 +320,7 @@ fun ManageGroupsDialog(
             onValueChange = { newGroupName = it },
             label = { Text(stringResource(R.string.create_group)) },
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).trackTextInput(),
           )
           Button(
             onClick = { viewModel.createCustomGroup(newGroupName); newGroupName = "" },
@@ -431,7 +432,7 @@ fun CustomRecordingDialog(
           Text(stringResource(R.string.no_channels), color = palette.textSecondary)
         } else {
           Text(channel.displayName, color = palette.accentLight, style = MaterialTheme.typography.labelLarge)
-          OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth().trackTextInput())
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 15, 30, 60).forEach { d ->
               TextButton(onClick = { delayMinutes = d }) {
@@ -536,7 +537,7 @@ private fun RenameTextDialog(
     ) {
       Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth().trackTextInput())
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           if (resetLabel != null) {
             TextButton(onClick = onReset) { Text(resetLabel, color = palette.danger) }

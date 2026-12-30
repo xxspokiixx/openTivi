@@ -28,6 +28,7 @@ import com.example.data.repo.isMihogarPlaylist
 import com.example.ui.GroupSelection
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.ui.trackTextInput
 
 /** TV guide UI, scoped to the Mi Hogar playlist, with a local channel search. */
 @Composable
@@ -102,7 +103,7 @@ fun MiHogarScreen(
           }
         }
       },
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("mihogar_search"),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("mihogar_search").trackTextInput(),
     )
     TvGuideScreen(
       uiState = filteredState,

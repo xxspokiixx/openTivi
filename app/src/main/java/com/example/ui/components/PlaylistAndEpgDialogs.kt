@@ -60,6 +60,7 @@ import com.example.ui.theme.FocusableTvBox
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.TvAccentSchemes
 import com.example.ui.theme.TvBackgroundSchemes
+import com.example.ui.trackTextInput
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,7 +124,7 @@ fun AddPlaylistWizardDialog(
           onValueChange = { name = it },
           label = { Text(stringResource(R.string.playlist_name)) },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("wizard_name_input"),
+          modifier = Modifier.fillMaxWidth().testTag("wizard_name_input").trackTextInput(),
         )
 
         when (playlistType) {
@@ -138,14 +139,14 @@ fun AddPlaylistWizardDialog(
                 }
               },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth().testTag("wizard_m3u_url_input"),
+              modifier = Modifier.fillMaxWidth().testTag("wizard_m3u_url_input").trackTextInput(),
             )
             OutlinedTextField(
               value = epgUrl,
               onValueChange = { epgUrl = it },
               label = { Text(stringResource(R.string.epg_url_optional)) },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().trackTextInput(),
             )
             TvSwitchRow(title = stringResource(R.string.vod_only), checked = vodOnly, tag = "wizard_vod_only") { vodOnly = it }
           }
@@ -163,7 +164,7 @@ fun AddPlaylistWizardDialog(
               onValueChange = { epgUrl = it },
               label = { Text(stringResource(R.string.epg_url_optional)) },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().trackTextInput(),
             )
             TvSwitchRow(title = stringResource(R.string.vod_only), checked = vodOnly, tag = "wizard_local_vod_only") { vodOnly = it }
           }
@@ -174,21 +175,21 @@ fun AddPlaylistWizardDialog(
               label = { Text(stringResource(R.string.server_address)) },
               placeholder = { Text("http://example.com:8080") },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth().testTag("wizard_xtream_server"),
+              modifier = Modifier.fillMaxWidth().testTag("wizard_xtream_server").trackTextInput(),
             )
             OutlinedTextField(
               value = xtreamUser,
               onValueChange = { xtreamUser = it },
               label = { Text(stringResource(R.string.username)) },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth().testTag("wizard_xtream_user"),
+              modifier = Modifier.fillMaxWidth().testTag("wizard_xtream_user").trackTextInput(),
             )
             OutlinedTextField(
               value = xtreamPass,
               onValueChange = { xtreamPass = it },
               label = { Text(stringResource(R.string.password)) },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth().testTag("wizard_xtream_pass"),
+              modifier = Modifier.fillMaxWidth().testTag("wizard_xtream_pass").trackTextInput(),
             )
             TvSwitchRow(title = stringResource(R.string.include_vod), checked = includeVod, tag = "wizard_xtream_vod") { includeVod = it }
           }
@@ -243,8 +244,8 @@ fun AddEpgSourceDialog(
     Card(modifier = Modifier.widthIn(max = 460.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
       Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.add_epg_source), style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
-        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.epg_source_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text(stringResource(R.string.epg_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.epg_source_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth().trackTextInput())
+        OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text(stringResource(R.string.epg_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth().trackTextInput())
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
           Text(stringResource(R.string.epg_time_offset), color = palette.textPrimary)
           Row(verticalAlignment = Alignment.CenterVertically) {

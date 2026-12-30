@@ -116,6 +116,7 @@ import kotlinx.coroutines.delay
 import com.example.ui.theme.FormFactor
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.rememberFormFactor
+import com.example.ui.trackTextInput
 
 @Composable
 fun SettingsDrawerOverlay(
@@ -249,7 +250,7 @@ fun SettingsDrawerOverlay(
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 12.dp, vertical = 8.dp)
-              .testTag("settings_search"),
+              .testTag("settings_search").trackTextInput(),
           )
           CompositionLocalProvider(LocalSettingsSearch provides settingsSearch) {
             LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
@@ -759,7 +760,7 @@ fun SettingsDrawerOverlay(
                 },
                 singleLine = true,
                 label = { Text("RealDebrid API key (Torrentio)") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().trackTextInput(),
               )
             }
           }
@@ -905,7 +906,7 @@ fun SettingsDrawerOverlay(
               else androidx.compose.ui.text.input.KeyboardType.Text,
               imeAction = androidx.compose.ui.text.input.ImeAction.Done,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().trackTextInput(),
           )
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { editStringDialog = null }) { Text(stringResource(R.string.cancel)) }

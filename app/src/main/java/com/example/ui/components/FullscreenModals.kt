@@ -45,6 +45,7 @@ import com.example.ui.TvPlayerViewModel
 import com.example.ui.screens.StrorrentSubtitlesPanel
 import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
+import com.example.ui.trackTextInput
 
 enum class FullscreenModal {
   NONE,
@@ -225,7 +226,7 @@ fun FullscreenModalHost(
               onValueChange = { pickerQuery = it },
               label = { Text(stringResource(R.string.search_hint)) },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth().testTag("multiview_picker_search"),
+              modifier = Modifier.fillMaxWidth().testTag("multiview_picker_search").trackTextInput(),
             )
             LazyColumn(modifier = Modifier.height(280.dp)) {
               items(pickerChannels, key = { it.id }) { ch ->

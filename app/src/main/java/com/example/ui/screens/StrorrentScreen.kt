@@ -103,6 +103,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.ui.trackTextInput
 
 private data class StrorrentCatalog(val title: String, val all: List<StremioMeta>)
 
@@ -468,7 +469,7 @@ fun StrorrentScreen(
         onValueChange = { expandedQuery = it; expandedLimit = 60 },
         singleLine = true,
         placeholder = { Text(stringResource(R.string.strorrent_filter_catalog)) },
-        modifier = Modifier.fillMaxWidth().testTag("strorrent_expanded_filter"),
+        modifier = Modifier.fillMaxWidth().testTag("strorrent_expanded_filter").trackTextInput(),
       )
       Spacer(Modifier.height(8.dp))
       LazyVerticalGrid(
@@ -509,7 +510,7 @@ fun StrorrentScreen(
               searchHistory = prefs.searchHistory()
             }
           }),
-          modifier = Modifier.weight(1f).testTag("strorrent_search"),
+          modifier = Modifier.weight(1f).testTag("strorrent_search").trackTextInput(),
         )
         FocusableTvBox(
           onClick = {

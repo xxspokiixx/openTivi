@@ -95,6 +95,7 @@ import com.example.ui.theme.tvDpadActivate
 import com.example.ui.theme.tvFocusRing
 import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
+import com.example.ui.trackTextInput
 
 @Composable
 fun TvNavigationRail(
@@ -637,7 +638,7 @@ fun PinPromptDialog(
             singleLine = true,
             modifier = Modifier
               .fillMaxWidth()
-              .testTag("pin_text_input"),
+              .testTag("pin_text_input").trackTextInput(),
           )
         }
 

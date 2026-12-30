@@ -63,6 +63,7 @@ import com.example.ui.theme.rememberCatalogColumns
 import com.example.ui.theme.tvDpadActivate
 import com.example.ui.theme.tvFocusRing
 import org.json.JSONArray
+import com.example.ui.trackTextInput
 
 data class XugarVodItem(
   val id: String,
@@ -444,7 +445,7 @@ private fun SectionSearchXugar(query: String, onQueryChange: (String) -> Unit) {
         }
       }
     },
-    modifier = Modifier.fillMaxWidth().testTag("xugar_section_search"),
+    modifier = Modifier.fillMaxWidth().testTag("xugar_section_search").trackTextInput(),
   )
 }
 
