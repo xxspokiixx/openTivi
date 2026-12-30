@@ -112,7 +112,7 @@ interface ChannelDao {
   fun observeChunk(limit: Int, offset: Int): Flow<List<ChannelEntity>>
 
   suspend fun getAllLight(): List<ChannelEntity> = buildList {
-    for (offset in 0 until 20_000 step 2_000) {
+    for (offset in 0 until 32_000 step 2_000) {
       addAll(observeChunk(2_000, offset).first())
     }
   }.distinctBy { it.id }
@@ -228,8 +228,8 @@ interface EpgDao {
   @Query("DELETE FROM tvg_programs")
   suspend fun clearAllPrograms()
 
-  /** Chunked read: a single 150k-row Cursor blows past Android's 2 MB CursorWindow. */
-  @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, title, substr(program_desc, 1, 160) AS program_desc, category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC LIMIT :limit OFFSET :offset")
+  /** Chunked bounded projection: uncapped provider titles can overflow Android's 2 MB CursorWindow. */
+  @Query("SELECT id, tvgSourceId, xmltvChannelId, startEpochSeconds, stopEpochSeconds, substr(title, 1, 200) AS title, substr(program_desc, 1, 160) AS program_desc, substr(category, 1, 64) AS category FROM tvg_programs WHERE stopEpochSeconds >= :windowStart AND startEpochSeconds <= :windowEnd ORDER BY startEpochSeconds ASC LIMIT :limit OFFSET :offset")
   suspend fun getProgramsChunk(windowStart: Long, windowEnd: Long, limit: Int, offset: Int): List<TvgProgramEntity>
 
   @Query("SELECT * FROM tvg_programs WHERE (title LIKE '%' || :query || '%' OR program_desc LIKE '%' || :query || '%') AND stopEpochSeconds >= :minStop ORDER BY startEpochSeconds ASC LIMIT 100")

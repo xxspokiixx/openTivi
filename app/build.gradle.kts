@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.tvplayer.k7m2vx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 56
-    versionName = "0.3.2"
+    versionCode = 57
+    versionName = "0.3.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

@@ -52,7 +52,6 @@ object TorrentStreamBridge {
     }.getOrDefault(false)
     _progress.value = TorrentProgress(phase = "metadata")
     // Only one torrent session at a time; weak 32-bit TVs stall and exhaust storage otherwise.
-    stop()
     clearOldDownloads(context, hash)
     val session = synchronized(this) {
       if (manager == null) {
@@ -65,6 +64,7 @@ object TorrentStreamBridge {
           .maxQueuedDiskBytes(if (lowRam) 8 * 1024 * 1024 else 32 * 1024 * 1024)
         manager = runCatching { SessionManager().also { it.applySettings(settings); it.start() } }.getOrNull()
       }
+      manager?.resume()
       manager
     } ?: run {
       Log.e(TAG, "could not start libtorrent session")
@@ -190,10 +190,9 @@ object TorrentStreamBridge {
   }
 
   fun stop() {
-    synchronized(this) {
-      manager?.stop()
-      manager = null
-    }
+    // libtorrent4j 2.1.0-39 corrupts its native heap when a session is deleted and recreated;
+    // pause instead so one session stays alive for the process lifetime.
+    synchronized(this) { manager?.pause() }
     _progress.value = TorrentProgress()
   }
 }

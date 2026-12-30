@@ -569,11 +569,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       )
     }
 
-    // Only the Mi Hogar section overrides playback settings; every other playlist keeps the user's prefs unchanged.
+    // Titan portal streams (MPEG-TS with MPEG-2 audio) need the mpvRx engine; direct extra
+    // streams (TVMas/MiHogarTV HLS) keep the user's engine and prefs so ExoPlayer handles them.
     val isTitanChannel = fullUrl.startsWith("titan://")
-    val isMiHogar = isTitanChannel ||
-      uiState.value.playlists.firstOrNull { it.id == channel.playlistId }?.let { isMihogarPlaylist(it) } == true
-    val playbackPrefs = if (isMiHogar) {
+    val playbackPrefs = if (isTitanChannel) {
       prefs.copy(
         userAgent = "Mozilla/5.0",
         // Mi Hogar streams include MPEG-2 audio that ExoPlayer's MediaCodec renderer cannot decode.
@@ -980,6 +979,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     else addMultiviewScreen(secondaryChannel)
   }
 
+  /** Resolves any channel into a URL the ExoPlayer multiview slots can play (titan:// → Ranger loopback). */
+  private suspend fun multiviewUrlFor(channel: ChannelEntity, prefs: AppPreferences): String {
+    val full = fullUrlFor(channel)
+    if (full.startsWith("titan://")) {
+      val live = runCatching { com.example.titan.RangerVodBridge.playLive(getApplication(), full) }.getOrNull()
+      if (live != null) return live
+    }
+    return playlistRepo.rewriteUdpProxy(full, prefs.udpProxy)
+  }
+
   fun startMultiview(secondChannel: ChannelEntity) {
     viewModelScope.launch {
     val prefs = prefsRepo.current
@@ -988,7 +997,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       ?: sessionState.value.playingChannelId.takeIf { it > 0L }
       ?: secondChannel.id
     val newList = listOf(primaryId, secondChannel.id).take(MultiViewSpec.MAX_SCREENS)
-    val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(secondChannel), prefs.udpProxy)
+    val resolvedUrl = multiviewUrlFor(secondChannel, prefs)
     playerController.playMultiviewSlot(1, resolvedUrl, prefs, activeAudioSlot = 0)
     sessionState.update {
       it.copy(
@@ -1024,7 +1033,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     viewModelScope.launch {
       val prefs = prefsRepo.current
-      val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(channel), prefs.udpProxy)
+      val resolvedUrl = multiviewUrlFor(channel, prefs)
       playerController.playMultiviewSlot(nextSlot, resolvedUrl, prefs, activeAudioSlot = nextSlot)
     }
   }
@@ -1032,23 +1041,17 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun changeMultiviewSlotChannel(slot: Int, channel: ChannelEntity) {
     val current = sessionState.value
     if (slot !in current.multiviewChannelIds.indices) return
-    viewModelScope.launch {
-    val prefs = prefsRepo.current
     val updated = current.multiviewChannelIds.toMutableList().apply { this[slot] = channel.id }
-    val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrlFor(channel), prefs.udpProxy)
     if (slot == 0) {
-      playerController.playMedia(resolvedUrl, channel.displayName, prefs)
-      sessionState.update {
-        it.copy(
-          playingChannelId = channel.id,
-          selectedChannelId = channel.id,
-          multiviewChannelIds = updated,
-        )
-      }
-    } else {
-      playerController.playMultiviewSlot(slot, resolvedUrl, prefs, current.activeMultiviewSlot)
       sessionState.update { it.copy(multiviewChannelIds = updated) }
+      playChannel(channel, goFullscreen = true)
+      return
     }
+    viewModelScope.launch {
+      val prefs = prefsRepo.current
+      val resolvedUrl = multiviewUrlFor(channel, prefs)
+      sessionState.update { it.copy(multiviewChannelIds = updated) }
+      playerController.playMultiviewSlot(slot, resolvedUrl, prefs, current.activeMultiviewSlot)
     }
   }
 
@@ -1069,20 +1072,6 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     val prefs = prefsRepo.current
     val allChannels = uiState.value.channels
-    if (slot == 0) {
-      allChannels.find { it.id == updated[0] }?.let { ch0 ->
-        val url0 = playlistRepo.rewriteUdpProxy(ch0.url, prefs.udpProxy)
-        playerController.playMedia(url0, ch0.displayName, prefs)
-      }
-    }
-    for (s in 1 until updated.size) {
-      allChannels.find { it.id == updated[s] }?.let { ch ->
-        val resolved = playlistRepo.rewriteUdpProxy(ch.url, prefs.udpProxy)
-        playerController.playMultiviewSlot(s, resolved, prefs, nextActive)
-      }
-    }
-    playerController.trimMultiviewPlayers(updated.size)
-    playerController.updateMultiviewAudioFocus(nextActive)
     sessionState.update {
       it.copy(
         playingChannelId = updated.firstOrNull() ?: it.playingChannelId,
@@ -1090,6 +1079,19 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         activeMultiviewSlot = nextActive,
         enlargedMultiviewSlot = nextEnlarged,
       )
+    }
+    if (slot == 0) {
+      allChannels.find { it.id == updated[0] }?.let { ch0 -> playChannel(ch0, goFullscreen = true) }
+    }
+    viewModelScope.launch {
+      for (s in 1 until updated.size) {
+        allChannels.find { it.id == updated[s] }?.let { ch ->
+          val resolved = multiviewUrlFor(ch, prefs)
+          playerController.playMultiviewSlot(s, resolved, prefs, nextActive)
+        }
+      }
+      playerController.trimMultiviewPlayers(updated.size)
+      playerController.updateMultiviewAudioFocus(nextActive)
     }
   }
 

@@ -44,6 +44,8 @@ const val MIHOGAR_SYNC_STALE_MS = 30 * 60 * 1000L
 
 private fun capped(value: String?, max: Int = 2048): String? = value?.take(max)
 
+const val EPG_CHUNK_SIZE = 1_000
+
 fun isMihogarPlaylist(playlist: PlaylistEntity): Boolean =
   playlist.playlistType == MIHOGAR_PLAYLIST_TYPE ||
     playlist.name == MIHOGAR_PLAYLIST_NAME ||
@@ -58,7 +60,7 @@ class PlaylistRepository(
   val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().observeAll()
   val groups: Flow<List<ChannelGroupEntity>> = db.channelGroupDao().observeAll()
   val channels: Flow<List<ChannelEntity>> = combine(
-    (0 until 10).map { db.channelDao().observeChunk(2_000, it * 2_000) },
+    (0 until 16).map { db.channelDao().observeChunk(2_000, it * 2_000) },
   ) { chunks -> chunks.flatMap { it }.distinctBy { it.id } }
   val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
   val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
@@ -76,10 +78,10 @@ class PlaylistRepository(
       buildList {
         var offset = 0
         while (true) {
-          val chunk = db.epgDao().getProgramsChunk(startSec, endSec, 20_000, offset)
+          val chunk = db.epgDao().getProgramsChunk(startSec, endSec, EPG_CHUNK_SIZE, offset)
           addAll(chunk)
-          if (chunk.size < 20_000) break
-          offset += 20_000
+          if (chunk.size < EPG_CHUNK_SIZE) break
+          offset += EPG_CHUNK_SIZE
         }
       }
     }
@@ -254,8 +256,8 @@ class PlaylistRepository(
               val portalGroupCount = posInGroup[groupName] ?: 0
               val keepUrls = HashSet<String>()
               items.forEachIndexed { pos, e ->
-                val url = capped(e.url) ?: return@forEachIndexed
-                if (!keepUrls.add(url)) return@forEachIndexed
+                val url = e.url
+                if (url.isBlank() || !keepUrls.add(url)) return@forEachIndexed
                 extraSeq++
                 val name = capped(e.name) ?: "Channel"
                 val playlistPos = 10_000 + extraSeq
