@@ -23,6 +23,8 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import com.example.auto.DrivingGuard
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -73,8 +75,10 @@ import com.example.data.prefs.HoldGestures
 import com.example.data.prefs.RemoteAction
 import com.example.data.prefs.MultiViewSpec
 import com.example.ui.ActiveOverlay
+import com.example.ui.StartupUpdateBanner
 import com.example.ui.excludingMihogar
 import com.example.ui.GroupSelection
+import com.example.ui.withScopedCatalog
 import com.example.ui.MainSection
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.AddEpgSourceDialog
@@ -226,7 +230,7 @@ class MainActivity : ComponentActivity() {
           val bound = viewModel.resolveRemoteAction(ctx, event.keyCode, event.scanCode, false)
           if (bound != null && bound in DIRECT_REMOTE_ACTIONS) {
             return viewModel.executeRemoteAction(
-              bound, ui.zappingChannels(),
+              bound, viewModel.zappingChannelsCached(),
               if (event.repeatCount > 0) event.eventTime - event.downTime else 0L,
             )
           }
@@ -263,7 +267,7 @@ class MainActivity : ComponentActivity() {
     }
     val action = viewModel.resolveRemoteAction(viewModel.remoteContext(), keyCode, event.scanCode, true)
       ?: return super.onKeyLongPress(keyCode, event)
-    return viewModel.executeRemoteAction(action, viewModel.uiState.value.zappingChannels())
+    return viewModel.executeRemoteAction(action, viewModel.zappingChannelsCached())
   }
 
 
@@ -443,6 +447,7 @@ private fun TiviPlayerRoot(
   onExitApp: () -> Unit,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val startupUpdateBanner by viewModel.startupUpdateBanner.collectAsStateWithLifecycle()
   val palette = LocalTvPalette.current
   val formFactor = com.example.ui.theme.rememberFormFactor()
   val context = LocalContext.current
@@ -566,7 +571,7 @@ private fun TiviPlayerRoot(
     prefs.showFavoriteChannelsFirst,
     prefs.showChannelsFromHiddenGroups,
   ) {
-    uiState.zappingChannels()
+    viewModel.zappingChannelsCached()
   }
 
   LaunchedEffect(numericChannelBuffer) {
@@ -774,12 +779,14 @@ private fun TiviPlayerRoot(
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-          val scoped = remember(
+          val scopedCatalog = remember(
             uiState.playlists, uiState.channels, uiState.groups, uiState.epgSources,
             uiState.programsByChannelXmlId, uiState.movieCategories, uiState.movies,
             uiState.seriesCategories, uiState.series, uiState.history, uiState.recordings,
-            uiState.reminders, uiState.prefs, uiState.playback, uiState.session,
+            uiState.reminders,
           ) { uiState.excludingMihogar() }
+          // Keep cached filtered lists but always bind the fresh session/prefs/playback state.
+          val scoped = uiState.withScopedCatalog(scopedCatalog)
           when (session.section) {
             MainSection.TV -> {
               // TV shows only the TV provider's channels; XuGar TV has its own section.
@@ -956,6 +963,34 @@ private fun TiviPlayerRoot(
         onDismiss = { viewModel.dismissUpdate() },
         onInstall = { viewModel.downloadUpdate() },
       )
+    }
+
+    // Startup catalog refresh banner (bottom-right)
+    AnimatedVisibility(
+      visible = startupUpdateBanner != null,
+      modifier = Modifier
+        .align(Alignment.BottomEnd)
+        .padding(end = 20.dp, bottom = 20.dp),
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      Surface(
+        color = palette.panelHeaderBg.copy(alpha = 0.94f),
+        shape = RoundedCornerShape(10.dp),
+        tonalElevation = 6.dp,
+      ) {
+        Text(
+          text = when (startupUpdateBanner) {
+            StartupUpdateBanner.COMPLETE -> stringResource(R.string.catalog_update_complete)
+            else -> stringResource(R.string.catalog_update_in_progress)
+          },
+          color = palette.textPrimary,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        )
+      }
     }
 
     // Status Banner / Toast

@@ -476,4 +476,6 @@
     <string name="strorrent_ends_at">Ends at %1$s</string>
     <string name="strorrent_up_next_play">Play next episode</string>
     <string name="strorrent_up_next_close">Dismiss</string>
+    <string name="catalog_update_in_progress">Updating playlists and catalogs...</string>
+    <string name="catalog_update_complete">Update complete!</string>
 </resources>

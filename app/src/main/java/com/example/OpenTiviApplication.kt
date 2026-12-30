@@ -33,6 +33,8 @@ class OpenTiviApplication : Application(), ImageLoaderFactory {
           .maxSizeBytes(if (lowRam) 8 * 1024 * 1024 else 24 * 1024 * 1024)
           .build()
       }
+      // Halve decoded poster/logo bitmap RAM on low-memory devices (Hisense, old Fire TV).
+      .allowRgb565(lowRam)
       .build()
   }
 }

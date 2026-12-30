@@ -111,11 +111,32 @@ interface ChannelDao {
   )
   fun observeChunk(limit: Int, offset: Int): Flow<List<ChannelEntity>>
 
+  /** Chunked read for one invalidation-tracked reader; avoids 16 parallel Room observers. */
+  @Query(
+    """
+    SELECT id, playlistId, groupId, xcId, name, customName,
+      substr(url, 1, 512) AS url,
+      substr(logo, 1, 256) AS logo,
+      substr(tvgId, 1, 128) AS tvgId,
+      substr(tvgName, 1, 128) AS tvgName,
+      tvgChNo, tvgShift, catchupType, catchupHours,
+      substr(catchupSource, 1, 256) AS catchupSource,
+      positionInPlaylist, positionInGroup, isVisible, isBlocked, isFavorite,
+      lastTurnOnTime, watchTimeSeconds, displayMode, audioOffsetMs,
+      substr(userTvgId, 1, 128) AS userTvgId,
+      useExternalPlayer, addedTime
+    FROM channels ORDER BY positionInPlaylist ASC, id ASC LIMIT :limit OFFSET :offset
+    """,
+  )
+  suspend fun getChunk(limit: Int, offset: Int): List<ChannelEntity>
+
   suspend fun getAllLight(): List<ChannelEntity> = buildList {
     for (offset in 0 until 32_000 step 2_000) {
-      addAll(observeChunk(2_000, offset).first())
+      val chunk = getChunk(2_000, offset)
+      addAll(chunk)
+      if (chunk.size < 2_000) break
     }
-  }.distinctBy { it.id }
+  }
 
   @Query("SELECT url FROM channels WHERE id = :id")
   suspend fun getUrlById(id: Long): String?

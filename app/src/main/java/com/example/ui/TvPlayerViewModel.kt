@@ -41,6 +41,8 @@ import com.example.data.prefs.PinInputMethod
 import com.example.data.prefs.PinUnlockDuration
 import com.example.data.prefs.PinVerifyResult
 import com.example.data.prefs.PlayerEngine
+import com.example.data.repo.CatalogSnapshot
+import com.example.data.repo.CatalogSnapshotStore
 import com.example.data.repo.isMihogarPlaylist
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.repo.PlaylistRepository
@@ -208,6 +210,9 @@ enum class PinDialogMode {
   CHANGE_EXISTING,
 }
 
+/** Bottom-right startup banner shown while the background catalog refresh runs. */
+enum class StartupUpdateBanner { UPDATING, COMPLETE }
+
 enum class PendingPinAction {
   OPEN_SETTINGS,
   OPEN_PLAYLISTS,
@@ -316,6 +321,21 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
   val clockSeconds = MutableStateFlow(System.currentTimeMillis() / 1000L)
+  private val _startupUpdateBanner = MutableStateFlow<StartupUpdateBanner?>(null)
+  val startupUpdateBanner: StateFlow<StartupUpdateBanner?> = _startupUpdateBanner.asStateFlow()
+  private var startupBannerJob: Job? = null
+  private var snapshotSaveJob: Job? = null
+  private var lastSnapshotSource: CatalogSnapshot? = null
+  private var zappingCacheReady = false
+  private var zappingChannelsRef: Any? = null
+  private var zappingGroupsRef: Any? = null
+  private var zappingHistoryRef: Any? = null
+  private var zappingSelection: Any? = null
+  private var zappingSection: Any? = null
+  private var zappingSort: Any? = null
+  private var zappingFavFirst: Boolean = false
+  private var zappingHiddenGroups: Boolean = false
+  private var zappingCache: List<ChannelEntity> = emptyList()
   private val _strorrentDialog = MutableStateFlow(StrorrentDialogState())
   val strorrentDialog: StateFlow<StrorrentDialogState> = _strorrentDialog.asStateFlow()
 
@@ -399,7 +419,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       cachedProgramMap = vodEpg.programs.groupBy { it.xmltvChannelId }
       cachedProgramMap
     }
-    TvPlayerScreenState(
+    val state = TvPlayerScreenState(
       prefs = core.prefs,
       playlists = core.playlists,
       groups = core.groups,
@@ -417,6 +437,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       playback = playback,
       session = session,
     )
+    onCatalogData(core, vodEpg)
+    state
   }.stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5_000),
@@ -425,8 +447,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   init {
     viewModelScope.launch {
-      // The bundled catalog uses direct HLS URLs, so no token refresh is needed at startup.
-      playlistRepo.ensureMiHogarPlaylist()
+      // Cached guide is already on screen; refresh playlists/catalogs in the background with banners.
+      val startedAt = android.os.SystemClock.elapsedRealtime()
+      showStartupBanner(StartupUpdateBanner.UPDATING, 3_000L)
+      // Let the first cached frame settle before background disk/network work starts.
+      delay(400L)
+      withContext(Dispatchers.IO) { refreshCatalogsInBackground() }
+      val remaining = 3_000L - (android.os.SystemClock.elapsedRealtime() - startedAt)
+      if (remaining > 0L) delay(remaining)
+      showStartupBanner(StartupUpdateBanner.COMPLETE, 3_000L)
+    }
+    viewModelScope.launch {
+      if (prefsRepo.current.turnOnLastChannel && !autoStartedLastChannel) {
+        autoStartedLastChannel = true
+        val targetId = prefsRepo.current.lastPlayedChannelId
+        if (targetId > 0L) {
+          val ch = db.channelDao().getById(targetId)
+          if (ch != null) {
+            playChannel(ch, goFullscreen = true)
+          }
+        }
+      }
     }
     viewModelScope.launch {
       while (isActive) {
@@ -496,42 +537,99 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
     }
     viewModelScope.launch(Dispatchers.IO) {
-      // On weak TVs avoid wiping/reinserting the whole catalog on every launch; manual
-      // refresh and the 12h timer keep it current. Mi Hogar live licenses still refresh
-      // on every launch because they are reissued per run.
-      val nowMs = System.currentTimeMillis()
-      val minIntervalMs = if (lowRamDevice) 12 * 60 * 60 * 1000L else 0L
-      if (nowMs - prefsRepo.lastPlaylistSyncMs() < minIntervalMs) {
-        runCatching { playlistRepo.syncMihogarLivePlaylists(force = false) }
-        return@launch
-      }
-      runCatching { playlistRepo.updateAllPlaylists(mihogarForce = false) }
-        .onSuccess { prefsRepo.setLastPlaylistSyncMs(nowMs) }
-        .onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
-    }
-    viewModelScope.launch(Dispatchers.IO) {
       // Mi Hogar live lineup refreshes automatically while the app stays open.
       while (isActive) {
         delay(30 * 60 * 1000L)
         runCatching { playlistRepo.syncMihogarLivePlaylists(force = false) }
       }
     }
-    viewModelScope.launch {
-      playlistRepo.ensureXtreamEpgSources()
-      if (prefsRepo.current.shouldUpdateTvGuideOnAppStart) {
-        playlistRepo.updateAllEpg()
-      }
-      if (prefsRepo.current.turnOnLastChannel && !autoStartedLastChannel) {
-        autoStartedLastChannel = true
-        val targetId = prefsRepo.current.lastPlayedChannelId
-        if (targetId > 0L) {
-          val ch = db.channelDao().getById(targetId)
-          if (ch != null) {
-            playChannel(ch, goFullscreen = true)
-          }
-        }
+  }
+
+  private fun showStartupBanner(kind: StartupUpdateBanner?, durationMs: Long) {
+    startupBannerJob?.cancel()
+    _startupUpdateBanner.value = kind
+    if (kind != null && durationMs > 0L) {
+      startupBannerJob = viewModelScope.launch {
+        delay(durationMs)
+        if (_startupUpdateBanner.value == kind) _startupUpdateBanner.value = null
       }
     }
+  }
+
+  /** Background catalog refresh run after the cached guide is shown; never blocks the main thread. */
+  private suspend fun refreshCatalogsInBackground() {
+    // Mi Hogar playlist bootstrap (staleness-aware live refresh).
+    runCatching { playlistRepo.ensureMiHogarPlaylist() }
+      .onFailure { Log.e("TvPlayerViewModel", "startup Mi Hogar refresh failed", it) }
+    // On weak TVs avoid wiping/reinserting the whole catalog on every launch; manual refresh
+    // and the 12h timer keep it current.
+    runCatching {
+      val nowMs = System.currentTimeMillis()
+      val minIntervalMs = if (lowRamDevice) 12 * 60 * 60 * 1000L else 0L
+      if (nowMs - prefsRepo.lastPlaylistSyncMs() < minIntervalMs) {
+        playlistRepo.syncMihogarLivePlaylists(force = false)
+      } else {
+        playlistRepo.updateAllPlaylists(mihogarForce = false)
+          .onSuccess { prefsRepo.setLastPlaylistSyncMs(nowMs) }
+      }
+    }.onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
+    runCatching { playlistRepo.ensureXtreamEpgSources() }
+    if (prefsRepo.current.shouldUpdateTvGuideOnAppStart) {
+      runCatching { playlistRepo.updateAllEpg() }
+    }
+  }
+
+  /** Persists the last loaded catalog shortly after it changes so the next launch paints instantly. */
+  private fun onCatalogData(core: CoreBundle, vod: VodEpgBundle) {
+    val snap = CatalogSnapshot(
+      playlists = core.playlists,
+      groups = core.groups,
+      channels = core.channels,
+      epgSources = core.sources,
+      movieCategories = vod.movieCategories,
+      movies = vod.movies,
+      seriesCategories = vod.seriesCategories,
+      series = vod.series,
+    )
+    val prev = lastSnapshotSource
+    if (prev != null && prev.playlists === snap.playlists && prev.groups === snap.groups &&
+      prev.channels === snap.channels && prev.epgSources === snap.epgSources &&
+      prev.movieCategories === snap.movieCategories && prev.movies === snap.movies &&
+      prev.seriesCategories === snap.seriesCategories && prev.series === snap.series
+    ) return
+    lastSnapshotSource = snap
+    snapshotSaveJob?.cancel()
+    snapshotSaveJob = viewModelScope.launch {
+      delay(8_000L)
+      if (!playlistRepo.roomCatalogReady) return@launch
+      val app = getApplication<Application>()
+      withContext(Dispatchers.IO) { runCatching { CatalogSnapshotStore.write(app, snap) } }
+    }
+  }
+
+  /** Memoized channel list for zapping/remote actions; recomputes only when its inputs change. */
+  fun zappingChannelsCached(): List<ChannelEntity> {
+    val state = uiState.value
+    val selection = state.session.groupSelection
+    val section = state.session.section
+    val sort = state.prefs.globalChannelSorting
+    val favFirst = state.prefs.showFavoriteChannelsFirst
+    val hiddenGroups = state.prefs.showChannelsFromHiddenGroups
+    if (zappingCacheReady && zappingChannelsRef === state.channels && zappingGroupsRef === state.groups &&
+      zappingHistoryRef === state.history && zappingSelection == selection && zappingSection == section &&
+      zappingSort == sort && zappingFavFirst == favFirst && zappingHiddenGroups == hiddenGroups
+    ) return zappingCache
+    zappingCache = state.zappingChannels()
+    zappingChannelsRef = state.channels
+    zappingGroupsRef = state.groups
+    zappingHistoryRef = state.history
+    zappingSelection = selection
+    zappingSection = section
+    zappingSort = sort
+    zappingFavFirst = favFirst
+    zappingHiddenGroups = hiddenGroups
+    zappingCacheReady = true
+    return zappingCache
   }
 
   fun acceptTerms() {

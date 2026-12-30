@@ -28,7 +28,10 @@ import com.example.data.prefs.PreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -57,34 +60,70 @@ class PlaylistRepository(
   private val prefs: PreferencesRepository,
   private val apiClient: XtreamApiClient = XtreamApiClient(),
 ) {
-  val playlists: Flow<List<PlaylistEntity>> = db.playlistDao().observeAll()
-  val groups: Flow<List<ChannelGroupEntity>> = db.channelGroupDao().observeAll()
-  val channels: Flow<List<ChannelEntity>> = combine(
-    (0 until 16).map { db.channelDao().observeChunk(2_000, it * 2_000) },
-  ) { chunks -> chunks.flatMap { it }.distinctBy { it.id } }
-  val epgSources: Flow<List<TvgSourceEntity>> = db.epgDao().observeSources()
-  val movieCategories: Flow<List<MovieCategoryEntity>> = db.vodDao().observeMovieCategories()
-  val movies: Flow<List<MovieEntity>> = db.vodDao().observeMoviesLight()
-  val seriesCategories: Flow<List<SeriesCategoryEntity>> = db.vodDao().observeSeriesCategories()
-  val series: Flow<List<SeriesEntity>> = db.vodDao().observeSeriesLight()
+  private val snapshotCache = CatalogSnapshotCache(context)
+
+  /** True once every catalog flow has emitted real Room data (not just the cached snapshot seed). */
+  val roomCatalogReady: Boolean get() = roomFlowMask == 0xFF
+  @Volatile private var roomFlowMask: Int = 0
+
+  private fun <T> seeded(
+    upstream: Flow<List<T>>,
+    index: Int,
+    selector: (CatalogSnapshot) -> List<T>,
+  ): Flow<List<T>> = flow {
+    val cached = snapshotCache.await()
+    if (cached != null) emit(selector(cached))
+    emitAll(upstream.onEach { roomFlowMask = roomFlowMask or (1 shl index) })
+  }
+
+  // One invalidation-tracked chunked reader instead of 16 parallel Room flows: any channels
+  // write re-ran 16 queries (plus empty OFFSET scans) and rebuilt as many lists.
+  private val roomChannels: Flow<List<ChannelEntity>> =
+    db.invalidationTracker.createFlow("channels", emitInitialState = true).map {
+      buildList {
+        var offset = 0
+        while (true) {
+          val chunk = db.channelDao().getChunk(2_000, offset)
+          addAll(chunk)
+          if (chunk.size < 2_000) break
+          offset += 2_000
+        }
+      }
+    }
+
+  val playlists: Flow<List<PlaylistEntity>> = seeded(db.playlistDao().observeAll(), 0) { it.playlists }
+  val groups: Flow<List<ChannelGroupEntity>> = seeded(db.channelGroupDao().observeAll(), 1) { it.groups }
+  val channels: Flow<List<ChannelEntity>> = seeded(roomChannels, 2) { it.channels }
+  val epgSources: Flow<List<TvgSourceEntity>> = seeded(db.epgDao().observeSources(), 3) { it.epgSources }
+  val movieCategories: Flow<List<MovieCategoryEntity>> =
+    seeded(db.vodDao().observeMovieCategories(), 4) { it.movieCategories }
+  val movies: Flow<List<MovieEntity>> = seeded(db.vodDao().observeMoviesLight(), 5) { it.movies }
+  val seriesCategories: Flow<List<SeriesCategoryEntity>> =
+    seeded(db.vodDao().observeSeriesCategories(), 6) { it.seriesCategories }
+  val series: Flow<List<SeriesEntity>> = seeded(db.vodDao().observeSeriesLight(), 7) { it.series }
   val recordings: Flow<List<RecordingEntity>> = db.userActivityDao().observeRecordings()
   val reminders: Flow<List<ReminderEntity>> = db.userActivityDao().observeReminders()
   val history: Flow<List<HistoryProgramEntity>> = db.userActivityDao().observeHistory()
   val searchQueries: Flow<List<SearchQueryEntity>> = db.userActivityDao().observeSearchQueries()
 
   /** Emits once and on tvg_programs changes, reading in bounded chunks to avoid CursorWindow overflow. */
-  fun observeEpgProgramsWindow(startSec: Long, endSec: Long): Flow<List<TvgProgramEntity>> =
-    db.invalidationTracker.createFlow("tvg_programs", emitInitialState = true).map {
-      buildList {
-        var offset = 0
-        while (true) {
-          val chunk = db.epgDao().getProgramsChunk(startSec, endSec, EPG_CHUNK_SIZE, offset)
-          addAll(chunk)
-          if (chunk.size < EPG_CHUNK_SIZE) break
-          offset += EPG_CHUNK_SIZE
+  fun observeEpgProgramsWindow(startSec: Long, endSec: Long): Flow<List<TvgProgramEntity>> = flow {
+    // The snapshot has no EPG window: paint the guide right away and fill programs from Room.
+    if (snapshotCache.await() != null) emit(emptyList())
+    emitAll(
+      db.invalidationTracker.createFlow("tvg_programs", emitInitialState = true).map {
+        buildList {
+          var offset = 0
+          while (true) {
+            val chunk = db.epgDao().getProgramsChunk(startSec, endSec, EPG_CHUNK_SIZE, offset)
+            addAll(chunk)
+            if (chunk.size < EPG_CHUNK_SIZE) break
+            offset += EPG_CHUNK_SIZE
+          }
         }
-      }
-    }
+      },
+    )
+  }
 
   suspend fun addM3uPlaylist(
     name: String,

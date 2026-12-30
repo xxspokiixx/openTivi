@@ -26,6 +26,23 @@ fun TvPlayerScreenState.excludingMihogar(): TvPlayerScreenState {
   )
 }
 
+/** Re-binds cached filtered catalog lists onto the latest state so session/playback stay fresh. */
+fun TvPlayerScreenState.withScopedCatalog(scoped: TvPlayerScreenState): TvPlayerScreenState =
+  if (scoped === this) this else copy(
+    playlists = scoped.playlists,
+    groups = scoped.groups,
+    channels = scoped.channels,
+    epgSources = scoped.epgSources,
+    programsByChannelXmlId = scoped.programsByChannelXmlId,
+    movieCategories = scoped.movieCategories,
+    movies = scoped.movies,
+    seriesCategories = scoped.seriesCategories,
+    series = scoped.series,
+    history = scoped.history,
+    recordings = scoped.recordings,
+    reminders = scoped.reminders,
+  )
+
 /** Channel order used by UP/DOWN zapping: the section and category the user is browsing. */
 fun TvPlayerScreenState.zappingChannels(): List<ChannelEntity> {
   val scoped = when (session.section) {
