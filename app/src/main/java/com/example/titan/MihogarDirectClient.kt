@@ -278,59 +278,32 @@ object MihogarDirectClient {
 
   /** Mirrors the portal's all_Column_key: live root and its child columns are dynamic. */
   private fun liveColumns(user: String, token: String): List<LiveColumn> {
-    val fallback = listOf(LiveColumn(76182, "ChannelList"))
-    val root = columnContents(user, token, null) ?: return fallback
+    val root = columnContents(user, token, null) ?: return emptyList()
     val liveRoot = (0 until root.length()).mapNotNull { root.optJSONObject(it) }
       .firstOrNull { it.optString("code").equals("masnew_live", true) }
       ?.optInt("id", 76175) ?: 76175
-    val children = columnContents(user, token, liveRoot) ?: return fallback
+    val children = columnContents(user, token, liveRoot) ?: return emptyList()
     return (0 until children.length()).mapNotNull { i ->
       val c = children.optJSONObject(i) ?: return@mapNotNull null
       val id = c.optInt("id", -1)
       if (id <= 0) return@mapNotNull null
       val name = c.optString("name").ifBlank { c.optString("alias") }.ifBlank { "ChannelList" }
       LiveColumn(id, name)
-    }.ifEmpty { fallback }
-  }
-
-  private fun cachedLiveChannels(): List<LiveChannel> = runCatching {
-    val text = appContext?.openFileInput("mihogar_live_cache.json")?.bufferedReader()?.use { it.readText() }.orEmpty()
-    val arr = JSONArray(text)
-    (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let { c ->
-      LiveChannel(
-        c.optString("code"),
-        c.optString("name"),
-        c.optString("logo"),
-        c.optString("license"),
-        c.optString("group").ifBlank { "ChannelList" },
-      )
-    } }
-  }.getOrElse { emptyList() }
-
-  private fun saveLiveCache(channels: List<LiveChannel>) {
-    runCatching {
-      val arr = JSONArray()
-      channels.forEach {
-        arr.put(
-          JSONObject()
-            .put("code", it.code).put("name", it.name).put("logo", it.logo)
-            .put("license", it.license).put("group", it.group),
-        )
-      }
-      appContext?.openFileOutput("mihogar_live_cache.json", Context.MODE_PRIVATE)?.use {
-        it.write(arr.toString().toByteArray(Charsets.UTF_8))
-      }
     }
   }
 
   /**
    * Provider live channels from every dynamic live column. Deduplicated inside each column only:
    * a channel listed in several columns (e.g. ChannelList and Deportes) belongs to each category.
+   * Returns an empty list on any portal failure so the caller keeps the previous catalog/licenses
+   * instead of storing stale licenses or pruning categories from a partial fetch.
    */
   fun liveChannels(): List<LiveChannel> {
-    val (user, token) = session() ?: return cachedLiveChannels()
-    val columns = runCatching { liveColumns(user, token) }.getOrDefault(listOf(LiveColumn(76182, "ChannelList")))
+    val (user, token) = session() ?: return emptyList()
+    val columns = runCatching { liveColumns(user, token) }.getOrElse { emptyList() }
+    if (columns.isEmpty()) return emptyList()
     val out = mutableListOf<LiveChannel>()
+    val failures = java.util.concurrent.atomic.AtomicInteger(0)
     val pool = Executors.newFixedThreadPool(4)
     try {
       val futures = columns.map { column ->
@@ -343,7 +316,11 @@ object MihogarDirectClient {
               put("columnId", column.id); put("dataVersion", "")
               put("expireTimeStr", ""); put("pageSize", 3000); put("pageNum", page)
             }
-            val list = post("/v6/getLiveData", request).optJSONArray("channelList") ?: break
+            val list = post("/v6/getLiveData", request).optJSONArray("channelList")
+            if (list == null) {
+              if (page == 1) failures.incrementAndGet()
+              break
+            }
             var added = 0
             for (i in 0 until list.length()) {
               val c = list.getJSONObject(i)
@@ -359,16 +336,16 @@ object MihogarDirectClient {
           pageOut
         }
       }
+      var timedOut = 0
       futures.forEach { future ->
-        runCatching { future.get(30, TimeUnit.SECONDS) }.getOrNull()?.let { pageOut ->
-          out += pageOut
-        }
+        val result = runCatching { future.get(30, TimeUnit.SECONDS) }.getOrNull()
+        if (result == null) timedOut++ else out += result
       }
+      if (timedOut > 0) failures.addAndGet(timedOut)
     } finally {
       pool.shutdownNow()
     }
-    if (out.isEmpty()) return cachedLiveChannels()
-    saveLiveCache(out)
+    if (failures.get() > 0 || out.isEmpty()) return emptyList()
     return out
   }
 

@@ -120,6 +120,19 @@ class PlaylistRepository(
     if (columnName.isBlank() || columnName.equals("ChannelList", ignoreCase = true)) MIHOGAR_LIVE_GROUP
     else columnName
 
+  private data class MihogarExtraChannel(val group: String, val name: String, val url: String)
+
+  /** Bundled MiHogarTV list: categories/channels the portal does not expose. Format: group\tname\turl. */
+  private fun loadMihogarExtra(): List<MihogarExtraChannel> = runCatching {
+    context.assets.open("mihogar_extra.tsv").bufferedReader().useLines { lines ->
+      lines.mapNotNull { line ->
+        val parts = line.split('\t')
+        if (parts.size < 3 || parts[0].isBlank() || parts[1].isBlank() || parts[2].isBlank()) null
+        else MihogarExtraChannel(parts[0].trim(), parts[1].trim(), parts[2].trim())
+      }.toList()
+    }
+  }.getOrElse { emptyList() }
+
   /**
    * Refreshes the provider's live channels across every portal live column. Licenses are
    * reissued on each run and removed channels are pruned. Serialized so startup, section open
@@ -138,6 +151,9 @@ class PlaylistRepository(
           val live = com.example.titan.MihogarDirectClient.liveChannels()
           if (live.isEmpty()) return@runCatching 0
           val orderedGroupNames = live.map { mihogarGroupName(it.group) }.distinct()
+          val extra = loadMihogarExtra()
+          val extraGroupNames = extra.map { it.group }.distinct()
+          val validGroupNames = orderedGroupNames + extraGroupNames
           val existingGroups = db.channelGroupDao().getByPlaylist(current.id)
           val existingByName = existingGroups.associateBy { it.name }
           val toInsert = mutableListOf<ChannelEntity>()
@@ -159,9 +175,22 @@ class PlaylistRepository(
               }
               groupIds[name] = gid
             }
+            extraGroupNames.forEachIndexed { i, name ->
+              val existing = existingByName[name]
+              val gid = existing?.id ?: db.channelGroupDao().insert(
+                ChannelGroupEntity(
+                  playlistId = current.id, name = name,
+                  positionInPlaylist = orderedGroupNames.size + i,
+                ),
+              )
+              groupIds[name] = gid
+            }
             existingGroups
-              .filter { it.name !in orderedGroupNames && !it.isCustom }
-              .forEach { db.channelGroupDao().deleteById(it.id) }
+              .filter { it.name !in validGroupNames && !it.isCustom }
+              .forEach { grp ->
+                db.channelDao().getByGroup(grp.id).forEach { ch -> db.channelDao().deleteById(ch.id) }
+                db.channelGroupDao().deleteById(grp.id)
+              }
 
             val existingChannels = db.channelDao().getTitanByPlaylist(current.id)
             val groupNameById = existingGroups.associate { it.id to it.name }
@@ -211,6 +240,46 @@ class PlaylistRepository(
               removed++
               db.channelDao().deleteById(it.id)
             }
+
+            // Bundled MiHogarTV extras: added to their category (merged when it already exists).
+            var extraSeq = 0
+            val extraInserts = mutableListOf<ChannelEntity>()
+            val extraUpdates = mutableListOf<ChannelEntity>()
+            var extraRemoved = 0
+            extra.groupBy { it.group }.forEach { (groupName, items) ->
+              val gid = groupIds[groupName] ?: return@forEach
+              val existingExtra = db.channelDao().getByGroup(gid)
+                .filter { !it.url.startsWith("titan://") }
+                .associateBy { it.url }
+              val portalGroupCount = posInGroup[groupName] ?: 0
+              val keepUrls = HashSet<String>()
+              items.forEachIndexed { pos, e ->
+                val url = capped(e.url) ?: return@forEachIndexed
+                if (!keepUrls.add(url)) return@forEachIndexed
+                extraSeq++
+                val name = capped(e.name) ?: "Channel"
+                val playlistPos = 10_000 + extraSeq
+                val groupPos = portalGroupCount + pos
+                val existing = existingExtra[url]
+                if (existing == null) {
+                  extraInserts += ChannelEntity(
+                    playlistId = current.id, groupId = gid, name = name, url = url,
+                    tvgChNo = 9_000 + extraSeq, positionInPlaylist = playlistPos, positionInGroup = groupPos,
+                  )
+                } else if (existing.name != name || existing.groupId != gid ||
+                  existing.positionInPlaylist != playlistPos || existing.positionInGroup != groupPos
+                ) {
+                  extraUpdates += existing.copy(
+                    groupId = gid, name = name, positionInPlaylist = playlistPos, positionInGroup = groupPos,
+                  )
+                }
+              }
+              existingExtra.values
+                .filter { it.url !in keepUrls }
+                .forEach { extraRemoved++; db.channelDao().deleteById(it.id) }
+            }
+            if (extraInserts.isNotEmpty()) db.channelDao().insertAll(extraInserts)
+            if (extraUpdates.isNotEmpty()) db.channelDao().updateAll(extraUpdates)
             db.playlistDao().update(
               current.copy(
                 name = MIHOGAR_PLAYLIST_NAME,
@@ -219,14 +288,18 @@ class PlaylistRepository(
                 includeTvChannels = true,
                 includeVod = false,
                 userAgent = current.userAgent.ifBlank { "Mozilla/5.0" },
-                channelCount = live.size,
+                channelCount = live.size + extra.size,
                 lastUpdateTime = now,
                 lastUpdateSuccess = true,
               ),
             )
           }
-          Log.i("MihogarLive", "synced=${live.size} groups=${orderedGroupNames.size} added=${toInsert.size} updated=${toUpdate.size} removed=$removed")
-          live.size
+          Log.i(
+            "MihogarLive",
+            "synced=${live.size} groups=${orderedGroupNames.size} added=${toInsert.size} updated=${toUpdate.size} removed=$removed " +
+              "extra=${extra.size} extraGroups=$extraGroupNames",
+          )
+          live.size + extra.size
         }.getOrElse {
           Log.e("MihogarLive", "sync failed", it)
           0

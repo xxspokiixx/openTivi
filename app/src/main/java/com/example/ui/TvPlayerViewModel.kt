@@ -583,7 +583,15 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     if (isTitanChannel) {
       viewModelScope.launch {
         try {
-          val liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), fullUrl)
+          var liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), fullUrl)
+          if (liveUrl == null) {
+            // Portal licenses can expire between syncs: refresh XuGar TV and retry once with the fresh license.
+            showStatus("Refreshing channel license...")
+            val freshUrl = refreshMihogarChannelUrl(channel)
+            if (freshUrl != null && freshUrl != fullUrl) {
+              liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), freshUrl)
+            }
+          }
           if (liveUrl != null) {
             playerController.playMedia(liveUrl, channel.displayName, playbackPrefs)
             prefsRepo.setLong("lastPlayedChannelId", channel.id)
@@ -623,6 +631,13 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }.onFailure { Log.w("TvPlayerViewModel", "playback bookkeeping skipped: ${it.message}") }
     }
     }
+  }
+
+  /** Re-syncs XuGar TV licenses after a failed titan start and returns the channel's fresh URL. */
+  private suspend fun refreshMihogarChannelUrl(channel: ChannelEntity): String? {
+    val playlist = uiState.value.playlists.firstOrNull { isMihogarPlaylist(it) } ?: return null
+    playlistRepo.syncMihogarLive(playlist, force = true)
+    return runCatching { db.channelDao().getUrlById(channel.id) }.getOrNull()
   }
 
   fun zapChannel(delta: Int, visibleChannels: List<ChannelEntity>) {
@@ -1174,15 +1189,25 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       )
       MultiViewSpec.CMD_REMOVE_SCREEN, MultiViewSpec.CMD_REMOVE_RESELECT -> removeMultiviewScreen(s.activeMultiviewSlot)
       MultiViewSpec.CMD_ENLARGE_REDUCE -> toggleEnlargeMultiviewSlot(s.activeMultiviewSlot)
-      MultiViewSpec.CMD_MOVE_TO_CORNER -> sessionState.update {
-        it.copy(isCornerLayout = true, enlargedMultiviewSlot = null)
+      MultiViewSpec.CMD_MOVE_TO_CORNER -> {
+        // "Right corner": top-right, toggles to bottom-right when already on the right side.
+        val next = if (s.isCornerLayout && s.multiViewCorner == 1) 2 else 1
+        prefsRepo.setInt(PreferencesRepository.KEY_MULTIVIEW_CORNER, next)
+        sessionState.update {
+          it.copy(isCornerLayout = true, enlargedMultiviewSlot = null, multiViewCorner = next)
+        }
       }
       MultiViewSpec.CMD_KEEP_SOUND_ON_SCREEN -> {
         val next = !s.isKeepingSound
         sessionState.update { it.copy(isKeepingSound = next, activeAudioSlot = s.activeMultiviewSlot) }
         playerController.updateMultiviewAudioFocus(s.activeMultiviewSlot)
       }
-      MultiViewSpec.CMD_MOVE_TO_ANOTHER_CORNER -> cycleMultiViewCorner()
+      MultiViewSpec.CMD_MOVE_TO_ANOTHER_CORNER -> {
+        // "Left corner": top-left, toggles to bottom-left when already on the left side.
+        val next = if (s.isCornerLayout && s.multiViewCorner == 0) 3 else 0
+        prefsRepo.setInt(PreferencesRepository.KEY_MULTIVIEW_CORNER, next)
+        sessionState.update { it.copy(isCornerLayout = true, multiViewCorner = next) }
+      }
       MultiViewSpec.CMD_RESTORE_LAST -> restoreLastMultiViewScreens()
     }
   }

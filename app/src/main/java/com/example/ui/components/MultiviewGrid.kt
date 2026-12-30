@@ -130,6 +130,7 @@ fun MultiviewGrid(
         modifier = Modifier
           .align(Alignment.TopCenter)
           .padding(top = 96.dp)
+          .zIndex(3f)
           .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -139,8 +140,8 @@ fun MultiviewGrid(
           "Enlarge screen" to "multiview_enlarge_button",
           "Full screen" to "multiview_fullscreen_button",
           "Exit multiview" to "multiview_exit_button",
-          "Move to corner" to "multiview_move_corner_button",
-          "Move to another corner" to "multiview_move_other_corner_button",
+          "Right corner" to "multiview_move_corner_button",
+          "Left corner" to "multiview_move_other_corner_button",
           "Keep sound" to "multiview_keep_sound_button",
           "Restore last screens" to "multiview_restore_last_button",
         ).forEachIndexed { index, (label, tag) ->
@@ -191,11 +192,21 @@ fun MultiviewGrid(
         prevWidthSum = targetSum
       }
       val animKey = Triple(slots.size, isCornerLayout, enlargedSlot)
-      slots.forEach { s ->
+      val mainIndex = if (enlargedSlot == 0) 1 else 0
+      // Corner layout: compose the full-screen main tile first so the PiP surfaces sit above it.
+      val paintOrder = if (isCornerLayout) listOf(mainIndex) + slots.filter { it != mainIndex } else slots
+      paintOrder.forEach { s ->
         val to = targets.getValue(s)
         val from = prevBounds[s] ?: to
+        // Corner PiPs must stay above the full-screen main tile (visible and touchable).
+        val tileZ = when {
+          isCornerLayout -> if (s == mainIndex) 1f else 2f + s * 0.01f
+          s == activeSlot -> 2f
+          else -> 1f
+        }
         key(animKey, s) {
           AnimatedMultiviewTile(
+            zIndex = tileZ,
             from = from,
             to = to,
             durationMs = durationMs,
@@ -227,6 +238,7 @@ fun MultiviewGrid(
 
 @Composable
 private fun AnimatedMultiviewTile(
+  zIndex: Float,
   from: TileBounds,
   to: TileBounds,
   durationMs: Int,
@@ -280,7 +292,7 @@ private fun AnimatedMultiviewTile(
       .offset { IntOffset(x, y) }
       .width(with(LocalDensity.current) { w.toDp() })
       .height(with(LocalDensity.current) { h.toDp() })
-      .zIndex(if (isActive) 2f else 1f),
+      .zIndex(zIndex),
   )
 }
 
