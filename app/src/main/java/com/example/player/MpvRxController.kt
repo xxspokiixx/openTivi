@@ -2,6 +2,8 @@ package com.example.player
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -53,6 +55,10 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
 
   private var mpv: MPVLib? = null
   private var attachedSurface: Surface? = null
+  private var boundSurface: Surface? = null
+  private var activeSurfaceToken: Any? = null
+  private var surfaceWidth = 0
+  private var surfaceHeight = 0
   private var hasValidSurface = false
   private var lastPrefs: AppPreferences = AppPreferences()
   private var pendingUrl: String? = null
@@ -61,10 +67,12 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
   private var pendingSeekOnLoadedSec: Double = 0.0
   private var isPausedByEof = false
   private var loadStartedAtMs = 0L
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var initializing = false
+  private var initGeneration = 0
 
   fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
-  @Synchronized
   fun ensureInitialized(prefs: AppPreferences): Boolean {
     lastPrefs = prefs
     if (mpv != null) return true
@@ -72,54 +80,76 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
       _snapshot.update { it.copy(isAvailable = false, errorMessage = "mpvRx requires Android 8.0+") }
       return false
     }
-    return try {
-      val instance = MPVLib.create(context.applicationContext) ?: run {
-        _snapshot.update { it.copy(isAvailable = false, errorMessage = "libmpv unavailable") }
-        return false
+    if (initializing) return false
+    initializing = true
+    val generation = initGeneration
+    // libmpv create/init can block for seconds on low-RAM TVs and stall the main thread (ANR on
+    // first play), so start it on a worker thread and adopt the instance when mpv is ready.
+    Thread({
+      val created = runCatching { createMpvInstance(prefs) }
+      mainHandler.post {
+        if (generation != initGeneration) {
+          created.getOrNull()?.let { stale -> runCatching { stale.destroy() } }
+          return@post
+        }
+        initializing = false
+        val instance = created.getOrNull()
+        if (instance == null) {
+          val err = created.exceptionOrNull()
+          _snapshot.update {
+            it.copy(isAvailable = false, errorMessage = err?.localizedMessage ?: "libmpv unavailable")
+          }
+        } else {
+          adoptMpv(instance)
+        }
       }
-      val hwdecMode = when {
-        prefs.videoDecoder == DecoderMode.SOFTWARE || prefs.forceSwDecoder -> "no"
-        prefs.mpvHwDec == "mediacodec-copy" -> "auto-copy-safe"
-        else -> prefs.mpvHwDec
-      }
-      instance.setOptionString("config", "no")
-      instance.setOptionString("vo", "null")
-      instance.setOptionString("gpu-context", "android")
-      instance.setOptionString("gpu-api", "opengl")
-      instance.setOptionString("opengl-es", "yes")
-      instance.setOptionString("hwdec", hwdecMode)
-      instance.setOptionString("ao", "audiotrack,opensles")
-      instance.setOptionString("tls-verify", "no")
-      instance.setOptionString("cache", "yes")
-      instance.setOptionString("demuxer-max-bytes", "${prefs.bufferSize.maxBufferMs * 1024}")
-      instance.setOptionString("keep-open", "yes")
-      instance.setOptionString("user-agent", prefs.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
-      instance.setOptionString("audio-spdif", if (prefs.isAudioPassthroughEnabled) "ac3,eac3,dts,dts-hd,truehd" else "")
-      instance.init()
+    }, "mpv-init").start()
+    return false
+  }
 
-      instance.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-      instance.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_INT64)
-      instance.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_INT64)
-      instance.observeProperty("video-params/w", MPVLib.MpvFormat.MPV_FORMAT_INT64)
-      instance.observeProperty("video-params/h", MPVLib.MpvFormat.MPV_FORMAT_INT64)
-      instance.observeProperty("container-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-      instance.observeProperty("video-bitrate", MPVLib.MpvFormat.MPV_FORMAT_INT64)
-      instance.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-      instance.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-      instance.observeProperty("track-list/count", MPVLib.MpvFormat.MPV_FORMAT_INT64)
-      instance.addObserver(this)
+  private fun createMpvInstance(prefs: AppPreferences): MPVLib {
+    val instance = MPVLib.create(context.applicationContext)
+      ?: throw IllegalStateException("libmpv unavailable")
+    val hwdecMode = when {
+      prefs.videoDecoder == DecoderMode.SOFTWARE || prefs.forceSwDecoder -> "no"
+      prefs.mpvHwDec == "mediacodec-copy" -> "auto-copy-safe"
+      else -> prefs.mpvHwDec
+    }
+    instance.setOptionString("config", "no")
+    instance.setOptionString("vo", "null")
+    instance.setOptionString("gpu-context", "android")
+    instance.setOptionString("gpu-api", "opengl")
+    instance.setOptionString("opengl-es", "yes")
+    instance.setOptionString("hwdec", hwdecMode)
+    instance.setOptionString("ao", "audiotrack,opensles")
+    instance.setOptionString("tls-verify", "no")
+    instance.setOptionString("cache", "yes")
+    instance.setOptionString("demuxer-max-bytes", "${prefs.bufferSize.maxBufferMs * 1024}")
+    instance.setOptionString("keep-open", "yes")
+    instance.setOptionString("user-agent", prefs.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
+    instance.setOptionString("audio-spdif", if (prefs.isAudioPassthroughEnabled) "ac3,eac3,dts,dts-hd,truehd" else "")
+    instance.init()
+    return instance
+  }
 
-      mpv = instance
-      _snapshot.update { it.copy(isAvailable = true, errorMessage = null) }
-      true
-    } catch (t: Throwable) {
-      _snapshot.update {
-        it.copy(
-          isAvailable = false,
-          errorMessage = t.localizedMessage ?: "libmpv unavailable",
-        )
-      }
-      false
+  private fun adoptMpv(instance: MPVLib) {
+    instance.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+    instance.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+    instance.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+    instance.observeProperty("video-params/w", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+    instance.observeProperty("video-params/h", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+    instance.observeProperty("container-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+    instance.observeProperty("video-bitrate", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+    instance.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+    instance.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+    instance.observeProperty("track-list/count", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+    instance.addObserver(this)
+    mpv = instance
+    _snapshot.update { it.copy(isAvailable = true, errorMessage = null) }
+    // Resume the surface/output that was requested while mpv was starting.
+    val surf = attachedSurface
+    if (surf != null && surf.isValid && surfaceWidth > 0 && surfaceHeight > 0) {
+      activateSurface(surf, surfaceWidth, surfaceHeight)
     }
   }
 
@@ -159,25 +189,28 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
 
   fun attachSurfaceView(surfaceView: SurfaceView, prefs: AppPreferences) {
     lastPrefs = prefs
+    // The newest SurfaceView owns the video output. Guide preview and fullscreen overlay swap
+    // quickly; stale callbacks from the previous SurfaceView must not steal or clear the output.
+    val token = Any()
+    activeSurfaceToken = token
     surfaceView.holder.addCallback(
       object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
-          val surf = holder.surface
-          if (surf == null || !surf.isValid) return
-          attachedSurface = surf
-          if (ensureInitialized(lastPrefs)) {
-            runCatching { mpv?.attachSurface(surf) }
-          }
+          if (activeSurfaceToken !== token) return
+          activateSurface(holder.surface, surfaceView.width, surfaceView.height)
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+          if (activeSurfaceToken !== token) return
           activateSurface(holder.surface, width, height)
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+          // Only the surface currently driving video matters, even if its view lost ownership.
           if (attachedSurface !== holder.surface) return
           hasValidSurface = false
           attachedSurface = null
+          boundSurface = null
           // Keep audio/decoding alive but release the dead renderer so the next surface can take it.
           runCatching {
             mpv?.setPropertyString("vo", "null")
@@ -188,36 +221,51 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     )
     val existing = surfaceView.holder.surface
     if (existing != null && existing.isValid && surfaceView.width > 0 && surfaceView.height > 0) {
-      attachedSurface = existing
-      if (ensureInitialized(lastPrefs)) {
-        runCatching { mpv?.attachSurface(existing) }
-        activateSurface(existing, surfaceView.width, surfaceView.height)
-      }
+      activateSurface(existing, surfaceView.width, surfaceView.height)
     }
   }
 
   private fun activateSurface(surf: Surface?, width: Int, height: Int) {
     if (width <= 0 || height <= 0 || surf == null || !surf.isValid) return
-    if (attachedSurface !== surf) {
-      attachedSurface = surf
-      if (ensureInitialized(lastPrefs)) {
-        runCatching { mpv?.attachSurface(surf) }
+    attachedSurface = surf
+    surfaceWidth = width
+    surfaceHeight = height
+    if (!ensureInitialized(lastPrefs)) return
+    runCatching {
+      val newSurface = boundSurface !== surf
+      // A fresh surface gets a clean video output: reusing the previous gpu context after its
+      // SurfaceView died leaves mpv on vo=null (audio only, black fullscreen).
+      if (newSurface) {
+        mpv?.setPropertyString("vo", "null")
+        mpv?.attachSurface(surf)
+        boundSurface = surf
+      }
+      mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+      mpv?.setPropertyString("vo", "gpu")
+      hasValidSurface = true
+      applyFilters(lastPrefs)
+      val nextPending = pendingUrl
+      if (nextPending != null) {
+        pendingUrl = null
+        loadInternal(nextPending, pendingSeekOnLoadedSec)
+      } else if (currentLoadedUrl != null && !userPaused) {
+        mpv?.setPropertyBoolean("pause", false)
       }
     }
-    if (ensureInitialized(lastPrefs)) {
-      runCatching {
-        mpv?.setPropertyString("android-surface-size", "${width}x${height}")
-        mpv?.setPropertyString("vo", "gpu")
-        hasValidSurface = true
-        applyFilters(lastPrefs)
-        val nextPending = pendingUrl
-        if (nextPending != null) {
-          pendingUrl = null
-          loadInternal(nextPending, pendingSeekOnLoadedSec)
-        } else if (currentLoadedUrl != null && !userPaused) {
-          mpv?.setPropertyBoolean("pause", false)
-        }
-      }
+  }
+
+  /** Recovers video output if mpv started/restarted playback while the surface was mid-switch. */
+  private fun reassertVideoOutput() {
+    if (!hasValidSurface) return
+    val surf = attachedSurface ?: return
+    if (!surf.isValid) return
+    val instance = mpv ?: return
+    val w = surfaceWidth
+    val h = surfaceHeight
+    if (w <= 0 || h <= 0) return
+    runCatching {
+      instance.setPropertyString("android-surface-size", "${w}x${h}")
+      instance.setPropertyString("vo", "gpu")
     }
   }
 
@@ -371,6 +419,12 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
   fun release() {
     hasValidSurface = false
     pendingUrl = null
+    activeSurfaceToken = null
+    boundSurface = null
+    surfaceWidth = 0
+    surfaceHeight = 0
+    initGeneration++
+    initializing = false
     val instance = mpv ?: return
     mpv = null
     runCatching {
@@ -429,6 +483,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     scope.launch {
       when (eventId) {
         MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
+          reassertVideoOutput()
           val seekSec = pendingSeekOnLoadedSec
           pendingSeekOnLoadedSec = 0.0
           if (seekSec > 0.5) {
@@ -438,6 +493,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
           refreshTrackList()
         }
         MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+          reassertVideoOutput()
           _snapshot.update { it.copy(isBuffering = false, isPlaying = true, errorMessage = null) }
           refreshTrackList()
         }
