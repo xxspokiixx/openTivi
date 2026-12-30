@@ -13,6 +13,10 @@
 -keep class com.titan.ranger.JniHandler { *; }
 -keep class com.titan.ranger.NativeJni { *; }
 
+# libtorrent4j SWIG JNI resolves classes and SwigDirector_* static callbacks by name from
+# native swig_module_init; stripping them fails with NoSuchMethodError on session start.
+-keep class org.libtorrent4j.** { *; }
+
 # Media3 FFmpeg audio extension (called from libffmpegJNI.so)
 -keep,includedescriptorclasses class androidx.media3.decoder.ffmpeg.** {
     native <methods>;
