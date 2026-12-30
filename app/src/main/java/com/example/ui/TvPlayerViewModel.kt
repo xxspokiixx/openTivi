@@ -51,12 +51,22 @@ import com.example.player.TrackOption
 import com.example.reminders.RecordingManager
 import com.example.reminders.ReminderBus
 import com.example.reminders.ReminderScheduler
+import com.example.strorrent.AddonManager
+import com.example.strorrent.PlaybackIssue
+import com.example.strorrent.ResolveOutcome
+import com.example.strorrent.StreamResolverRegistry
 import com.example.strorrent.StremioAddon
 import com.example.strorrent.StremioClient
 import com.example.strorrent.StremioEpisode
 import com.example.strorrent.StremioMeta
 import com.example.strorrent.StremioStream
+import com.example.strorrent.StrorrentPlaybackPlanner
+import com.example.strorrent.StrorrentPrefs
+import com.example.strorrent.StrorrentSubtitle
+import com.example.strorrent.SrtConverter
+import com.example.strorrent.SubtitleRepository
 import com.example.strorrent.TorrentStreamBridge
+import com.example.strorrent.nextStrorrentEpisode
 import com.example.titan.RangerVodBridge
 import com.example.titan.VodEpisode
 import com.example.workers.EpgSyncWorker
@@ -65,10 +75,13 @@ import android.util.Log
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -84,16 +97,21 @@ import java.io.File
 internal fun <T> nextEpisodeIndex(items: List<T>, currentIndex: Int): Int? =
   (currentIndex + 1).takeIf { it in items.indices }
 
-/** Keeps the same release source across episodes when available. */
+/** Keeps the same release source across episodes when available (matched by addon id). */
 internal fun selectNextStream(
   streams: List<StremioStream>,
   preferredAddon: StremioAddon?,
   preferredBingeGroup: String,
 ): StremioStream? =
   streams.firstOrNull {
-    it.addon == preferredAddon && it.bingeGroup.isNotBlank() && it.bingeGroup == preferredBingeGroup
-  } ?: streams.firstOrNull { it.addon == preferredAddon }
+    preferredAddon != null && it.addon.id == preferredAddon.id &&
+      it.bingeGroup.isNotBlank() && it.bingeGroup == preferredBingeGroup
+  } ?: streams.firstOrNull { preferredAddon != null && it.addon.id == preferredAddon.id }
     ?: streams.firstOrNull()
+
+/** Stable per-video key for watch progress and subtitle offsets. */
+internal fun strorrentVideoId(meta: StremioMeta, season: Int, episode: Int): String =
+  if (meta.type == "series") "${meta.imdbId}:$season:$episode" else meta.imdbId
 
 /** Dialog state lives here because MainActivity disposes section content during fullscreen playback. */
 data class StrorrentDialogState(
@@ -107,6 +125,8 @@ data class StrorrentDialogState(
   val activeTab: StremioAddon = StremioAddon.TORRENTIO,
   val status: String = "",
   val playbackOpen: Boolean = false,
+  val playbackIssue: PlaybackIssue? = null,
+  val failedStream: StremioStream? = null,
 )
 
 private data class StrorrentQueue(
@@ -116,6 +136,20 @@ private data class StrorrentQueue(
   val debridKey: String,
   val addon: StremioAddon,
   val bingeGroup: String,
+)
+
+/** One Strorrent playback attempt with the engine fallback chain. */
+private data class StrorrentPlaybackSession(
+  val meta: StremioMeta,
+  val episodes: List<StremioEpisode>,
+  val episodeIndex: Int,
+  val debridKey: String,
+  val stream: StremioStream,
+  val url: String,
+  val videoId: String,
+  val title: String,
+  val chain: List<PlayerEngine>,
+  val attempt: Int,
 )
 
 /** Explicit "All" selection; null means "not chosen yet" and resolves to the first category. */
@@ -204,6 +238,7 @@ data class TvUiSessionState(
   val isMultiview: Boolean = false,
   val isFullscreen: Boolean = false,
   val isVodFullscreen: Boolean = false,
+  val isStrorrentPlayback: Boolean = false,
   val currentVodTitle: String = "",
   val currentVodUrl: String = "",
   val currentMovieId: Long = -1L,
@@ -211,6 +246,12 @@ data class TvUiSessionState(
   val currentSeriesId: Long = -1L,
   val currentRecordingId: Long = -1L,
   val hasNextEpisode: Boolean = false,
+  val nextEpisodeSeason: Int = 0,
+  val nextEpisodeNumber: Int = 0,
+  val nextEpisodeTitle: String = "",
+  val nextEpisodeThumbnail: String = "",
+  val nextEpisodeLabel: String = "",
+  val nextUpShowName: String = "",
   val introEndMs: Long = 0L,
   val introSkipped: Boolean = false,
   val activeOverlay: ActiveOverlay = ActiveOverlay.None,
@@ -284,7 +325,17 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private var xugarSeriesId = ""
   private var xugarEpisodes: List<VodEpisode> = emptyList()
   private var xugarEpisodeIndex = -1
+  private var xugarShowName = ""
+  private var xugarShowImage = ""
   private var strorrentQueue: StrorrentQueue? = null
+  private var strorrentPlayback: StrorrentPlaybackSession? = null
+  private var strorrentPriorityJob: Job? = null
+  private val strorrentPrefs by lazy { StrorrentPrefs(getApplication()) }
+  private val strorrentAddons by lazy { AddonManager(getApplication()) }
+  private val subtitleRepository by lazy { SubtitleRepository(getApplication()) }
+  private val strorrentEngine by lazy {
+    PlayerControllerStrorrentEngine(playerController) { prefsRepo.current }
+  }
   private var activeXtreamSeries: SeriesEntity? = null
   private var autoStartedLastChannel = false
   private var cachedProgramsRef: List<TvgProgramEntity>? = null
@@ -390,6 +441,19 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     viewModelScope.launch {
       playerController.playbackEnded.collect { onPlaybackEnded() }
+    }
+    viewModelScope.launch {
+      // Strorrent-only: turn player errors into typed issues, trying the next engine first.
+      playerController.uiState
+        .map { it.errorMessage }
+        .distinctUntilChanged()
+        .collect { message ->
+          if (message.isNullOrBlank()) return@collect
+          val sp = strorrentPlayback ?: return@collect
+          val state = sessionState.value
+          if (!state.isVodFullscreen || !state.isStrorrentPlayback) return@collect
+          handleStrorrentError(sp, message)
+        }
     }
     viewModelScope.launch {
       // One-time terms gate, including installs made before termsAcceptedOnce existed.
@@ -658,6 +722,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         isFullscreen = fullscreen,
         isVodFullscreen = if (!fullscreen) false else it.isVodFullscreen,
+        isStrorrentPlayback = if (!fullscreen) false else it.isStrorrentPlayback,
       )
     }
   }
@@ -674,15 +739,25 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
     clearSeriesQueues()
+    xugarShowName = movie.name
+    xugarShowImage = ""
     sessionState.update {
       it.copy(
         inspectedMovie = null,
         isVodFullscreen = true,
         isFullscreen = true,
+        isStrorrentPlayback = false,
         currentVodTitle = movie.name,
         currentVodUrl = fullUrl,
         currentMovieId = movie.id,
         currentEpisodeId = -1L,
+        hasNextEpisode = false,
+        nextEpisodeSeason = 0,
+        nextEpisodeNumber = 0,
+        nextEpisodeTitle = "",
+        nextEpisodeLabel = "",
+        nextEpisodeThumbnail = "",
+        nextUpShowName = movie.name,
       )
     }
     playerController.playMedia(fullUrl, movie.name, prefs, startMs)
@@ -696,21 +771,35 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     seriesId: String = "",
     episodes: List<VodEpisode> = emptyList(),
     episodeIndex: Int = -1,
+    showName: String = "",
+    showImage: String = "",
   ) {
     activeXtreamSeries = null
     xugarSeriesId = seriesId
     xugarEpisodes = episodes
     xugarEpisodeIndex = episodeIndex
+    xugarShowName = showName
+    xugarShowImage = showImage
     val prefs = prefsRepo.current
+    strorrentPlayback = null
+    strorrentPriorityJob?.cancel()
+    val next = nextEpisodeIndex(episodes, episodeIndex)?.let { episodes.getOrNull(it) }
     sessionState.update {
       it.copy(
         isVodFullscreen = true,
         isFullscreen = true,
+        isStrorrentPlayback = false,
         currentVodTitle = title,
         currentVodUrl = url,
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         hasNextEpisode = hasNextQueuedEpisode(),
+        nextEpisodeSeason = 0,
+        nextEpisodeNumber = next?.number ?: 0,
+        nextEpisodeTitle = next?.name.orEmpty(),
+        nextEpisodeLabel = next?.let { "E${it.number} • ${it.name}" }.orEmpty(),
+        nextEpisodeThumbnail = if (next != null) showImage else "",
+        nextUpShowName = showName,
         // shortcut: 90s intro window when the provider exposes no intro markers.
         introEndMs = if (episodes.isNotEmpty()) 90_000L else 0L,
         introSkipped = false,
@@ -734,7 +823,28 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     strorrentQueue = StrorrentQueue(meta, episodes, episodeIndex, debridKey, stream.addon, stream.bingeGroup)
     val ep = episodes.getOrNull(episodeIndex)
     val title = if (ep != null) "${meta.name} S${ep.season}E${ep.number}" else meta.name
-    playVodUrl(url, title)
+    val videoId = strorrentVideoId(meta, ep?.season ?: 1, ep?.number ?: 1)
+    _strorrentDialog.update { it.copy(playbackIssue = null, failedStream = null) }
+    val chain = StrorrentPlaybackPlanner.engineChain(
+      preference = strorrentPrefs.enginePreference,
+      isLocalFile = url.startsWith("file://"),
+      mpvSupported = strorrentEngine.isMpvSupported(),
+      globalDefault = strorrentEngine.defaultEngine(),
+    )
+    val startMs = strorrentPrefs.watchProgress(videoId)?.resumePositionMs() ?: 0L
+    strorrentPlayback = StrorrentPlaybackSession(
+      meta = meta,
+      episodes = episodes,
+      episodeIndex = episodeIndex,
+      debridKey = debridKey,
+      stream = stream,
+      url = url,
+      videoId = videoId,
+      title = title,
+      chain = chain,
+      attempt = 0,
+    )
+    startStrorrentAttempt(startMs)
     if (ep != null) {
       viewModelScope.launch(Dispatchers.IO) {
         val segment = runCatching { StremioClient.introSegment(meta.imdbId, ep.season, ep.number) }
@@ -746,13 +856,146 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         }
         withContext(Dispatchers.Main.immediate) {
           val state = sessionState.value
-          if (state.isVodFullscreen && state.currentVodTitle == title) {
+          if (state.isVodFullscreen && state.isStrorrentPlayback && state.currentVodTitle == title &&
+            strorrentPlayback?.videoId == videoId && strorrentPlayback?.url == url
+          ) {
             sessionState.update { it.copy(introEndMs = endMs, introSkipped = false) }
           }
         }
       }
     }
   }
+
+  /** Starts (or falls back to) the engine selected by [StrorrentPlaybackSession.attempt]. */
+  private fun startStrorrentAttempt(startMs: Long) {
+    val sp = strorrentPlayback ?: return
+    val engine = sp.chain.getOrNull(sp.attempt) ?: run {
+      finishStrorrentFailure(sp, PlaybackIssue.Engine("engine"))
+      return
+    }
+    sessionState.update {
+      it.copy(
+        isVodFullscreen = true,
+        isFullscreen = true,
+        isStrorrentPlayback = true,
+        currentVodTitle = sp.title,
+        currentVodUrl = sp.url,
+        currentMovieId = -1L,
+        currentEpisodeId = -1L,
+        currentSeriesId = -1L,
+        hasNextEpisode = hasNextQueuedEpisode(),
+        introEndMs = if (sp.episodes.isNotEmpty()) 90_000L else 0L,
+        introSkipped = false,
+      )
+    }
+    val currentEp = sp.episodes.getOrNull(sp.episodeIndex)
+    val nextEp = if (currentEp != null) nextStrorrentEpisode(sp.episodes, currentEp.season, currentEp.number) else null
+    val nextThumb = nextEp?.thumbnail?.takeIf { it.isNotBlank() }
+      ?: sp.meta.backdrop.ifBlank { sp.meta.poster }
+    sessionState.update {
+      it.copy(
+        nextEpisodeSeason = nextEp?.season ?: 0,
+        nextEpisodeNumber = nextEp?.number ?: 0,
+        nextEpisodeTitle = nextEp?.title.orEmpty(),
+        nextEpisodeLabel = nextEp?.let { "S${it.season}E${it.number} • ${it.title}" }.orEmpty(),
+        nextEpisodeThumbnail = if (nextEp != null) nextThumb else "",
+        nextUpShowName = sp.meta.name,
+      )
+    }
+    strorrentEngine.play(sp.url, sp.title, engine, startMs)
+    strorrentEngine.setSubtitleDelayMs(strorrentPrefs.subtitleOffsetMs(sp.videoId))
+    startStrorrentPositionPriorityJob()
+  }
+
+  private fun startStrorrentPositionPriorityJob() {
+    strorrentPriorityJob?.cancel()
+    strorrentPriorityJob = viewModelScope.launch {
+      while (isActive) {
+        delay(3_000L)
+        val sp = strorrentPlayback ?: break
+        if (!sessionState.value.isVodFullscreen || !sessionState.value.isStrorrentPlayback) break
+        val hash = sp.stream.infoHash ?: continue
+        val durationMs = playerController.progress.value.durationMs
+        if (durationMs > 0L) {
+          TorrentStreamBridge.prioritizeAt(hash, strorrentEngine.currentPositionMs(), durationMs)
+        }
+      }
+    }
+  }
+
+  private fun handleStrorrentError(sp: StrorrentPlaybackSession, message: String) {
+    if (strorrentPlayback !== sp) return
+    val issue = StrorrentPlaybackPlanner.issueFromErrorMessage(message) ?: PlaybackIssue.Unknown(message)
+    val nextEngine = sp.chain.getOrNull(sp.attempt + 1)
+    if (StrorrentPlaybackPlanner.canFallback(issue, nextEngine) && nextEngine != null) {
+      val positionMs = strorrentEngine.currentPositionMs()
+      Log.w("Strorrent", "engine ${sp.chain.getOrNull(sp.attempt)} failed ($message); trying $nextEngine")
+      strorrentPlayback = sp.copy(attempt = sp.attempt + 1)
+      strorrentEngine.stop()
+      startStrorrentAttempt(positionMs)
+    } else {
+      val finalIssue = when (issue) {
+        is PlaybackIssue.Http -> issue
+        is PlaybackIssue.Engine -> PlaybackIssue.Engine(sp.chain.getOrNull(sp.attempt)?.name?.lowercase().orEmpty())
+        else -> issue
+      }
+      finishStrorrentFailure(sp, finalIssue)
+    }
+  }
+
+  private fun finishStrorrentFailure(sp: StrorrentPlaybackSession, issue: PlaybackIssue) {
+    _strorrentDialog.update {
+      it.copy(
+        meta = sp.meta,
+        episodesMode = sp.meta.type == "series" && sp.episodes.isEmpty(),
+        season = sp.episodes.getOrNull(sp.episodeIndex)?.season ?: it.season,
+        episode = sp.episodes.getOrNull(sp.episodeIndex)?.number ?: it.episode,
+        selectedEpisode = sp.episodes.getOrNull(sp.episodeIndex) ?: it.selectedEpisode,
+        seriesEpisodes = sp.episodes.ifEmpty { it.seriesEpisodes },
+        failedStream = sp.stream,
+        playbackIssue = issue,
+        playbackOpen = false,
+        status = "",
+      )
+    }
+    exitVodPlayback()
+  }
+
+  /** Downloads and applies a subtitle to the current Strorrent playback. */
+  fun applyStrorrentSubtitle(subtitle: StrorrentSubtitle?) {
+    val sp = strorrentPlayback
+    if (sp == null) {
+      strorrentEngine.clearExternalSubtitle()
+      return
+    }
+    if (subtitle == null) {
+      strorrentEngine.clearExternalSubtitle()
+      return
+    }
+    viewModelScope.launch {
+      val file = subtitleRepository.download(subtitle, strorrentPrefs)
+      if (file == null) {
+        showStatus("Subtitle download failed")
+        return@launch
+      }
+      if (strorrentPlayback?.videoId != sp.videoId || !sessionState.value.isVodFullscreen) return@launch
+      strorrentEngine.setExternalSubtitle(
+        "file://${file.absolutePath}",
+        SrtConverter.mimeTypeFor(file),
+        subtitle.language,
+        subtitle.label,
+      )
+      strorrentEngine.setSubtitleDelayMs(strorrentPrefs.subtitleOffsetMs(sp.videoId))
+    }
+  }
+
+  /** Persists the per-video subtitle delay and applies it live (mpv sub-delay; Media3 keeps UI state). */
+  fun setStrorrentSubtitleOffset(videoId: String, offsetMs: Long) {
+    strorrentPrefs.setSubtitleOffsetMs(videoId, offsetMs)
+    if (strorrentPlayback?.videoId == videoId) strorrentEngine.setSubtitleDelayMs(offsetMs)
+  }
+
+  fun strorrentSubtitleOffset(videoId: String): Long = strorrentPrefs.subtitleOffsetMs(videoId)
 
   /** Netflix-style one-click skip from the intro window to its end boundary. */
   fun skipIntro() {
@@ -776,11 +1019,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val prefs = prefsRepo.current
     clearSeriesQueues()
     activeXtreamSeries = series
-    val (fullUrl, hasNext) = withContext(Dispatchers.IO) {
+    val (fullUrl, nextEpisode) = withContext(Dispatchers.IO) {
       val eps = db.vodDao().getEpisodesForSeriesLight(series.id)
       val idx = eps.indexOfFirst { it.id == episode.id }
       val url = db.vodDao().getEpisodeUrlById(episode.id) ?: episode.url
-      url to (idx >= 0 && nextEpisodeIndex(eps, idx) != null)
+      val next = if (idx >= 0) nextEpisodeIndex(eps, idx)?.let { eps[it] } else null
+      url to next
     }
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
@@ -789,12 +1033,19 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         inspectedSeries = null,
         isVodFullscreen = true,
         isFullscreen = true,
+        isStrorrentPlayback = false,
         currentVodTitle = title,
         currentVodUrl = fullUrl,
         currentMovieId = -1L,
         currentSeriesId = series.id,
         currentEpisodeId = episode.id,
-        hasNextEpisode = hasNext,
+        hasNextEpisode = nextEpisode != null,
+        nextEpisodeSeason = nextEpisode?.seasonNumber ?: 0,
+        nextEpisodeNumber = nextEpisode?.episodeNumber ?: 0,
+        nextEpisodeTitle = nextEpisode?.title.orEmpty(),
+        nextEpisodeLabel = nextEpisode?.let { "S${it.seasonNumber}E${it.episodeNumber} • ${it.title}" }.orEmpty(),
+        nextEpisodeThumbnail = if (nextEpisode != null) series.image.orEmpty() else "",
+        nextUpShowName = series.name,
         introEndMs = 90_000L,
         introSkipped = false,
       )
@@ -811,6 +1062,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     xugarEpisodes = emptyList()
     xugarEpisodeIndex = -1
     strorrentQueue = null
+    strorrentPlayback = null
+    strorrentPriorityJob?.cancel()
+    strorrentPriorityJob = null
     activeXtreamSeries = null
   }
 
@@ -861,7 +1115,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       if (!state.isVodFullscreen || xugarEpisodes !== episodes || xugarEpisodeIndex != currentIndex) return@launch
       val url = RangerVodBridge.playVod(getApplication(), next.id, next.name, seriesId)
       if (url != null && sessionState.value.isVodFullscreen && xugarEpisodeIndex == currentIndex) {
-        playVodUrl(url, next.name, seriesId, episodes, nextIndex)
+        playVodUrl(url, next.name, seriesId, episodes, nextIndex, xugarShowName, xugarShowImage)
       } else if (url == null) {
         showStatus("Could not start next episode")
         exitVodPlayback()
@@ -876,11 +1130,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       exitVodPlayback()
       return
     }
+    // Mark the finished episode as watched so its row restarts instead of resuming at credits.
+    strorrentPlayback?.let { sp ->
+      val progress = playerController.progress.value
+      if (progress.durationMs > 0L) {
+        strorrentPrefs.saveWatchProgress(sp.videoId, progress.durationMs, progress.durationMs)
+      }
+    }
     val nextEp = queue.episodes[nextIndex]
     viewModelScope.launch {
       if (!sessionState.value.isVodFullscreen || strorrentQueue !== queue) return@launch
+      val lowRam = strorrentPrefs.isLowRam(lowRamDevice)
       val streams = runCatching {
-        StremioClient.streams(queue.meta, nextEp.season, nextEp.number, queue.debridKey)
+        StremioClient.streams(
+          meta = queue.meta,
+          season = nextEp.season,
+          episode = nextEp.number,
+          debridKey = queue.debridKey,
+          lowRam = lowRam,
+          addons = strorrentAddons.load(),
+          checkHealth = false,
+        )
       }.getOrDefault(emptyList())
       val chosen = selectNextStream(streams, queue.addon, queue.bingeGroup)
       if (chosen == null) {
@@ -889,18 +1159,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         return@launch
       }
       TorrentStreamBridge.stop()
-      val url = if (chosen.url != null) chosen.url else TorrentStreamBridge.resolve(getApplication(), chosen)
-      if (url == null) {
-        showStatus("Could not start next episode")
-        exitVodPlayback()
-      } else if (sessionState.value.isVodFullscreen && strorrentQueue === queue) {
-        strorrentQueue = queue.copy(index = nextIndex)
-        playVodUrl(url, "${queue.meta.name} S${nextEp.season}E${nextEp.number}")
+      when (val outcome = StreamResolverRegistry.resolve(getApplication(), chosen)) {
+        is ResolveOutcome.Ready -> {
+          if (sessionState.value.isVodFullscreen && strorrentQueue === queue) {
+            playStrorrentStream(outcome.url, queue.meta, queue.episodes, nextIndex, queue.debridKey, chosen)
+          }
+        }
+        is ResolveOutcome.Failed -> {
+          showStatus("Could not start next episode")
+          exitVodPlayback()
+        }
       }
     }
   }
 
   fun exitVodPlayback() {
+    strorrentPlayback?.let { sp ->
+      val progress = playerController.progress.value
+      if (progress.positionMs > 0L || progress.durationMs > 0L) {
+        strorrentPrefs.saveWatchProgress(sp.videoId, progress.positionMs, progress.durationMs)
+      }
+    }
     clearSeriesQueues()
     val state = sessionState.value
     val pb = playerController.uiState.value
@@ -918,11 +1197,18 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         isVodFullscreen = false,
         isFullscreen = false,
+        isStrorrentPlayback = false,
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         currentSeriesId = -1L,
         currentRecordingId = -1L,
         hasNextEpisode = false,
+        nextEpisodeSeason = 0,
+        nextEpisodeNumber = 0,
+        nextEpisodeTitle = "",
+        nextEpisodeLabel = "",
+        nextEpisodeThumbnail = "",
+        nextUpShowName = "",
         introEndMs = 0L,
         introSkipped = false,
         currentVodTitle = "",
@@ -1663,6 +1949,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         isVodFullscreen = true,
         isFullscreen = true,
+        isStrorrentPlayback = false,
         currentVodTitle = rec.programTitle,
         currentRecordingId = rec.id,
         currentMovieId = -1L,

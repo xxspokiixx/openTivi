@@ -3,6 +3,7 @@ package com.example.player
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
 import android.util.Log
 import java.io.File
 import androidx.annotation.OptIn
@@ -23,6 +24,11 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -83,6 +89,8 @@ data class PlaybackUiState(
   val videoTracks: List<TrackOption> = emptyList(),
   val subtitleTracks: List<TrackOption> = emptyList(),
   val sleepRemainingMinutes: Int? = null,
+  val externalSubtitleLabel: String = "",
+  val subtitleDelayMs: Long = 0L,
 ) {
   fun resolutionBadge(showExactResolution: Boolean): String {
     if (videoWidth <= 0 || videoHeight <= 0) return ""
@@ -129,6 +137,23 @@ class PlayerController(private val context: Context) {
   private var retriedFallbackUrlFor: String? = null
   private var retriedSwDecoderFor: String? = null
   private var forceSoftwareDecoderActive = false
+  private var externalSubtitle: MediaItem.SubtitleConfiguration? = null
+  private var externalSubtitleLabel: String = ""
+  private var subtitleDelayMs: Long = 0L
+
+  /** Enables AC3/EAC3/DTS passthrough negotiation when the device advertises support. */
+  @OptIn(UnstableApi::class)
+  private class AudioCapabilitiesFactory(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+      context: Context,
+      enableFloatOutput: Boolean,
+      enableAudioOutputPlaybackParameters: Boolean,
+    ): AudioSink? = DefaultAudioSink.Builder(context)
+      .setAudioCapabilities(AudioCapabilities.getCapabilities(context))
+      .setEnableFloatOutput(enableFloatOutput)
+      .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+      .build()
+  }
 
   init {
     DrivingGuard.start(context)
@@ -280,7 +305,10 @@ class PlayerController(private val context: Context) {
       DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
     }
 
-    val renderersFactory = DefaultRenderersFactory(context)
+    val renderersFactory: DefaultRenderersFactory =
+      if (prefs.isAudioPassthroughEnabled) AudioCapabilitiesFactory(context)
+      else DefaultRenderersFactory(context)
+    renderersFactory
       .setExtensionRendererMode(extensionMode)
       .setEnableDecoderFallback(true)
       .experimentalSetEnableMediaCodecVideoRendererPrewarming(true)
@@ -471,6 +499,10 @@ class PlayerController(private val context: Context) {
   }
 
   fun playMedia(url: String, title: String, prefs: AppPreferences, startPositionMs: Long = 0L) {
+    externalSubtitle = null
+    externalSubtitleLabel = ""
+    subtitleDelayMs = 0L
+    _uiState.update { it.copy(externalSubtitleLabel = "", subtitleDelayMs = 0L) }
     playMediaInternal(url, title, prefs, startPositionMs, isFallbackRetry = false)
   }
 
@@ -524,16 +556,79 @@ class PlayerController(private val context: Context) {
     } else {
       mpvController.pause()
       val player = getOrCreatePlayer(prefs)
-      val mediaItem = MediaItem.Builder()
-        .setUri(url)
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-        .build()
-      player.setMediaItem(mediaItem)
+      player.setMediaItem(buildMediaItem(url, title))
       if (startPositionMs > 0L) {
         player.seekTo(startPositionMs)
       }
       player.prepare()
       player.playWhenReady = true
+    }
+  }
+
+  private fun buildMediaItem(url: String, title: String): MediaItem {
+    val builder = MediaItem.Builder()
+      .setUri(url)
+      .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+    externalSubtitle?.let { builder.setSubtitleConfigurations(listOf(it)) }
+    return builder.build()
+  }
+
+  /**
+   * Picks an external subtitle for the current media: mpv receives sub-add, Media3 rebuilds the
+   * current item with a SubtitleConfiguration keeping the playback position.
+   */
+  fun setExternalSubtitle(uri: String, mimeType: String, language: String?, label: String?) {
+    if (uri.isBlank()) return
+    val config = MediaItem.SubtitleConfiguration.Builder(Uri.parse(uri))
+      .setMimeType(mimeType)
+      .setLanguage(language)
+      .setLabel(label ?: language ?: "")
+      .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+      .setId(uri)
+      .build()
+    externalSubtitle = config
+    externalSubtitleLabel = label ?: language ?: ""
+    _uiState.update { it.copy(externalSubtitleLabel = externalSubtitleLabel) }
+    if (_uiState.value.activeEngine == PlayerEngine.MPVRX) {
+      mpvController.addSubtitle(uri, language, label)
+      mpvController.setSubtitleDelayMs(subtitleDelayMs)
+    } else {
+      reloadCurrentItemWithSubtitle()
+    }
+  }
+
+  fun clearExternalSubtitle() {
+    externalSubtitle = null
+    externalSubtitleLabel = ""
+    _uiState.update { it.copy(externalSubtitleLabel = "") }
+    if (_uiState.value.activeEngine == PlayerEngine.MPVRX) {
+      mpvController.disableSubtitle()
+    } else {
+      reloadCurrentItemWithSubtitle()
+    }
+  }
+
+  private fun reloadCurrentItemWithSubtitle() {
+    val player = _exoPlayer ?: return
+    val currentUrl = _uiState.value.currentUrl
+    if (currentUrl.isBlank()) return
+    val wasPlaying = player.playWhenReady
+    val position = player.currentPosition
+    player.setMediaItem(buildMediaItem(currentUrl, _uiState.value.currentTitle))
+    if (position > 0L) player.seekTo(position)
+    player.prepare()
+    player.playWhenReady = wasPlaying
+  }
+
+  /**
+   * Subtitle delay in ms: mpv applies `sub-delay`; Media3 has no public timeline offset API, so
+   * the value is kept in UI state only for the ExoPlayer engine.
+   */
+  fun setSubtitleDelayMs(ms: Long) {
+    subtitleDelayMs = ms
+    _uiState.update { it.copy(subtitleDelayMs = ms) }
+    if (_uiState.value.activeEngine == PlayerEngine.MPVRX) {
+      mpvController.setSubtitleDelayMs(ms)
     }
   }
 
@@ -593,7 +688,15 @@ class PlayerController(private val context: Context) {
     } else {
       _exoPlayer?.stop()
     }
-    _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+    externalSubtitle = null
+    externalSubtitleLabel = ""
+    _uiState.update {
+      it.copy(
+        isPlaying = false,
+        isBuffering = false,
+        externalSubtitleLabel = "",
+      )
+    }
     runCatching { context.getExternalFilesDir(null)?.let { File(it, "playback-active.txt").delete() } }
   }
 

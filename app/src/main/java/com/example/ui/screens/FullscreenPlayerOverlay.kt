@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -72,6 +73,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +88,7 @@ import com.example.data.prefs.MultiViewSpec
 import com.example.data.prefs.RemoteAction
 import com.example.data.prefs.PlayerEngine
 import com.example.player.VideoPlayerSurface
+import com.example.strorrent.StrorrentPrefs
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.FullscreenModal
@@ -146,13 +149,28 @@ fun FullscreenPlayerOverlay(
   val playback = uiState.playback
   val progress by viewModel.playerController.progress.collectAsStateWithLifecycle()
   val nowSec by viewModel.clockSeconds.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  val strorrentPrefs = remember(context) { StrorrentPrefs(context) }
+  val isStrorrentPlayback = session.isStrorrentPlayback
+  val strorrentSeekSec = if (isStrorrentPlayback) strorrentPrefs.seekStepSec else prefs.skipStepFfSeconds
+  val strorrentRwSec = if (isStrorrentPlayback) strorrentPrefs.seekStepSec else prefs.skipStepRwSeconds
   val drivingGuardActive = DrivingGuard.isGuarded(prefs)
-  val creditsWindowMs = if (progress.durationMs > 0L) minOf(progress.durationMs / 10, 180_000L) else 0L
-  val showNextEpisodeButton = session.isVodFullscreen && session.hasNextEpisode &&
-    progress.durationMs > 0L && progress.positionMs >= progress.durationMs - creditsWindowMs
+  var dismissedNextKey by remember { mutableStateOf("") }
+  val nextUpKey = "${session.currentVodUrl}:${session.nextEpisodeLabel}"
+  val showNextUpCard = com.example.strorrent.shouldShowUpNextCard(
+    isVodFullscreen = session.isVodFullscreen,
+    hasNextEpisode = session.nextEpisodeLabel.isNotBlank(),
+    durationMs = progress.durationMs,
+    positionMs = progress.positionMs,
+    windowSec = strorrentPrefs.nextVideoNotificationSec,
+    dismissed = dismissedNextKey == nextUpKey,
+    guarded = drivingGuardActive,
+  )
   val introEnd = if (progress.durationMs > 0L) minOf(session.introEndMs, progress.durationMs / 3) else 0L
+  var introDismissedKey by remember { mutableStateOf("") }
+  val introKey = "${session.currentVodUrl}:${session.introEndMs}"
   val showSkipIntroButton = session.isVodFullscreen && introEnd > 0L && !session.introSkipped &&
-    progress.positionMs >= 1_000L && progress.positionMs < introEnd
+    progress.positionMs >= 1_000L && progress.positionMs < introEnd && introDismissedKey != introKey
   val guardedSeek: (Long) -> Unit = { deltaMs ->
     if (prefs.isTimeshiftEnabled && deltaMs < 0L && !viewModel.playerController.timeshiftBufferAvailable()) {
       viewModel.showStatus("Timeshift buffer not ready")
@@ -272,10 +290,10 @@ fun FullscreenPlayerOverlay(
         val code = keyEvent.nativeKeyEvent.keyCode
         val native = keyEvent.nativeKeyEvent
         val heldMs = (native.eventTime - native.downTime).coerceAtLeast(0L)
-        val ffMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepFfSeconds * 1000L)
-        else prefs.skipStepFfSeconds * 1000L
-        val rwMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, prefs.skipStepRwSeconds * 1000L)
-        else prefs.skipStepRwSeconds * 1000L
+        val ffMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, strorrentSeekSec * 1000L)
+        else strorrentSeekSec * 1000L
+        val rwMs = if (native.repeatCount > 0) HoldGestures.holdSeekMs(heldMs, strorrentRwSec * 1000L)
+        else strorrentRwSec * 1000L
         val seek = guardedSeek
         val osdVisible = session.isPlayerOsdVisible
         interactionNonce++
@@ -510,6 +528,15 @@ fun FullscreenPlayerOverlay(
                   style = MaterialTheme.typography.labelSmall,
                 )
               }
+              if (isStrorrentPlayback && strorrentPrefs.showEndsAt && progress.durationMs > 0L) {
+                val remainingMs = (progress.durationMs - progress.positionMs).coerceAtLeast(0L)
+                val endAt = smallClockFmt.format(Date(System.currentTimeMillis() + remainingMs))
+                Text(
+                  text = stringResource(R.string.strorrent_ends_at, "$endAt (${formatDurationMs(remainingMs)})"),
+                  color = palette.textSecondary,
+                  style = MaterialTheme.typography.labelSmall,
+                )
+              }
             }
           }
 
@@ -626,6 +653,16 @@ fun FullscreenPlayerOverlay(
               PlaybackControlButton(onClick = { modal = FullscreenModal.SUBTITLE_TRACKS }, contentDescription = stringResource(R.string.closed_captions), label = "CC") {
                 Icon(Icons.Default.ClosedCaption, contentDescription = null, tint = Color.White)
               }
+              if (isStrorrentPlayback) {
+                PlaybackControlButton(
+                  onClick = { modal = FullscreenModal.STRORRENT_SUBTITLES; interactionNonce++ },
+                  contentDescription = stringResource(R.string.strorrent_subtitles),
+                  label = stringResource(R.string.strorrent_subtitles),
+                  modifier = Modifier.testTag("player_strorrent_subtitles_button"),
+                ) {
+                  Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color.White)
+                }
+              }
               PlaybackControlButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }, contentDescription = stringResource(R.string.display_mode), label = "Display") {
                 Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White)
               }
@@ -722,7 +759,7 @@ fun FullscreenPlayerOverlay(
                 }
               }
               PlaybackControlButton(
-                onClick = { viewModel.playerController.seekBy(-prefs.skipStepRwSeconds * 1000L); interactionNonce++ },
+                onClick = { viewModel.playerController.seekBy(-strorrentRwSec * 1000L); interactionNonce++ },
                 contentDescription = "Rewind",
                 label = "Rew",
               ) {
@@ -741,7 +778,7 @@ fun FullscreenPlayerOverlay(
                 )
               }
               PlaybackControlButton(
-                onClick = { viewModel.playerController.seekBy(prefs.skipStepFfSeconds * 1000L); interactionNonce++ },
+                onClick = { viewModel.playerController.seekBy(strorrentSeekSec * 1000L); interactionNonce++ },
                 contentDescription = "Fast forward",
                 label = "FF",
               ) {
@@ -780,46 +817,41 @@ fun FullscreenPlayerOverlay(
       }
     }
 
-    if ((showSkipIntroButton || showNextEpisodeButton) && !drivingGuardActive) {
-      Row(
+    if (showNextUpCard) {
+      StrorrentUpNextCard(
+        showName = session.nextUpShowName.ifBlank { session.currentVodTitle.substringBefore(" S") },
+        episodeLabel = session.nextEpisodeLabel,
+        imageUrl = session.nextEpisodeThumbnail,
+        onPlay = {
+          viewModel.skipToNextEpisode()
+          interactionNonce++
+        },
+        onDismiss = {
+          dismissedNextKey = nextUpKey
+          interactionNonce++
+        },
         modifier = Modifier
-          .align(Alignment.TopEnd)
-          .padding(top = 72.dp, end = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        if (showSkipIntroButton) {
-          Box(
-            modifier = Modifier
-              .background(palette.panelHeaderBg.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-              .padding(8.dp)
-              .testTag("skip_intro_button"),
-          ) {
-            PlaybackControlButton(
-              onClick = { viewModel.skipIntro(); interactionNonce++ },
-              contentDescription = stringResource(R.string.skip_intro),
-              label = stringResource(R.string.skip_intro),
-            ) {
-              Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
-            }
-          }
-        }
-        if (showNextEpisodeButton) {
-          Box(
-            modifier = Modifier
-              .background(palette.panelHeaderBg.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
-              .padding(8.dp)
-              .testTag("next_episode_button"),
-          ) {
-            PlaybackControlButton(
-              onClick = { viewModel.skipToNextEpisode(); interactionNonce++ },
-              contentDescription = stringResource(R.string.next_episode),
-              label = stringResource(R.string.next_episode),
-            ) {
-              Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White)
-            }
-          }
-        }
-      }
+          .align(Alignment.BottomEnd)
+          .padding(end = 16.dp, bottom = 170.dp),
+      )
+    }
+
+    if (showSkipIntroButton && !drivingGuardActive) {
+      StremioSkipIntroControl(
+        label = stringResource(R.string.skip_intro),
+        dismissLabel = stringResource(R.string.skip_intro_dismiss),
+        onSkip = {
+          viewModel.skipIntro()
+          interactionNonce++
+        },
+        onDismiss = {
+          introDismissedKey = introKey
+          interactionNonce++
+        },
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .padding(end = 20.dp, bottom = if (showNextUpCard) 336.dp else 170.dp),
+      )
     }
 
     FullscreenModalHost(

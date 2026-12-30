@@ -804,14 +804,14 @@ private fun TiviPlayerRoot(
             MainSection.MIHOGAR -> MiHogarScreen(uiState = uiState, viewModel = viewModel)
             MainSection.VODXUGAR -> VodXugarScreen(
               kind = XugarVodKind.MOVIES,
-              onPlay = { url, title, seriesId, episodes, index ->
-                viewModel.playVodUrl(url, title, seriesId, episodes, index)
+              onPlay = { url, title, seriesId, episodes, index, showName, showImage ->
+                viewModel.playVodUrl(url, title, seriesId, episodes, index, showName, showImage)
               },
             )
             MainSection.SERIESXUGAR -> VodXugarScreen(
               kind = XugarVodKind.SERIES,
-              onPlay = { url, title, seriesId, episodes, index ->
-                viewModel.playVodUrl(url, title, seriesId, episodes, index)
+              onPlay = { url, title, seriesId, episodes, index, showName, showImage ->
+                viewModel.playVodUrl(url, title, seriesId, episodes, index, showName, showImage)
               },
             )
             MainSection.STRORRENT -> StrorrentScreen(viewModel = viewModel)

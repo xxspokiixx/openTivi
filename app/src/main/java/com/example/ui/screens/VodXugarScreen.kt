@@ -131,7 +131,9 @@ fun VodXugarScreen(
     seriesId: String,
     episodes: List<VodEpisode>,
     episodeIndex: Int,
-  ) -> Unit = { _, _, _, _, _ -> },
+    showName: String,
+    showImage: String,
+  ) -> Unit = { _, _, _, _, _, _, _ -> },
 ) {
   val palette = LocalTvPalette.current
   val context = LocalContext.current
@@ -283,7 +285,9 @@ fun VodXugarScreen(
     scope.launch {
       val url = RangerVodBridge.playVod(context, contentId, title, seriesId)
       if (url != null) {
-        onPlay(url, title, seriesId, episodeQueue, episodeIndex)
+        val showName = seriesBase(selected?.name.orEmpty())
+        val showImage = selected?.backdrop?.ifBlank { selected?.icon }.orEmpty()
+        onPlay(url, title, seriesId, episodeQueue, episodeIndex, showName, showImage)
         selected = null
       } else {
         error = "Could not start playback"

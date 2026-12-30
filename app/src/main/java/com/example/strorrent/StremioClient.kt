@@ -4,78 +4,124 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
-data class StremioMeta(
-  val imdbId: String,
-  val name: String,
-  val year: String,
-  val type: String,
-  val poster: String,
-  val plot: String = "",
-  val backdrop: String = "",
-)
-
-data class StremioEpisode(
-  val id: String,
-  val season: Int,
-  val number: Int,
-  val title: String,
-  val description: String = "",
-)
-
-enum class StremioAddon(val label: String, val baseUrl: String) {
-  TORRENTIO("Torrentio", "https://torrentio.strem.fun"),
-  REAL_DEBRID("Real-Debrid", "https://torrentio.strem.fun"),
-  SPANISH_STREAMS("Spanish Streams", "https://965d83ef8484-stremio-latino.baby-beamup.club"),
-  ENOROZCO("Addon Latam", "https://addonlatam.duckdns.org/Gi-Ipl_szz0ltFgZvyLWfWjp"),
-}
-
-data class StremioStream(
-  val name: String,
-  val title: String,
-  val infoHash: String?,
-  val fileIdx: Int?,
-  val url: String?,
-  val sources: List<String>,
-  val bingeGroup: String,
-  val addon: StremioAddon,
-)
-
-/** Intro/outro timestamps from the public IntroDB API (Netflix-style skip markers). */
-data class IntroSegment(val startMs: Long, val endMs: Long)
-
-/** Reads Cinemeta metadata and the allowed Stremio addons. */
+/** Reads Cinemeta metadata and the enabled Stremio addons over OkHttp. */
 object StremioClient {
   private const val TAG = "StremioClient"
   private const val CINEMETA = "https://v3-cinemeta.strem.io"
   private const val INTRODB = "https://api.introdb.app"
-  private val introCache = mutableMapOf<String, IntroSegment?>()
+  private const val USER_AGENT = "openTivi/1.0"
+  private const val MEMORY_TTL_MS = 30_000L
 
-  /** Returns an intro segment, a (0,-1) sentinel when verified no-intro, or null when unknown. */
-  fun introSegment(imdbId: String, season: Int, episode: Int): IntroSegment? {
-    if (imdbId.isBlank()) return null
-    val key = "$imdbId:$season:$episode"
-    synchronized(introCache) { introCache[key]?.let { return it } }
-    val json = get("$INTRODB/segments?imdb_id=$imdbId&season=$season&episode=$episode") ?: return null
-    val result = when {
-      json.optBoolean("no_intro") -> IntroSegment(0L, -1L)
-      else -> json.optJSONObject("intro")?.let { intro ->
-        val start = intro.optLong("start_ms", (intro.optDouble("start_sec", -1.0) * 1000).toLong())
-        val end = intro.optLong("end_ms", (intro.optDouble("end_sec", -1.0) * 1000).toLong())
-        IntroSegment(start, end).takeIf { it.endMs > it.startMs && it.endMs > 0L }
-      }
-    }
-    synchronized(introCache) { introCache[key] = result }
-    return result
+  @Volatile private var appContext: Context? = null
+  private val memoryCache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+
+  /** Warms up the OkHttp client (pool, cache dir) off the main thread at Strorrent startup. */
+  fun warmUp(context: Context) {
+    init(context)
+    runCatching { client }
   }
+
+  fun init(context: Context) {
+    appContext = context.applicationContext
+  }
+
+  val client: OkHttpClient by lazy {
+    val builder = OkHttpClient.Builder()
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .callTimeout(25, TimeUnit.SECONDS)
+      .dispatcher(Dispatcher().apply {
+        maxRequests = 48
+        maxRequestsPerHost = 12
+      })
+      .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+    val cacheRoot = appContext?.cacheDir
+    if (cacheRoot != null) {
+      val cache = runCatching { Cache(File(cacheRoot, "strorrent_http"), 12L * 1024 * 1024) }.getOrNull()
+      if (cache != null) builder.cache(cache)
+    }
+    builder.build()
+  }
+
+  private suspend fun requestJson(url: String, timeoutSec: Long): JSONObject? =
+    suspendCancellableCoroutine { cont ->
+      val call: Call = client.newBuilder()
+        .callTimeout(timeoutSec, TimeUnit.SECONDS)
+        .build()
+        .newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build())
+      cont.invokeOnCancellation { runCatching { call.cancel() } }
+      call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+          if (!call.isCanceled()) Log.w(TAG, "GET $url failed: ${e.message}")
+          if (cont.isActive) cont.resume(null)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+          val text = runCatching {
+            response.use { if (it.isSuccessful) it.body?.string() else null }
+          }.getOrNull()
+          val json = runCatching { text?.let { JSONObject(it) } }.getOrNull()
+          if (json == null && !call.isCanceled()) {
+            Log.w(TAG, "GET $url returned no JSON (text=${text?.length ?: 0})")
+          }
+          if (cont.isActive) cont.resume(json)
+        }
+      })
+    }
+
+  internal suspend fun getJsonAsync(url: String, timeoutSec: Long = 25L): JSONObject? {
+    val now = System.currentTimeMillis()
+    memoryCache[url]?.let { (at, json) -> if (now - at < MEMORY_TTL_MS) return json }
+    val json = requestJson(url, timeoutSec) ?: return null
+    memoryCache[url] = now to json
+    return json
+  }
+
+  private fun parseMetas(array: JSONArray?, fallbackType: String): List<StremioMeta> {
+    array ?: return emptyList()
+    return (0 until array.length()).mapNotNull { i ->
+      val o = array.optJSONObject(i) ?: return@mapNotNull null
+      val imdbId = o.optString("imdb_id").ifBlank { o.optString("id") }
+      if (imdbId.isBlank()) return@mapNotNull null
+      StremioMeta(
+        imdbId = imdbId,
+        name = o.optString("name"),
+        year = o.optString("releaseInfo"),
+        type = o.optString("type").ifBlank { fallbackType },
+        poster = o.optString("poster"),
+        plot = o.optString("description").ifBlank { o.optString("synopsis") },
+        backdrop = o.optString("background"),
+      )
+    }
+  }
+
+  private suspend fun catalog(path: String, type: String): List<StremioMeta> =
+    parseMetas(getJsonAsync("$CINEMETA/catalog/$path.json")?.optJSONArray("metas"), type)
+
+  private suspend fun popular(type: String): List<StremioMeta> = catalog("$type/top", type)
+  private suspend fun newReleases(type: String): List<StremioMeta> = catalog("$type/year/2026", type)
+  private suspend fun byGenre(type: String, genre: String): List<StremioMeta> = catalog("$type/top/genre=$genre", type)
 
   val GENRES = listOf(
     "Acción" to "Action", "Aventura" to "Adventure", "Animación" to "Animation",
@@ -87,54 +133,16 @@ object StremioClient {
     "Western" to "Western",
   )
 
-  private fun get(path: String): JSONObject? = try {
-    val conn = URL(path).openConnection() as HttpURLConnection
-    conn.connectTimeout = 10_000
-    conn.readTimeout = 20_000
-    conn.setRequestProperty("User-Agent", "openTivi/1.0")
-    val text = conn.inputStream.bufferedReader().use { it.readText() }
-    conn.disconnect()
-    JSONObject(text)
-  } catch (t: Throwable) {
-    Log.e(TAG, "GET $path failed", t)
-    null
-  }
-
-  private fun parseMetas(array: org.json.JSONArray?, fallbackType: String): List<StremioMeta> {
-    array ?: return emptyList()
-    return (0 until array.length()).map { i ->
-      val o = array.getJSONObject(i)
-      StremioMeta(
-        imdbId = o.optString("imdb_id"),
-        name = o.optString("name"),
-        year = o.optString("releaseInfo"),
-        type = o.optString("type").ifBlank { fallbackType },
-        poster = o.optString("poster"),
-        plot = o.optString("description").ifBlank { o.optString("synopsis") },
-        backdrop = o.optString("background"),
-      )
-    }.filter { it.imdbId.isNotBlank() }
-  }
-
-  fun popular(type: String): List<StremioMeta> =
-    parseMetas(get("$CINEMETA/catalog/$type/top.json")?.optJSONArray("metas"), type)
-
-  fun newReleases(type: String): List<StremioMeta> =
-    parseMetas(get("$CINEMETA/catalog/$type/year/2026.json")?.optJSONArray("metas"), type)
-
-  fun byGenre(type: String, genre: String): List<StremioMeta> =
-    parseMetas(get("$CINEMETA/catalog/$type/top/genre=$genre.json")?.optJSONArray("metas"), type)
-
   /** All category catalogs, fetched in parallel. Order: Popular, Estrenos, then genres A-Z. */
   suspend fun fetchCatalogs(type: String): List<Pair<String, List<StremioMeta>>> = coroutineScope {
-    val jobs = mutableListOf<kotlinx.coroutines.Deferred<Pair<String, List<StremioMeta>>>>()
     val popularTitle = if (type == "series") "Popular series" else "Popular movies"
+    val jobs = mutableListOf<kotlinx.coroutines.Deferred<Pair<String, List<StremioMeta>>>>()
     jobs += async(Dispatchers.IO) { popularTitle to popular(type) }
     jobs += async(Dispatchers.IO) { "Estrenos" to newReleases(type) }
     GENRES.forEach { (label, genre) ->
       jobs += async(Dispatchers.IO) { label to byGenre(type, genre) }
     }
-    jobs.mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.second.isNotEmpty() }
+    jobs.awaitAll().filter { it.second.isNotEmpty() }
   }
 
   private fun cacheFile(context: Context, type: String) =
@@ -148,10 +156,10 @@ object StremioClient {
       val root = JSONObject(file.readText())
       val arr = root.optJSONArray("catalogs") ?: return null
       (0 until arr.length()).mapNotNull { i ->
-        val o = arr.getJSONObject(i)
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
         val items = o.optJSONArray("items") ?: return@mapNotNull null
-        val metas = (0 until items.length()).map { j ->
-          val m = items.getJSONObject(j)
+        val metas = (0 until items.length()).mapNotNull { j ->
+          val m = items.optJSONObject(j) ?: return@mapNotNull null
           StremioMeta(
             m.optString("imdbId"), m.optString("name"), m.optString("year"),
             m.optString("type"), m.optString("poster"),
@@ -163,11 +171,11 @@ object StremioClient {
     }.getOrNull()
   }
 
+  /** Writes atomically (tmp file + rename) so a killed process never leaves a half JSON cache. */
   fun writeCache(context: Context, type: String, catalogs: List<Pair<String, List<StremioMeta>>>) {
     runCatching {
       val arr = JSONArray()
       catalogs.forEach { (title, items) ->
-        val o = JSONObject().put("title", title)
         val itemArr = JSONArray()
         items.forEach { m ->
           itemArr.put(
@@ -177,23 +185,30 @@ object StremioClient {
               .put("plot", m.plot).put("backdrop", m.backdrop),
           )
         }
-        arr.put(o.put("items", itemArr))
+        arr.put(JSONObject().put("title", title).put("items", itemArr))
       }
-      cacheFile(context, type).writeText(JSONObject().put("catalogs", arr).toString())
-    }
+      val file = cacheFile(context, type)
+      val tmp = File(file.parentFile, "${file.name}.tmp")
+      tmp.writeText(JSONObject().put("catalogs", arr).toString())
+      if (!tmp.renameTo(file)) {
+        file.writeText(tmp.readText())
+        tmp.delete()
+      }
+    }.onFailure { Log.w(TAG, "catalog cache write failed", it) }
   }
 
-  fun search(query: String, type: String): List<StremioMeta> {
+  suspend fun search(query: String, type: String): List<StremioMeta> {
     val path = "$CINEMETA/catalog/$type/top/search=${URLEncoder.encode(query.trim(), "UTF-8")}.json"
-    return parseMetas(get(path)?.optJSONArray("metas"), type)
+    return parseMetas(getJsonAsync(path, timeoutSec = 20L)?.optJSONArray("metas"), type)
   }
 
   /** Season/episode list for a series, from Cinemeta meta. */
-  fun episodes(imdbId: String): List<StremioEpisode> {
-    val videos = get("$CINEMETA/meta/series/$imdbId.json")?.optJSONObject("meta")?.optJSONArray("videos")
+  suspend fun episodes(imdbId: String): List<StremioEpisode> {
+    val videos = getJsonAsync("$CINEMETA/meta/series/$imdbId.json")
+      ?.optJSONObject("meta")?.optJSONArray("videos")
       ?: return emptyList()
     return (0 until videos.length()).mapNotNull { i ->
-      val o = videos.getJSONObject(i)
+      val o = videos.optJSONObject(i) ?: return@mapNotNull null
       val s = o.optInt("season", -1)
       val e = o.optInt("episode", -1)
       val id = o.optString("id")
@@ -202,6 +217,7 @@ object StremioClient {
         id, s, e,
         o.optString("title").ifBlank { "Episode $e" },
         o.optString("description"),
+        o.optString("thumbnail"),
       )
     }.sortedWith(compareBy({ it.season }, { it.number }))
   }
@@ -209,7 +225,8 @@ object StremioClient {
   /** Fills in synopsis/backdrop from the full Cinemeta meta when the catalog entry omits them. */
   suspend fun details(meta: StremioMeta): StremioMeta = withContext(Dispatchers.IO) {
     if (meta.plot.isNotBlank() && meta.backdrop.isNotBlank()) return@withContext meta
-    val o = get("$CINEMETA/meta/${meta.type}/${meta.imdbId}.json")?.optJSONObject("meta") ?: return@withContext meta
+    val o = getJsonAsync("$CINEMETA/meta/${meta.type}/${meta.imdbId}.json")
+      ?.optJSONObject("meta") ?: return@withContext meta
     meta.copy(
       plot = meta.plot.ifBlank {
         o.optString("description").ifBlank { o.optString("synopsis") }
@@ -218,26 +235,26 @@ object StremioClient {
     )
   }
 
-  /** Spanish/Latino/Mexican and English only, for audio and subtitles. */
-  private fun languageAllowed(stream: StremioStream): Boolean {
-    val text = (stream.name + " " + stream.title + " " + stream.bingeGroup).lowercase()
-    val wanted = listOf(
-      "latino", "castellano", "español", "espanol", "mexic", "multi",
-      "english", "inglés", "ingles", "\uD83C\uDDEA\uD83C\uDDF8", "\uD83C\uDDF2\uD83C\uDDFD",
-      "\uD83C\uDDEC\uD83C\uDDE7", "\uD83C\uDDFA\uD83C\uDDF8", "\uD83C\uDDF7\uD83C\uDDFA",
-    )
-    val otherLanguages = listOf("français", "francais", "portugu", "deutsch", "italiano", "russian", "рус", "japonés", "coreano")
-    val hasWanted = wanted.any { text.contains(it) }
-    val hasOther = otherLanguages.any { text.contains(it) }
-    // Unmarked streams are treated as English, the addon default.
-    return hasWanted || !hasOther
+  /** Returns an intro segment, a (0,-1) sentinel when verified no-intro, or null when unknown. */
+  suspend fun introSegment(imdbId: String, season: Int, episode: Int): IntroSegment? {
+    if (imdbId.isBlank()) return null
+    val json = getJsonAsync("$INTRODB/segments?imdb_id=$imdbId&season=$season&episode=$episode", timeoutSec = 12L)
+      ?: return null
+    return when {
+      json.optBoolean("no_intro") -> IntroSegment(0L, -1L)
+      else -> json.optJSONObject("intro")?.let { intro ->
+        val start = intro.optLong("start_ms", (intro.optDouble("start_sec", -1.0) * 1000).toLong())
+        val end = intro.optLong("end_ms", (intro.optDouble("end_sec", -1.0) * 1000).toLong())
+        IntroSegment(start, end).takeIf { it.endMs > it.startMs && it.endMs > 0L }
+      }
+    }
   }
 
   internal fun parseStreams(array: JSONArray?, addon: StremioAddon): List<StremioStream> {
     array ?: return emptyList()
     val seen = HashSet<String>()
     return (0 until array.length()).mapNotNull { i ->
-      val o = array.getJSONObject(i)
+      val o = array.optJSONObject(i) ?: return@mapNotNull null
       val name = o.optString("name")
       val title = o.optString("title")
       // Torrentio returns a fake playable stream when the RD key is invalid.
@@ -246,7 +263,7 @@ object StremioClient {
       o.optJSONArray("sources")?.let { arr ->
         for (j in 0 until arr.length()) sources += arr.optString(j)
       }
-      val s = StremioStream(
+      val raw = StremioStream(
         name = name,
         title = title,
         infoHash = o.optString("infoHash").ifBlank { null },
@@ -258,18 +275,22 @@ object StremioClient {
         },
         addon = addon,
       )
-      if (!languageAllowed(s) || (s.url == null && s.infoHash == null)) return@mapNotNull null
+      val s = StreamClassifier.enrich(raw)
+      if (!StreamClassifier.languageAllowed(s) || (s.url == null && s.infoHash == null)) return@mapNotNull null
       if (!seen.add(s.infoHash ?: s.title)) return@mapNotNull null
       s
     }
   }
 
-  /** Ranks streams for playback reliability: direct URLs, single episodes, and weak-TV-safe codecs. */
-  internal fun rankStreams(streams: List<StremioStream>, lowRam: Boolean): List<StremioStream> {
+  /** Ranks streams for playback reliability: direct URLs, single episodes, weak-TV-safe codecs, health. */  internal fun rankStreams(
+    streams: List<StremioStream>,
+    lowRam: Boolean,
+    knownGoodHashes: Set<String> = emptySet(),
+  ): List<StremioStream> {
     fun score(s: StremioStream): Int {
       val text = "${s.name} ${s.title}".lowercase()
       var p = if (s.url != null) 100 else 0
-      val isSeasonPack = text.contains("complete") || text.contains("season") || text.contains("s01.e")
+      val isSeasonPack = StreamClassifier.isSeasonPackText(text)
       if (!isSeasonPack) p += 40
       if (lowRam) {
         if (text.contains("2160") || text.contains("4k") || text.contains("dolby vision") ||
@@ -283,32 +304,85 @@ object StremioClient {
         if (text.contains("2160") || text.contains("4k")) p -= 10
       }
       if (s.infoHash != null) p -= 15
+      if (s.health?.ok == true) {
+        p += 10
+        p -= (s.health.latencyMs / 400L).toInt().coerceIn(0, 6)
+      }
+      if (s.infoHash != null && s.infoHash.lowercase() in knownGoodHashes) p += 8
       return p
     }
     return streams.sortedByDescending { score(it) }
   }
 
+  private fun streamBaseFor(addon: StremioAddon, debridKey: String): String? = when {
+    addon.id == StremioAddon.REAL_DEBRID.id ->
+      debridKey.takeIf { it.isNotBlank() }?.let { "${addon.streamBaseUrl}/limit=3|realdebrid=$it" }
+    else -> addon.streamBaseUrl.takeIf { it.isNotBlank() }
+  }
+
+  /**
+   * Streams from every enabled addon (parallel). With [checkHealth] direct URLs are probed
+   * (HEAD/Range), 401/403/404 links are dropped and working links get a ranking boost.
+   */
   suspend fun streams(
     meta: StremioMeta,
     season: Int,
     episode: Int,
     debridKey: String = "",
     lowRam: Boolean = false,
-  ): List<StremioStream> =
-    withContext(Dispatchers.IO) {
-      val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
-      val requests = listOfNotNull(
-        StremioAddon.TORRENTIO to StremioAddon.TORRENTIO.baseUrl,
-        StremioAddon.REAL_DEBRID.takeIf { debridKey.isNotBlank() }?.let {
-          it to "${StremioAddon.TORRENTIO.baseUrl}/limit=3|realdebrid=$debridKey"
-        },
-        StremioAddon.SPANISH_STREAMS to StremioAddon.SPANISH_STREAMS.baseUrl,
-        StremioAddon.ENOROZCO to StremioAddon.ENOROZCO.baseUrl,
-      )
-      coroutineScope {
-        requests.map { (addon, base) ->
-          async { parseStreams(get("$base/stream/$resource.json")?.optJSONArray("streams"), addon) }
-        }.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
-      }.let { rankStreams(it, lowRam) }
+    addons: List<StremioAddon> = StremioAddon.BUILTINS,
+    checkHealth: Boolean = false,
+    healthStore: HealthRecordStore? = null,
+  ): List<StremioStream> = withContext(Dispatchers.IO) {
+    val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
+    val enabled = addons.filter { it.enabled && it.supports(StremioAddon.RES_STREAM) }
+    val fetched = coroutineScope {
+      enabled.map { addon ->
+        async {
+          val base = streamBaseFor(addon, debridKey)
+          if (base == null) emptyList()
+          else parseStreams(getJsonAsync("$base/stream/$resource.json")?.optJSONArray("streams"), addon)
+        }
+      }.awaitAll().flatten()
     }
+    val checked = if (checkHealth) {
+      StreamHealthChecker.checkAll(fetched, client, store = healthStore)
+    } else {
+      fetched
+    }
+    val knownGood = checked.mapNotNull { s ->
+      if (s.health?.ok == true) s.infoHash?.lowercase() else null
+    }.toSet()
+    rankStreams(checked, lowRam, knownGood)
+  }
+
+  /** Fetches and parses an addon manifest; resource entries may be strings or `{name: ...}` objects. */
+  suspend fun fetchManifest(transportUrl: String): AddonManifest? {
+    val json = getJsonAsync(transportUrl, timeoutSec = 15L) ?: return null
+    val name = json.optString("name").ifBlank { "Addon" }
+    val types = json.optJSONArray("types").stringList().ifEmpty { listOf("movie", "series") }
+    val resources = mutableListOf<String>()
+    json.optJSONArray("resources")?.let { arr ->
+      for (i in 0 until arr.length()) {
+        val entry = arr.opt(i)
+        val res = when (entry) {
+          is String -> entry
+          is JSONObject -> entry.optString("name")
+          else -> ""
+        }
+        if (res.isNotBlank() && res !in resources) resources += res
+      }
+    }
+    return AddonManifest(
+      name = name,
+      logo = json.optString("logo"),
+      types = types,
+      resources = resources.ifEmpty { listOf("catalog", "meta", "stream") },
+    )
+  }
+
+  private fun JSONArray?.stringList(): List<String> {
+    this ?: return emptyList()
+    return (0 until length()).mapNotNull { i -> optString(i).trim().takeIf { it.isNotEmpty() } }
+  }
 }

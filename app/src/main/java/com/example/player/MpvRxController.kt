@@ -94,6 +94,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
       instance.setOptionString("demuxer-max-bytes", "${prefs.bufferSize.maxBufferMs * 1024}")
       instance.setOptionString("keep-open", "yes")
       instance.setOptionString("user-agent", prefs.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
+      instance.setOptionString("audio-spdif", if (prefs.isAudioPassthroughEnabled) "ac3,eac3,dts,dts-hd,truehd" else "")
       instance.init()
 
       instance.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
@@ -124,6 +125,32 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
 
   fun updatePrefs(prefs: AppPreferences) {
     lastPrefs = prefs
+    runCatching {
+      mpv?.setPropertyString(
+        "audio-spdif",
+        if (prefs.isAudioPassthroughEnabled) "ac3,eac3,dts,dts-hd,truehd" else "",
+      )
+    }
+  }
+
+  /** Adds an external subtitle file and selects it immediately. */
+  fun addSubtitle(url: String, language: String? = null, label: String? = null) {
+    runCatching {
+      val args = mutableListOf("sub-add", url, "select")
+      if (!label.isNullOrBlank() || !language.isNullOrBlank()) {
+        args += label.orEmpty()
+        if (!language.isNullOrBlank()) args += language
+      }
+      mpv?.command(args.toTypedArray())
+    }
+  }
+
+  fun disableSubtitle() {
+    runCatching { mpv?.setPropertyString("sid", "no") }
+  }
+
+  fun setSubtitleDelayMs(ms: Long) {
+    runCatching { mpv?.setPropertyDouble("sub-delay", ms / 1000.0) }
   }
 
   fun setVolume(value: Int) {
@@ -196,7 +223,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
 
   fun play(url: String, prefs: AppPreferences, startPositionMs: Long = 0L) {
     if (url.isBlank()) return
-    lastPrefs = prefs
+    updatePrefs(prefs)
     pendingSeekOnLoadedSec = (startPositionMs / 1000.0).coerceAtLeast(0.0)
     if (!ensureInitialized(prefs) || !hasValidSurface || attachedSurface?.isValid != true) {
       pendingUrl = url

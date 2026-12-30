@@ -42,6 +42,7 @@ import com.example.data.prefs.DisplayMode
 import com.example.player.PlaybackUiState
 import com.example.ui.TvPlayerScreenState
 import com.example.ui.TvPlayerViewModel
+import com.example.ui.screens.StrorrentSubtitlesPanel
 import com.example.ui.theme.FocusableTvChip
 import com.example.ui.theme.LocalTvPalette
 
@@ -56,6 +57,7 @@ enum class FullscreenModal {
   MULTIVIEW_ADD_PICKER,
   MULTIVIEW_SWAP_PICKER,
   MPVRX_FILTERS,
+  STRORRENT_SUBTITLES,
 }
 
 @Composable
@@ -108,6 +110,7 @@ fun FullscreenModalHost(
           FullscreenModal.SLEEP_TIMER -> stringResource(R.string.sleep_timer)
           FullscreenModal.MULTIVIEW_ADD_PICKER -> stringResource(R.string.add_screen)
           FullscreenModal.MULTIVIEW_SWAP_PICKER -> stringResource(R.string.change_channel)
+          FullscreenModal.STRORRENT_SUBTITLES -> stringResource(R.string.strorrent_subtitles)
           FullscreenModal.MPVRX_FILTERS, FullscreenModal.NONE -> ""
         }
         Text(modalTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
@@ -238,6 +241,9 @@ fun FullscreenModalHost(
                 )
               }
             }
+          }
+          FullscreenModal.STRORRENT_SUBTITLES -> {
+            StrorrentSubtitlesPanel(viewModel = viewModel, onDismiss = onDismiss)
           }
           FullscreenModal.MPVRX_FILTERS, FullscreenModal.NONE -> Unit
         }
