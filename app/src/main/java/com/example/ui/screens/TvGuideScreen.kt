@@ -619,7 +619,7 @@ fun TvGuideScreen(
                       modifier = Modifier
                         .weight(1f)
                         .then(
-                          if (singleLineName) {
+                          if (singleLineName && rowFocused) {
                             Modifier.basicMarquee(
                               iterations = Int.MAX_VALUE,
                               initialDelayMillis = 800,
