@@ -382,6 +382,7 @@ fun StrorrentOptionsDialog(
         )
         val tbWaiting = tbState as? TorBoxLoginState.Waiting
         val tbConnected = tbState as? TorBoxLoginState.Connected
+        val tbFailed = tbState as? TorBoxLoginState.Failed
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -409,9 +410,11 @@ fun StrorrentOptionsDialog(
               style = MaterialTheme.typography.bodySmall,
             )
           }
-          if (tbState is TorBoxLoginState.Failed) {
+          if (tbFailed != null) {
+            val reason = tbFailed.error.orEmpty()
             Text(
-              stringResource(R.string.strorrent_tb_login_failed),
+              if (reason.isNotBlank()) stringResource(R.string.strorrent_tb_login_failed_reason, reason)
+              else stringResource(R.string.strorrent_tb_login_failed),
               color = palette.danger,
               style = MaterialTheme.typography.bodySmall,
             )

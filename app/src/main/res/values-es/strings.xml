@@ -483,6 +483,7 @@
     <string name="strorrent_tb_login_connected">TorBox conectado: %1$s</string>
     <string name="strorrent_tb_login_connected_generic">TorBox conectado</string>
     <string name="strorrent_tb_login_failed">No se pudo iniciar sesión en TorBox. Intentá de nuevo.</string>
+    <string name="strorrent_tb_login_failed_reason">No se pudo iniciar sesión en TorBox: %1$s</string>
     <string name="strorrent_subtitles">Subtítulos</string>
     <string name="strorrent_subtitles_loading">Buscando subtítulos…</string>
     <string name="strorrent_subtitles_empty">No se encontraron subtítulos para este título</string>

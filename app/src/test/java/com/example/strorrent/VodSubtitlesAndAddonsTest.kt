@@ -301,6 +301,15 @@ class VodSubtitlesAndAddonsTest {
     assertFalse(expired.pending)
     assertTrue(expired.error.isNotBlank())
     assertTrue(TorBoxAuth.parseTokenResponse(429, "").pending)
+    // Transient/unrecognized failures keep polling; plan restrictions stop with the server detail.
+    assertTrue(TorBoxAuth.parseTokenResponse(400, """{"success":false,"error":"SOMETHING_ELSE","detail":"try later"}""").pending)
+    assertTrue(TorBoxAuth.parseTokenResponse(502, "bad gateway").pending)
+    val restricted = TorBoxAuth.parseTokenResponse(
+      403,
+      """{"success":false,"error":"PLAN_RESTRICTED_FEATURE","detail":"Device login requires a paid plan"}""",
+    )
+    assertFalse(restricted.pending)
+    assertEquals("Device login requires a paid plan", restricted.error)
 
     val account = TorBoxAuth.parseAccount(
       """{"success":true,"data":{"email":"me@example.com","plan":2,"is_subscribed":true}}""",

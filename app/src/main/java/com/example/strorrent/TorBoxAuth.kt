@@ -1,6 +1,7 @@
 package com.example.strorrent
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -112,8 +113,17 @@ object TorBoxAuth {
       client.newCall(req).execute().use { resp ->
         parseTokenResponse(resp.code, resp.body?.string().orEmpty())
       }
-    }.getOrElse { TorBoxPoll(error = it.message.orEmpty()) }
+    }.getOrElse { err ->
+      // A dropped request while the app is backgrounded/frozen must not abort a valid login.
+      Log.w("TorBoxAuth", "token poll failed: ${err.message}")
+      TorBoxPoll(pending = true)
+    }
   }
+
+  private val TERMINAL_ERRORS = setOf(
+    "ITEM_NOT_FOUND", "DEVICE_CODE_USED", "PLAN_RESTRICTED_FEATURE", "UPGRADE_REQUIRED",
+    "AUTH_ERROR", "NO_AUTH", "BAD_TOKEN", "AUTH_UNAVAILABLE",
+  )
 
   internal fun parseTokenResponse(httpCode: Int, body: String): TorBoxPoll {
     val json = runCatching { JSONObject(body) }.getOrNull()
@@ -123,9 +133,14 @@ object TorBoxAuth {
     }
     val code = json?.optString("error").orEmpty()
     if (code == "DEVICE_CODE_NOT_USED") return TorBoxPoll(pending = true)
-    // Rate limit and transient server replies keep polling; other errors are terminal.
-    if (httpCode == 429 || httpCode >= 500) return TorBoxPoll(pending = true)
-    return TorBoxPoll(error = json?.optString("detail").orEmpty().ifBlank { code.ifBlank { "http $httpCode" } })
+    val detail = json?.optString("detail").orEmpty()
+    // Only known terminal codes fail the flow; rate limits, 5xx and other transient replies keep polling.
+    if (code in TERMINAL_ERRORS) {
+      Log.w("TorBoxAuth", "device token rejected: $code ${detail.take(160)}")
+      return TorBoxPoll(error = detail.ifBlank { code })
+    }
+    // Rate limits, 5xx, network blips and unrecognized replies stay pending until expiry.
+    return TorBoxPoll(pending = true)
   }
 
   suspend fun accountInfo(apiKey: String): TorBoxAccount? = withContext(Dispatchers.IO) {
@@ -175,6 +190,7 @@ object TorBoxLogin {
         return@launch
       }
       StrorrentPrefs(app).saveTorboxPending(login)
+      Log.i("TorBoxLogin", "device flow started interval=${login.intervalSec}s expiresIn=${login.expiresInSec}s")
       _state.value = TorBoxLoginState.Waiting(login)
       poll(app, login)
     }
@@ -210,18 +226,21 @@ object TorBoxLogin {
       val poll = TorBoxAuth.pollToken(login.deviceCode)
       if (!poll.pending && poll.apiKey.isNullOrBlank() && poll.error.isNotBlank()) {
         prefs.clearTorboxPending()
+        Log.w("TorBoxLogin", "device login failed: ${poll.error.take(160)}")
         _state.value = TorBoxLoginState.Failed(poll.error)
         return
       }
       val token = poll.apiKey ?: continue
       prefs.torboxKey = token
       prefs.clearTorboxPending()
+      Log.i("TorBoxLogin", "device login approved")
       val account = TorBoxAuth.accountInfo(token)
       _state.value = TorBoxLoginState.Connected(account?.email?.takeIf { it.isNotBlank() })
       return
     }
     if (_state.value is TorBoxLoginState.Waiting) {
       prefs.clearTorboxPending()
+      Log.w("TorBoxLogin", "device login expired")
       _state.value = TorBoxLoginState.Failed(null)
     }
   }
