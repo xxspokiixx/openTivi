@@ -494,4 +494,5 @@
     <string name="strorrent_up_next_close">Dismiss</string>
     <string name="catalog_update_in_progress">Updating playlists and catalogs...</string>
     <string name="catalog_update_complete">Update complete!</string>
+    <string name="epg_update_in_progress">Updating EPG...</string>
 </resources>

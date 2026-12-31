@@ -298,7 +298,7 @@ fun StrorrentScreen(
 
   val enabledAddons = addons.filter { it.enabled && it.supports(StremioAddon.RES_STREAM) }
   val visibleStreams = remember(d.streams, d.activeTab, filter) {
-    d.streams.filter { it.addon.id == d.activeTab.id && StreamClassifier.matches(it, filter) }.take(60)
+    d.streams.filter { it.addon.id == d.activeTab.id && StreamClassifier.matches(it, filter) }
   }
   val keyedStreams = remember(visibleStreams) {
     val counts = HashMap<String, Int>()

@@ -42,7 +42,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-const val MIHOGAR_PLAYLIST_NAME = "Mi Hogar"
+const val MIHOGAR_PLAYLIST_NAME = "Xugar"
+private const val MIHOGAR_LEGACY_PLAYLIST_NAME = "Mi Hogar"
 const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
 const val MIHOGAR_PLAYLIST_TYPE = "MIHOGAR"
 const val MIHOGAR_PLAYLIST_URL = "mihogar://live"
@@ -72,6 +73,7 @@ private val GLOBAL_EPG_SOURCES = listOf(
 fun isMihogarPlaylist(playlist: PlaylistEntity): Boolean =
   playlist.playlistType == MIHOGAR_PLAYLIST_TYPE ||
     playlist.name == MIHOGAR_PLAYLIST_NAME ||
+    playlist.name == MIHOGAR_LEGACY_PLAYLIST_NAME ||
     playlist.url.contains("mihogar", ignoreCase = true)
 
 class PlaylistRepository(
@@ -440,8 +442,10 @@ class PlaylistRepository(
           runCatching { File(context.filesDir, "mihogar.m3u").delete() }
           Log.i("MihogarLive", "migrated legacy M3U playlist id=${existing.id}")
           needsSync = true
+        } else if (existing.name != MIHOGAR_PLAYLIST_NAME) {
+          db.playlistDao().update(existing.copy(name = MIHOGAR_PLAYLIST_NAME))
         }
-        db.playlistDao().getById(existing.id) ?: existing
+        db.playlistDao().getById(existing.id) ?: existing.copy(name = MIHOGAR_PLAYLIST_NAME)
       }
       if (needsSync || playlist.channelCount == 0) syncMihogarLive(playlist, force = true)
       else syncMihogarLive(playlist, force = false)

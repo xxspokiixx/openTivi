@@ -494,4 +494,5 @@
     <string name="strorrent_up_next_close">Descartar</string>
     <string name="catalog_update_in_progress">Actualizando playlists y catálogos...</string>
     <string name="catalog_update_complete">¡Actualización completa!</string>
+    <string name="epg_update_in_progress">Actualizando EPG...</string>
 </resources>

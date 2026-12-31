@@ -218,8 +218,8 @@ enum class PinDialogMode {
   CHANGE_EXISTING,
 }
 
-/** Bottom-right startup banner shown while the background catalog refresh runs. */
-enum class StartupUpdateBanner { UPDATING, COMPLETE }
+/** Bottom-right startup/manual update banner shown while catalog/EPG refreshes run. */
+enum class StartupUpdateBanner { UPDATING, COMPLETE, PLAYLISTS_UPDATING, EPG_UPDATING }
 
 enum class PendingPinAction {
   OPEN_SETTINGS,
@@ -2054,9 +2054,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun updateAllPlaylists() {
     viewModelScope.launch {
       sessionState.update { it.copy(isLoading = true) }
-      val res = playlistRepo.updateAllPlaylists()
+      showStartupBanner(StartupUpdateBanner.PLAYLISTS_UPDATING, 0L)
+      val res = runCatching { playlistRepo.updateAllPlaylists() }.getOrElse { Result.failure(it) }
       if (res.isSuccess) prefsRepo.setLastPlaylistSyncMs(System.currentTimeMillis())
       sessionState.update { it.copy(isLoading = false) }
+      showStartupBanner(if (res.isSuccess) StartupUpdateBanner.COMPLETE else null, 3_000L)
       showStatus(if (res.isSuccess) "Playlists updated" else "Failed updating playlists")
     }
   }
@@ -2064,8 +2066,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun updatePlaylist(playlist: PlaylistEntity) {
     viewModelScope.launch {
       sessionState.update { it.copy(isLoading = true) }
-      val res = playlistRepo.updatePlaylist(playlist)
+      showStartupBanner(StartupUpdateBanner.PLAYLISTS_UPDATING, 0L)
+      val res = runCatching { playlistRepo.updatePlaylist(playlist) }.getOrElse { Result.failure(it) }
       sessionState.update { it.copy(isLoading = false) }
+      showStartupBanner(if (res.isSuccess) StartupUpdateBanner.COMPLETE else null, 3_000L)
       showStatus(if (res.isSuccess) "Playlist updated" else "Playlist update failed")
     }
   }
@@ -2101,8 +2105,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun updateAllEpg() {
     viewModelScope.launch {
       sessionState.update { it.copy(isLoading = true) }
-      val res = playlistRepo.updateAllEpg()
+      showStartupBanner(StartupUpdateBanner.EPG_UPDATING, 0L)
+      val res = runCatching { playlistRepo.updateAllEpg() }.getOrElse { Result.failure(it) }
       sessionState.update { it.copy(isLoading = false) }
+      showStartupBanner(null, 0L)
       showStatus(
         if (res.isSuccess) "EPG updated (${res.getOrDefault(0)} channels)"
         else "EPG update failed",

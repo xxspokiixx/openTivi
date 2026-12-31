@@ -338,11 +338,10 @@ object StremioClient {
   internal fun streamBaseFor(addon: StremioAddon, debridKey: String, torboxKey: String): String? = when (addon.id) {
     StremioAddon.REAL_DEBRID.id -> {
       val parts = buildList {
-        add("limit=3")
         if (debridKey.isNotBlank()) add("realdebrid=${debridKey.trim()}")
         if (torboxKey.isNotBlank()) add("torbox=${torboxKey.trim()}")
       }
-      if (parts.size > 1) "${addon.streamBaseUrl}/${parts.joinToString("|")}" else null
+      if (parts.isNotEmpty()) "${addon.streamBaseUrl}/${parts.joinToString("|")}" else null
     }
     StremioAddon.COMET.id -> BuiltinAddonConfig.cometStreamBase(debridKey, torboxKey)
     StremioAddon.JACKETTIO.id -> BuiltinAddonConfig.jackettioStreamBase(debridKey, torboxKey)

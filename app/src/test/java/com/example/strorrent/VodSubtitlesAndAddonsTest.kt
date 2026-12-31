@@ -231,11 +231,11 @@ class VodSubtitlesAndAddonsTest {
   @Test
   fun `torrentio debrid url carries realdebrid and torbox keys`() {
     assertEquals(
-      "https://torrentio.strem.fun/limit=3|realdebrid=rd-key|torbox=tb-key",
+      "https://torrentio.strem.fun/realdebrid=rd-key|torbox=tb-key",
       StremioClient.streamBaseFor(StremioAddon.REAL_DEBRID, "rd-key", "tb-key"),
     )
     assertEquals(
-      "https://torrentio.strem.fun/limit=3|torbox=tb-key",
+      "https://torrentio.strem.fun/torbox=tb-key",
       StremioClient.streamBaseFor(StremioAddon.REAL_DEBRID, "", "tb-key"),
     )
     assertNull(StremioClient.streamBaseFor(StremioAddon.REAL_DEBRID, "", ""))

@@ -1009,6 +1009,7 @@ private fun TiviPlayerRoot(
         Text(
           text = when (startupUpdateBanner) {
             StartupUpdateBanner.COMPLETE -> stringResource(R.string.catalog_update_complete)
+            StartupUpdateBanner.EPG_UPDATING -> stringResource(R.string.epg_update_in_progress)
             else -> stringResource(R.string.catalog_update_in_progress)
           },
           color = palette.textPrimary,
