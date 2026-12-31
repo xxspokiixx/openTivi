@@ -257,9 +257,12 @@ object StremioClient {
       val o = array.optJSONObject(i) ?: return@mapNotNull null
       val name = o.optString("name")
       val title = o.optString("title")
-      // Torrentio returns a fake playable stream when the debrid key is invalid.
+      val description = o.optString("description")
+      // Torrentio returns a fake playable stream when the debrid key is invalid; Comet prefixes
+      // per-service configuration errors with "❌" and explains them in the description.
       if (name.contains("RD error", true) || title.contains("Invalid RealDebrid", true) ||
-        name.contains("TB error", true) || title.contains("Invalid TorBox", true)
+        name.contains("TB error", true) || title.contains("Invalid TorBox", true) ||
+        name.contains("❌") || description.contains("Invalid API key", true)
       ) return@mapNotNull null
       val sources = mutableListOf<String>()
       o.optJSONArray("sources")?.let { arr ->

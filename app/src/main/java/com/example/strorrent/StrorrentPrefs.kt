@@ -178,6 +178,41 @@ class StrorrentPrefs(context: Context) {
     get() = prefs.getString("torbox_key", "").orEmpty()
     set(value) = prefs.edit().putString("torbox_key", value.trim()).apply()
 
+  fun saveTorboxPending(login: TorBoxDeviceLogin) {
+    prefs.edit()
+      .putString("torbox_pending_device", login.deviceCode)
+      .putString("torbox_pending_code", login.userCode)
+      .putString("torbox_pending_url", login.verificationUrl)
+      .putInt("torbox_pending_interval", login.intervalSec)
+      .putLong("torbox_pending_expires", login.expiresAtMillis)
+      .apply()
+  }
+
+  fun torboxPending(): TorBoxDeviceLogin? {
+    val device = prefs.getString("torbox_pending_device", "").orEmpty()
+    if (device.isBlank()) return null
+    val expiresAt = prefs.getLong("torbox_pending_expires", 0L)
+    val remainingSec = ((expiresAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L).toInt()
+    return TorBoxDeviceLogin(
+      deviceCode = device,
+      userCode = prefs.getString("torbox_pending_code", "").orEmpty(),
+      verificationUrl = prefs.getString("torbox_pending_url", "").orEmpty().ifBlank { "https://tor.box/link" },
+      intervalSec = prefs.getInt("torbox_pending_interval", 5).coerceAtLeast(2),
+      expiresInSec = remainingSec,
+      expiresAtMillis = expiresAt,
+    )
+  }
+
+  fun clearTorboxPending() {
+    prefs.edit()
+      .remove("torbox_pending_device")
+      .remove("torbox_pending_code")
+      .remove("torbox_pending_url")
+      .remove("torbox_pending_interval")
+      .remove("torbox_pending_expires")
+      .apply()
+  }
+
   val realdebridRefreshToken: String
     get() = prefs.getString("realdebrid_refresh_token", "").orEmpty()
 

@@ -88,6 +88,7 @@ import com.example.strorrent.StremioMeta
 import com.example.strorrent.StremioStream
 import com.example.strorrent.StrorrentPlaybackPlanner
 import com.example.strorrent.StrorrentPrefs
+import com.example.strorrent.TorBoxLogin
 import com.example.strorrent.TorrentStreamBridge
 import com.example.strorrent.WatchProgressCodec
 import com.example.strorrent.formatSize
@@ -204,6 +205,7 @@ fun StrorrentScreen(
       StremioClient.init(context.applicationContext)
       StremioClient.warmUp(context.applicationContext)
     }
+    TorBoxLogin.resume(context)
   }
 
   LaunchedEffect(type, addons) {

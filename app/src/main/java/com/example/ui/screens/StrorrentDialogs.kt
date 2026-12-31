@@ -51,8 +51,8 @@ import com.example.strorrent.RealDebridDeviceLogin
 import com.example.strorrent.StrorrentPrefs
 import com.example.strorrent.StrorrentSubtitle
 import com.example.strorrent.SubtitleRepository
-import com.example.strorrent.TorBoxAuth
-import com.example.strorrent.TorBoxDeviceLogin
+import com.example.strorrent.TorBoxLogin
+import com.example.strorrent.TorBoxLoginState
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.TvSelectableRow
 import com.example.ui.theme.FocusableTvBox
@@ -83,35 +83,26 @@ fun StrorrentOptionsDialog(
   var rdError by remember { mutableStateOf("") }
   var rdBusy by remember { mutableStateOf(false) }
   var rdJob by remember { mutableStateOf<Job?>(null) }
-  var tbLogin by remember { mutableStateOf<TorBoxDeviceLogin?>(null) }
-  var tbStatus by remember { mutableStateOf("") }
-  var tbError by remember { mutableStateOf("") }
-  var tbBusy by remember { mutableStateOf(false) }
-  var tbJob by remember { mutableStateOf<Job?>(null) }
+  val tbState by TorBoxLogin.state.collectAsStateWithLifecycle()
   val rdScroll = rememberScrollState()
-  LaunchedEffect(rdLogin != null, tbLogin != null) {
-    if (rdLogin != null || tbLogin != null) {
+  LaunchedEffect(rdLogin != null, tbState is TorBoxLoginState.Waiting) {
+    if (rdLogin != null || tbState is TorBoxLoginState.Waiting) {
       delay(120L)
       rdScroll.animateScrollTo(rdScroll.maxValue)
     }
   }
+  LaunchedEffect(tbState) {
+    if (tbState is TorBoxLoginState.Connected) changed()
+  }
+  LaunchedEffect(Unit) { TorBoxLogin.resume(context) }
   DisposableEffect(Unit) {
-    onDispose {
-      rdJob?.cancel()
-      tbJob?.cancel()
-    }
+    onDispose { rdJob?.cancel() }
   }
   fun cancelRdLogin() {
     rdJob?.cancel()
     rdJob = null
     rdLogin = null
     rdBusy = false
-  }
-  fun cancelTbLogin() {
-    tbJob?.cancel()
-    tbJob = null
-    tbLogin = null
-    tbBusy = false
   }
   fun startRdLogin() {
     rdJob?.cancel()
@@ -154,51 +145,6 @@ fun StrorrentOptionsDialog(
       }
       rdBusy = false
       rdJob = null
-    }
-  }
-  fun startTbLogin() {
-    tbJob?.cancel()
-    tbError = ""
-    tbStatus = ""
-    tbLogin = null
-    tbBusy = true
-    tbJob = scope.launch {
-      val login = TorBoxAuth.startDeviceLogin()
-      if (login == null) {
-        tbError = context.getString(R.string.strorrent_tb_login_failed)
-        tbBusy = false
-        tbJob = null
-        return@launch
-      }
-      tbLogin = login
-      val deadline = System.currentTimeMillis() + login.expiresInSec * 1000L
-      var connected = false
-      while (System.currentTimeMillis() < deadline) {
-        delay(login.intervalSec * 1000L)
-        val poll = TorBoxAuth.pollToken(login.deviceCode)
-        if (!poll.pending && poll.apiKey.isNullOrBlank()) {
-          if (poll.error.isNotBlank()) break
-          continue
-        }
-        val token = poll.apiKey ?: continue
-        prefs.torboxKey = token
-        val account = TorBoxAuth.accountInfo(token)
-        tbLogin = null
-        connected = true
-        tbStatus = if (account != null && account.email.isNotBlank()) {
-          context.getString(R.string.strorrent_tb_login_connected, account.email)
-        } else {
-          context.getString(R.string.strorrent_tb_login_connected_generic)
-        }
-        changed()
-        break
-      }
-      if (!connected) {
-        tbLogin = null
-        tbError = context.getString(R.string.strorrent_tb_login_failed)
-      }
-      tbBusy = false
-      tbJob = null
     }
   }
 
@@ -434,29 +380,45 @@ fun StrorrentOptionsDialog(
           singleLine = true,
           modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("strorrent_opt_tb_key").trackTextInput(),
         )
+        val tbWaiting = tbState as? TorBoxLoginState.Waiting
+        val tbConnected = tbState as? TorBoxLoginState.Connected
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
           modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         ) {
           FocusableTvBox(
-            onClick = { if (tbBusy) cancelTbLogin() else startTbLogin() },
+            onClick = {
+              if (tbState is TorBoxLoginState.Waiting) TorBoxLogin.cancel(context)
+              else TorBoxLogin.start(context)
+            },
             tag = "strorrent_opt_tb_login",
           ) {
             Text(
-              stringResource(if (tbBusy) R.string.cancel else R.string.strorrent_tb_connect),
+              stringResource(if (tbState is TorBoxLoginState.Waiting) R.string.cancel else R.string.strorrent_tb_connect),
               color = palette.accentLight,
               modifier = Modifier.padding(8.dp),
             )
           }
-          if (tbStatus.isNotBlank()) {
-            Text(tbStatus, color = palette.accentLight, style = MaterialTheme.typography.bodySmall)
+          if (tbConnected != null) {
+            val email = tbConnected.email.orEmpty()
+            Text(
+              if (email.isNotBlank()) stringResource(R.string.strorrent_tb_login_connected, email)
+              else stringResource(R.string.strorrent_tb_login_connected_generic),
+              color = palette.accentLight,
+              style = MaterialTheme.typography.bodySmall,
+            )
           }
-          if (tbError.isNotBlank()) {
-            Text(tbError, color = palette.danger, style = MaterialTheme.typography.bodySmall)
+          if (tbState is TorBoxLoginState.Failed) {
+            Text(
+              stringResource(R.string.strorrent_tb_login_failed),
+              color = palette.danger,
+              style = MaterialTheme.typography.bodySmall,
+            )
           }
         }
-        tbLogin?.let { login ->
+        tbWaiting?.let { waiting ->
+          val login = waiting.login
           Column(
             modifier = Modifier
               .fillMaxWidth()

@@ -636,7 +636,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
     }.onFailure { Log.e("TvPlayerViewModel", "startup playlist refresh failed", it) }
     if (prefsRepo.current.shouldUpdateTvGuideOnAppStart) {
-      runCatching { playlistRepo.updateAllEpg() }
+      val intervalH = prefsRepo.current.epgUpdateIntervalHours
+      val last = prefsRepo.current.lastTvGuideUpdateTime
+      val fresh = intervalH > 0 && last > 0L &&
+        System.currentTimeMillis() - last < intervalH * 60 * 60 * 1000L
+      if (!fresh) runCatching { playlistRepo.updateAllEpg() }
     }
   }
 

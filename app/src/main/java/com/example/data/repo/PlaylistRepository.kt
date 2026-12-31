@@ -27,10 +27,13 @@ import com.example.data.parser.XmltvParser
 import com.example.data.prefs.PreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -129,20 +132,27 @@ class PlaylistRepository(
     // The snapshot has no EPG window: paint the guide right away and fill programs from Room.
     if (snapshotCache.await() != null) emit(emptyList())
     emitAll(
-      db.invalidationTracker.createFlow("tvg_programs", emitInitialState = true).map {
-        buildList {
-          var afterStart = Long.MIN_VALUE
-          var afterId = Long.MIN_VALUE
-          while (true) {
-            val chunk = db.epgDao().getProgramsChunkAfter(startSec, endSec, afterStart, afterId, EPG_CHUNK_SIZE)
-            addAll(chunk)
-            if (chunk.size < EPG_CHUNK_SIZE) break
-            val last = chunk.last()
-            afterStart = last.startEpochSeconds
-            afterId = last.id
+      // While a bulk EPG sync writes thousands of rows, keep the previous guide data instead of
+      // reloading the whole window on every invalidation; one reload happens when the sync ends.
+      combine(
+        db.invalidationTracker.createFlow("tvg_programs", emitInitialState = true),
+        epgSyncing,
+      ) { _, syncing -> syncing }
+        .filter { syncing -> !syncing }
+        .mapLatest {
+          buildList {
+            var afterStart = Long.MIN_VALUE
+            var afterId = Long.MIN_VALUE
+            while (true) {
+              val chunk = db.epgDao().getProgramsChunkAfter(startSec, endSec, afterStart, afterId, EPG_CHUNK_SIZE)
+              addAll(chunk)
+              if (chunk.size < EPG_CHUNK_SIZE) break
+              val last = chunk.last()
+              afterStart = last.startEpochSeconds
+              afterId = last.id
+            }
           }
-        }
-      },
+        },
     )
   }
 
@@ -173,6 +183,17 @@ class PlaylistRepository(
   }
 
   private val mihogarSyncLock = Mutex()
+  /** True while a bulk EPG refresh writes many rows; the guide window flow waits for the end. */
+  private val epgSyncing = MutableStateFlow(false)
+
+  private suspend fun <T> runEpgSync(block: suspend () -> T): T {
+    epgSyncing.value = true
+    return try {
+      block()
+    } finally {
+      epgSyncing.value = false
+    }
+  }
 
   /** With a SQLiteDriver, Room 2.7's SupportSQLite `withTransaction` is unusable; use driver transactions. */
   private suspend fun <R> inTransaction(block: suspend () -> R): R =
@@ -750,15 +771,17 @@ class PlaylistRepository(
   suspend fun ensureXtreamEpgSources(): Int = withContext(Dispatchers.IO) {
     var created = 0
     val known = db.epgDao().getSources().map { it.url }.toSet()
-    db.playlistDao().getAll().filter { it.playlistType == "XTREAM" && it.isEnabled }.forEach { playlist ->
-      val server = playlist.xtreamServer.ifBlank { playlist.url }.trim().trimEnd('/')
-      if (server.isBlank() || playlist.xtreamUsername.isBlank() || playlist.xtreamPassword.isBlank()) return@forEach
-      val url = "$server/xmltv.php?username=${playlist.xtreamUsername}&password=${playlist.xtreamPassword}"
-      if (url in known) return@forEach
-      val entity = TvgSourceEntity(playlistId = playlist.id, name = "${playlist.name} EPG", url = url)
-      val id = db.epgDao().insertSource(entity)
-      syncEpgSource(entity.copy(id = id))
-      created++
+    runEpgSync {
+      db.playlistDao().getAll().filter { it.playlistType == "XTREAM" && it.isEnabled }.forEach { playlist ->
+        val server = playlist.xtreamServer.ifBlank { playlist.url }.trim().trimEnd('/')
+        if (server.isBlank() || playlist.xtreamUsername.isBlank() || playlist.xtreamPassword.isBlank()) return@forEach
+        val url = "$server/xmltv.php?username=${playlist.xtreamUsername}&password=${playlist.xtreamPassword}"
+        if (url in known) return@forEach
+        val entity = TvgSourceEntity(playlistId = playlist.id, name = "${playlist.name} EPG", url = url)
+        val id = db.epgDao().insertSource(entity)
+        syncEpgSource(entity.copy(id = id))
+        created++
+      }
     }
     created
   }
@@ -773,13 +796,15 @@ class PlaylistRepository(
     if (sp.getInt("globalEpgSeedVersion", 0) >= GLOBAL_EPG_SEED_VERSION) return@withContext 0
     val known = db.epgDao().getSources().map { it.url }.toMutableSet()
     var created = 0
-    for ((name, url) in GLOBAL_EPG_SOURCES) {
-      if (url in known) continue
-      val entity = TvgSourceEntity(name = name, url = url)
-      val id = db.epgDao().insertSource(entity)
-      syncEpgSource(entity.copy(id = id))
-      known.add(url)
-      created++
+    runEpgSync {
+      for ((name, url) in GLOBAL_EPG_SOURCES) {
+        if (url in known) continue
+        val entity = TvgSourceEntity(name = name, url = url)
+        val id = db.epgDao().insertSource(entity)
+        syncEpgSource(entity.copy(id = id))
+        known.add(url)
+        created++
+      }
     }
     sp.edit().putInt("globalEpgSeedVersion", GLOBAL_EPG_SEED_VERSION).apply()
     created
@@ -792,26 +817,30 @@ class PlaylistRepository(
         require(cleanUrl.isNotBlank()) { "EPG URL is empty" }
         val existing = db.epgDao().getSources().find { it.url == cleanUrl }
         require(existing == null) { "EPG source with the same URL already exists" }
-        val src = TvgSourceEntity(name = name.ifBlank { "XMLTV EPG" }, url = cleanUrl, timeOffsetHours = offsetHours)
-        val id = db.epgDao().insertSource(src)
-        val inserted = src.copy(id = id)
-        syncEpgSource(inserted)
-        inserted
+        runEpgSync {
+          val src = TvgSourceEntity(name = name.ifBlank { "XMLTV EPG" }, url = cleanUrl, timeOffsetHours = offsetHours)
+          val id = db.epgDao().insertSource(src)
+          val inserted = src.copy(id = id)
+          syncEpgSource(inserted)
+          inserted
+        }
       }
     }
 
   suspend fun updateAllEpg(): Result<Int> = withContext(Dispatchers.IO) {
     runCatching {
-      val sources = db.epgDao().getSources()
-      var count = 0
-      sources.forEach { src ->
-        count += syncEpgSource(src)
+      runEpgSync {
+        val sources = db.epgDao().getSources()
+        var count = 0
+        sources.forEach { src ->
+          count += syncEpgSource(src)
+        }
+        prefs.update {
+          putLong("lastTvGuideUpdateTime", System.currentTimeMillis())
+          putInt("lastTvGuideUpdateChannelCount", count)
+        }
+        count
       }
-      prefs.update {
-        putLong("lastTvGuideUpdateTime", System.currentTimeMillis())
-        putInt("lastTvGuideUpdateChannelCount", count)
-      }
-      count
     }
   }
 
@@ -820,54 +849,62 @@ class PlaylistRepository(
     val nowSec = System.currentTimeMillis() / 1000L
     val minStop = nowSec - (currentPrefs.epgPastDaysToKeep.coerceAtLeast(1) * 86400L)
     val maxStart = nowSec + (7 * 86400L)
+    val shiftSec = source.timeOffsetHours * 3600L
     val stream = apiClient.openStream(source.url, currentPrefs.userAgent)
-    val result = stream.use {
-      XmltvParser.parse(
+    var channelCount = 0
+    var cleared = false
+    suspend fun clearOld() {
+      if (cleared) return
+      cleared = true
+      db.epgDao().deleteTvgChannelsBySource(source.id)
+      db.epgDao().deleteProgramsBySource(source.id)
+    }
+    stream.use {
+      // Parse straight into Room in small batches: never materialize a full XMLTV feed in memory.
+      XmltvParser.parseStreaming(
         rawInputStream = it,
         minStopEpochSeconds = minStop,
         maxStartEpochSeconds = maxStart,
         storeDescriptions = currentPrefs.shouldStoreProgramDescriptions,
-      )
-    }
-
-    val shiftSec = source.timeOffsetHours * 3600L
-    db.epgDao().deleteTvgChannelsBySource(source.id)
-    db.epgDao().deleteProgramsBySource(source.id)
-
-    db.epgDao().insertTvgChannels(
-      result.channels.map { c ->
-        TvgChannelEntity(
-          tvgSourceId = source.id,
-          xmltvChannelId = c.xmltvId,
-          displayName = c.displayName,
-          iconUrl = c.iconUrl,
-        )
-      },
-    )
-
-    result.programs.chunked(500).forEach { batch ->
-      db.epgDao().insertPrograms(
-        batch.map { p ->
-          TvgProgramEntity(
-            tvgSourceId = source.id,
-            xmltvChannelId = p.xmltvChannelId,
-            startEpochSeconds = p.startEpochSeconds + shiftSec,
-            stopEpochSeconds = p.stopEpochSeconds + shiftSec,
-            title = p.title,
-            description = p.description,
-            category = p.category,
+        onChannels = { batch ->
+          clearOld()
+          channelCount += batch.size
+          db.epgDao().insertTvgChannels(
+            batch.map { c ->
+              TvgChannelEntity(
+                tvgSourceId = source.id,
+                xmltvChannelId = c.xmltvId,
+                displayName = c.displayName,
+                iconUrl = c.iconUrl,
+              )
+            },
+          )
+        },
+        onPrograms = { batch ->
+          clearOld()
+          db.epgDao().insertPrograms(
+            batch.map { p ->
+              TvgProgramEntity(
+                tvgSourceId = source.id,
+                xmltvChannelId = p.xmltvChannelId,
+                startEpochSeconds = p.startEpochSeconds + shiftSec,
+                stopEpochSeconds = p.stopEpochSeconds + shiftSec,
+                title = p.title,
+                description = p.description,
+                category = p.category,
+              )
+            },
           )
         },
       )
     }
-
     db.epgDao().updateSource(
       source.copy(
         lastUpdateTime = System.currentTimeMillis(),
-        channelCount = result.channels.size,
+        channelCount = channelCount,
       ),
     )
-    result.channels.size
+    channelCount
   }
 
   suspend fun loadEpisodesForSeries(series: SeriesEntity): List<EpisodeEntity> =

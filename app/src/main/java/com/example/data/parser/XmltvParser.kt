@@ -29,13 +29,41 @@ data class ParsedXmltvResult(
   val programs: List<ParsedXmltvProgram>,
 )
 
+private const val BATCH_SIZE = 500
+
 object XmltvParser {
-  fun parse(
+  /** In-memory parse for small inputs/tests. Large feeds should use [parseStreaming]. */
+  suspend fun parse(
     rawInputStream: InputStream,
     minStopEpochSeconds: Long = 0L,
     maxStartEpochSeconds: Long = Long.MAX_VALUE,
     storeDescriptions: Boolean = true,
   ): ParsedXmltvResult {
+    val channels = mutableListOf<ParsedXmltvChannel>()
+    val programs = mutableListOf<ParsedXmltvProgram>()
+    parseStreaming(
+      rawInputStream = rawInputStream,
+      minStopEpochSeconds = minStopEpochSeconds,
+      maxStartEpochSeconds = maxStartEpochSeconds,
+      storeDescriptions = storeDescriptions,
+      onChannels = { batch -> channels.addAll(batch) },
+      onPrograms = { batch -> programs.addAll(batch) },
+    )
+    return ParsedXmltvResult(channels, programs)
+  }
+
+  /**
+   * Streaming parse: delivers channels/programmes in small batches so large feeds are never
+   * materialized in memory at once. Batch callbacks may suspend (e.g. Room inserts).
+   */
+  suspend fun parseStreaming(
+    rawInputStream: InputStream,
+    minStopEpochSeconds: Long = 0L,
+    maxStartEpochSeconds: Long = Long.MAX_VALUE,
+    storeDescriptions: Boolean = true,
+    onChannels: suspend (List<ParsedXmltvChannel>) -> Unit,
+    onPrograms: suspend (List<ParsedXmltvProgram>) -> Unit,
+  ) {
     val buffered = BufferedInputStream(rawInputStream)
     buffered.mark(4)
     val b0 = buffered.read()
@@ -51,8 +79,8 @@ object XmltvParser {
     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
     parser.setInput(stream, "UTF-8")
 
-    val channels = mutableListOf<ParsedXmltvChannel>()
-    val programs = mutableListOf<ParsedXmltvProgram>()
+    val channelBatch = ArrayList<ParsedXmltvChannel>(BATCH_SIZE)
+    val programBatch = ArrayList<ParsedXmltvProgram>(BATCH_SIZE)
 
     var currentChannelId: String? = null
     var channelDisplayName = ""
@@ -64,7 +92,6 @@ object XmltvParser {
     var progTitle = ""
     var progDesc = ""
     var progCategory = ""
-    var currentTag = ""
 
     val textBuilder = StringBuilder()
 
@@ -73,8 +100,8 @@ object XmltvParser {
       when (event) {
         XmlPullParser.START_TAG -> {
           textBuilder.clear()
-          currentTag = parser.name.orEmpty().lowercase()
-          when (currentTag) {
+          val tag = parser.name.orEmpty().lowercase()
+          when (tag) {
             "channel" -> {
               currentChannelId = parser.getAttributeValue(null, "id")
               channelDisplayName = ""
@@ -108,7 +135,11 @@ object XmltvParser {
             "channel" -> {
               val id = currentChannelId
               if (!id.isNullOrBlank()) {
-                channels.add(ParsedXmltvChannel(id, channelDisplayName.ifBlank { id }, channelIcon))
+                channelBatch.add(ParsedXmltvChannel(id, channelDisplayName.ifBlank { id }, channelIcon))
+                if (channelBatch.size >= BATCH_SIZE) {
+                  onChannels(ArrayList(channelBatch))
+                  channelBatch.clear()
+                }
               }
               currentChannelId = null
             }
@@ -127,7 +158,7 @@ object XmltvParser {
                 progStop >= minStopEpochSeconds && progStart <= maxStartEpochSeconds &&
                 progTitle.isNotBlank()
               ) {
-                programs.add(
+                programBatch.add(
                   ParsedXmltvProgram(
                     xmltvChannelId = ch,
                     startEpochSeconds = progStart,
@@ -137,16 +168,20 @@ object XmltvParser {
                     category = progCategory,
                   ),
                 )
+                if (programBatch.size >= BATCH_SIZE) {
+                  onPrograms(ArrayList(programBatch))
+                  programBatch.clear()
+                }
               }
               currentProgChannel = null
             }
           }
-          currentTag = ""
         }
       }
       event = parser.next()
     }
-    return ParsedXmltvResult(channels, programs)
+    if (channelBatch.isNotEmpty()) onChannels(ArrayList(channelBatch))
+    if (programBatch.isNotEmpty()) onPrograms(ArrayList(programBatch))
   }
 
   fun parseXmltvTimestamp(raw: String?): Long {

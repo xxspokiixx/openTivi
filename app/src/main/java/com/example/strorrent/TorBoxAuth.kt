@@ -1,6 +1,17 @@
 package com.example.strorrent
 
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,6 +27,7 @@ data class TorBoxDeviceLogin(
   val verificationUrl: String,
   val intervalSec: Int,
   val expiresInSec: Int,
+  val expiresAtMillis: Long = 0L,
 )
 
 data class TorBoxAccount(
@@ -30,6 +42,13 @@ data class TorBoxPoll(
   val pending: Boolean = false,
   val error: String = "",
 )
+
+sealed interface TorBoxLoginState {
+  data object Idle : TorBoxLoginState
+  data class Waiting(val login: TorBoxDeviceLogin) : TorBoxLoginState
+  data class Connected(val email: String?) : TorBoxLoginState
+  data class Failed(val error: String?) : TorBoxLoginState
+}
 
 /** TorBox OAuth device flow (TV login) and account lookup. The access token is the user's API key. */
 object TorBoxAuth {
@@ -68,6 +87,7 @@ object TorBoxAuth {
     val device = data.optString("device_code")
     val code = data.optString("code")
     if (device.isBlank() || code.isBlank()) return null
+    val expiresIn = data.optInt("expires_in", 600).coerceAtLeast(60)
     TorBoxDeviceLogin(
       deviceCode = device,
       userCode = code,
@@ -75,7 +95,8 @@ object TorBoxAuth {
         .ifBlank { data.optString("verification_url") }
         .ifBlank { FALLBACK_URL },
       intervalSec = data.optInt("interval", 5).coerceAtLeast(2),
-      expiresInSec = data.optInt("expires_in", 600).coerceAtLeast(60),
+      expiresInSec = expiresIn,
+      expiresAtMillis = System.currentTimeMillis() + expiresIn * 1000L,
     )
   }.getOrNull()
 
@@ -131,4 +152,77 @@ object TorBoxAuth {
       subscribed = data.optBoolean("is_subscribed", false),
     )
   }.getOrNull()
+}
+
+/**
+ * App-scoped TorBox device login: keeps polling after the settings dialog closes or the app goes
+ * to the background, and resumes a pending code from prefs if the process was restarted.
+ */
+object TorBoxLogin {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val _state = MutableStateFlow<TorBoxLoginState>(TorBoxLoginState.Idle)
+  val state: StateFlow<TorBoxLoginState> = _state.asStateFlow()
+  private var job: Job? = null
+
+  fun start(context: Context) {
+    val app = context.applicationContext
+    job?.cancel()
+    _state.value = TorBoxLoginState.Idle
+    job = scope.launch {
+      val login = TorBoxAuth.startDeviceLogin()
+      if (login == null) {
+        _state.value = TorBoxLoginState.Failed(null)
+        return@launch
+      }
+      StrorrentPrefs(app).saveTorboxPending(login)
+      _state.value = TorBoxLoginState.Waiting(login)
+      poll(app, login)
+    }
+  }
+
+  /** Resumes polling a pending device code saved before the dialog closed or the app restarted. */
+  fun resume(context: Context) {
+    if (job?.isActive == true) return
+    val app = context.applicationContext
+    val prefs = StrorrentPrefs(app)
+    val pending = prefs.torboxPending() ?: return
+    if (pending.expiresAtMillis <= System.currentTimeMillis()) {
+      prefs.clearTorboxPending()
+      return
+    }
+    job = scope.launch {
+      _state.value = TorBoxLoginState.Waiting(pending)
+      poll(app, pending)
+    }
+  }
+
+  fun cancel(context: Context) {
+    job?.cancel()
+    job = null
+    StrorrentPrefs(context).clearTorboxPending()
+    _state.value = TorBoxLoginState.Idle
+  }
+
+  private suspend fun poll(app: Context, login: TorBoxDeviceLogin) {
+    val prefs = StrorrentPrefs(app)
+    while (currentCoroutineContext().isActive && System.currentTimeMillis() < login.expiresAtMillis) {
+      delay(login.intervalSec * 1000L)
+      val poll = TorBoxAuth.pollToken(login.deviceCode)
+      if (!poll.pending && poll.apiKey.isNullOrBlank() && poll.error.isNotBlank()) {
+        prefs.clearTorboxPending()
+        _state.value = TorBoxLoginState.Failed(poll.error)
+        return
+      }
+      val token = poll.apiKey ?: continue
+      prefs.torboxKey = token
+      prefs.clearTorboxPending()
+      val account = TorBoxAuth.accountInfo(token)
+      _state.value = TorBoxLoginState.Connected(account?.email?.takeIf { it.isNotBlank() })
+      return
+    }
+    if (_state.value is TorBoxLoginState.Waiting) {
+      prefs.clearTorboxPending()
+      _state.value = TorBoxLoginState.Failed(null)
+    }
+  }
 }

@@ -44,7 +44,7 @@ class M3uAndXmltvParserTest {
   }
 
   @Test
-  fun `xmltv parser extracts channels and programmes`() {
+  fun `xmltv parser extracts channels and programmes`() = kotlinx.coroutines.runBlocking {
     val xml = """
       <?xml version="1.0" encoding="UTF-8"?>
       <tv>

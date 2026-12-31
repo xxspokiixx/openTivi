@@ -219,6 +219,8 @@ class VodSubtitlesAndAddonsTest {
         .put("url", "https://torrentio.strem.fun/videos/failed_access_v3.mp4"))
       .put(JSONObject().put("name", "Torrentio\nRD error").put("title", "Invalid RealDebrid ApiKey/Token!")
         .put("url", "https://torrentio.strem.fun/videos/failed_access_v3.mp4"))
+      .put(JSONObject().put("name", "[❌] torbox").put("title", "[TB] Movie")
+        .put("description", "torbox: Invalid API key.\nPlease check your configuration."))
       .put(JSONObject().put("name", "Torrentio\n1080p").put("title", "Movie 2024 1080p")
         .put("infoHash", "abc123"))
     val parsed = StremioClient.parseStreams(streams, StremioAddon.REAL_DEBRID)
@@ -252,8 +254,18 @@ class VodSubtitlesAndAddonsTest {
       prefs.torboxKey = "  tb-secret  "
       assertEquals("tb-secret", prefs.torboxKey)
       assertEquals("tb-secret", StrorrentPrefs(context).torboxKey)
+      val pending = TorBoxDeviceLogin("dev-1", "123456", "https://tor.box/link", 5, 600, 99_000L)
+      prefs.saveTorboxPending(pending)
+      val restored = prefs.torboxPending()
+      assertNotNull(restored)
+      assertEquals("dev-1", restored!!.deviceCode)
+      assertEquals("123456", restored.userCode)
+      assertEquals(99_000L, restored.expiresAtMillis)
+      prefs.clearTorboxPending()
+      assertNull(prefs.torboxPending())
     } finally {
       prefs.torboxKey = ""
+      prefs.clearTorboxPending()
     }
   }
 
