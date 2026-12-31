@@ -169,13 +169,13 @@ class AutoPlayNextEpisodeTest {
     )
     val stream = StremioStream("720p", "torrent", "h1", 0, "http://test/1", emptyList(), "grp", StremioAddon.TORRENTIO)
 
-    vm.playStrorrentStream("http://test/1", meta, episodes, 0, "", stream)
+    vm.playStrorrentStream("http://test/1", meta, episodes, 0, "", "", stream)
     settle()
     assertEquals("Test Show S1E1", vm.uiState.value.session.currentVodTitle)
     assertTrue(vm.uiState.value.session.isVodFullscreen)
     assertTrue(vm.uiState.value.session.hasNextEpisode)
 
-    vm.playStrorrentStream("http://test/2", meta, episodes, 1, "", stream)
+    vm.playStrorrentStream("http://test/2", meta, episodes, 1, "", "", stream)
     settle()
     assertFalse(vm.uiState.value.session.hasNextEpisode)
     collectJob.cancel()

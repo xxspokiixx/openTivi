@@ -8,10 +8,18 @@ import org.json.JSONObject
 object BuiltinAddonConfig {
   private const val LATINOBOX_USER_KEY = "usr_p2p_cdcadb07d6880000a9a"
 
-  /** Comet: Spanish/Latino + English only, Real-Debrid when a key is set (ElfHosted rejects torrent-only). */
-  fun cometStreamBase(debridKey: String): String? {
-    val key = debridKey.trim()
-    if (key.isEmpty()) return null
+  /** Comet: Spanish/Latino + English only; Real-Debrid and/or TorBox keys when set (ElfHosted rejects torrent-only). */
+  fun cometStreamBase(debridKey: String, torboxKey: String = ""): String? {
+    val rd = debridKey.trim()
+    val tb = torboxKey.trim()
+    if (rd.isEmpty() && tb.isEmpty()) return null
+    val debridServices = JSONArray()
+    if (rd.isNotEmpty()) {
+      debridServices.put(JSONObject().put("service", "realdebrid").put("apiKey", rd))
+    }
+    if (tb.isNotEmpty()) {
+      debridServices.put(JSONObject().put("service", "torbox").put("apiKey", tb))
+    }
     val languages = JSONArray().put("la").put("es").put("en")
     val settings = JSONObject()
       .put("maxResultsPerResolution", 0)
@@ -20,7 +28,7 @@ object BuiltinAddonConfig {
       .put("sortCachedUncachedTogether", false)
       .put("removeTrash", true)
       .put("resultFormat", JSONArray().put("all"))
-      .put("debridServices", JSONArray().put(JSONObject().put("service", "realdebrid").put("apiKey", key)))
+      .put("debridServices", debridServices)
       .put("enableTorrent", true)
       .put("deduplicateStreams", false)
       .put("scrapeDebridAccountTorrents", false)
@@ -39,10 +47,15 @@ object BuiltinAddonConfig {
     return "${StremioAddon.COMET.baseUrl}/$encoded"
   }
 
-  /** Jackettio: Real-Debrid key required; Spanish + English prioritized, defaults otherwise. */
-  fun jackettioStreamBase(debridKey: String): String? {
-    val key = debridKey.trim()
-    if (key.isEmpty()) return null
+  /** Jackettio: single-debrid config; TorBox takes priority when set, then Real-Debrid. */
+  fun jackettioStreamBase(debridKey: String, torboxKey: String = ""): String? {
+    val rd = debridKey.trim()
+    val tb = torboxKey.trim()
+    val (debridId, key) = when {
+      tb.isNotEmpty() -> "torbox" to tb
+      rd.isNotEmpty() -> "realdebrid" to rd
+      else -> return null
+    }
     val config = JSONObject()
       .put("qualities", JSONArray().put(0).put(720).put(1080))
       .put("excludeKeywords", JSONArray())
@@ -63,17 +76,17 @@ object BuiltinAddonConfig {
       .put("mediaflowApiPassword", "")
       .put("mediaflowPublicIp", "")
       .put("stremthruUrl", "http://elfhosted-internal.stremthru")
-      .put("debridId", "realdebrid")
+      .put("debridId", debridId)
       .put("debridApiKey", key)
     val encoded = Base64.encodeToString(config.toString().toByteArray(), Base64.NO_WRAP)
     return "${StremioAddon.JACKETTIO.baseUrl}/$encoded"
   }
 
-  /** LatinoBox P2P (no debrid): Latino first, then Castellano, then English. */
-  fun latinoBoxStreamBase(): String {
+  /** LatinoBox P2P (Latino first, then Castellano, then English); TorBox key when set. */
+  fun latinoBoxStreamBase(torboxKey: String = ""): String {
     val config = JSONObject()
       .put("userKey", LATINOBOX_USER_KEY)
-      .put("torboxApiKey", "")
+      .put("torboxApiKey", torboxKey.trim())
       .put("alldebridApiKey", "")
       .put("resolutions", JSONArray().put("2160p").put("1080p").put("720p").put("480p"))
       .put("maxSizeGB", 120)

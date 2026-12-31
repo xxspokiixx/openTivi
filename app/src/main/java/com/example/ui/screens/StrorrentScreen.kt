@@ -178,6 +178,7 @@ fun StrorrentScreen(
   }
   // Re-read prefs touched by the options dialog.
   val debridKey = remember(prefsRevision) { prefs.realdebridKey }
+  val torboxKey = remember(prefsRevision) { prefs.torboxKey }
 
   val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     if (result.resultCode == Activity.RESULT_OK) {
@@ -253,7 +254,7 @@ fun StrorrentScreen(
     }
   }
 
-  LaunchedEffect(d.meta?.imdbId, d.season, d.episode, debridKey, d.episodesMode, addons) {
+  LaunchedEffect(d.meta?.imdbId, d.season, d.episode, debridKey, torboxKey, d.episodesMode, addons) {
     val current = d.meta ?: return@LaunchedEffect
     if (d.episodesMode) return@LaunchedEffect
     loading = true
@@ -266,6 +267,7 @@ fun StrorrentScreen(
           season = d.season,
           episode = d.episode,
           debridKey = debridKey,
+          torboxKey = torboxKey,
           lowRam = lowRam,
           addons = addons,
           checkHealth = applyHealthCheck,
@@ -354,6 +356,7 @@ fun StrorrentScreen(
     val season = d.season
     val episode = d.episode
     val key = debridKey
+    val tbKey = torboxKey
     updateD { it.copy(playbackOpen = true, playbackIssue = null, failedStream = null, status = "") }
     resolveJob?.cancel()
     resolveJob = scope.launch {
@@ -371,7 +374,7 @@ fun StrorrentScreen(
       when (outcome) {
         is ResolveOutcome.Ready -> {
           val epIndex = episodes.indexOfFirst { it.season == season && it.number == episode }
-          viewModel.playStrorrentStream(outcome.url, current, episodes, epIndex, key, stream)
+          viewModel.playStrorrentStream(outcome.url, current, episodes, epIndex, key, tbKey, stream)
         }
         is ResolveOutcome.Failed -> updateD {
           it.copy(playbackOpen = false, playbackIssue = outcome.issue, failedStream = stream)
@@ -894,7 +897,7 @@ fun StrorrentScreen(
               Spacer(Modifier.height(8.dp))
               if (!loading && visibleStreams.isEmpty()) {
                 Text(
-                  if (d.activeTab.needsDebridKey && debridKey.isBlank())
+                  if (d.activeTab.needsDebridKey && debridKey.isBlank() && torboxKey.isBlank())
                     stringResource(R.string.strorrent_add_rd_key)
                   else stringResource(R.string.strorrent_no_streams, d.activeTab.label),
                   color = palette.textSecondary,

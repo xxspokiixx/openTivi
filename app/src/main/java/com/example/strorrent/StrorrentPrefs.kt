@@ -173,6 +173,11 @@ class StrorrentPrefs(context: Context) {
     get() = prefs.getString("realdebrid_key", "").orEmpty()
     set(value) = prefs.edit().putString("realdebrid_key", value.trim()).apply()
 
+  /** TorBox API key (manual or from the device login; it does not expire). */
+  var torboxKey: String
+    get() = prefs.getString("torbox_key", "").orEmpty()
+    set(value) = prefs.edit().putString("torbox_key", value.trim()).apply()
+
   val realdebridRefreshToken: String
     get() = prefs.getString("realdebrid_refresh_token", "").orEmpty()
 

@@ -435,7 +435,7 @@
     <string name="strorrent_voice_prompt">Buscar en Strorrent</string>
     <string name="strorrent_loading_streams">Cargando enlaces…</string>
     <string name="strorrent_no_streams">No hay enlaces de %1$s para esta selección</string>
-    <string name="strorrent_add_rd_key">Añade una clave API de RealDebrid en los ajustes de Strorrent para ver enlaces de Real-Debrid</string>
+    <string name="strorrent_add_rd_key">Añade una clave API de RealDebrid o TorBox en los ajustes de Strorrent para ver enlaces de debrid</string>
     <string name="strorrent_direct_only">Solo directos</string>
     <string name="strorrent_badge_direct">DIRECTO</string>
     <string name="strorrent_badge_pack">PACK</string>
@@ -475,6 +475,14 @@
     <string name="strorrent_rd_login_connected">Real-Debrid conectado: %1$s</string>
     <string name="strorrent_rd_login_connected_generic">Real-Debrid conectado</string>
     <string name="strorrent_rd_login_failed">No se pudo iniciar sesión en Real-Debrid. Intentá de nuevo.</string>
+    <string name="strorrent_opt_tb_key">Clave API de TorBox</string>
+    <string name="strorrent_tb_connect">Conectar TorBox (web)</string>
+    <string name="strorrent_tb_login_title">Inicio de sesión de TorBox</string>
+    <string name="strorrent_tb_login_instructions">En tu teléfono o PC abrí %1$s e ingresá este código:</string>
+    <string name="strorrent_tb_login_waiting">Esperando autorización...</string>
+    <string name="strorrent_tb_login_connected">TorBox conectado: %1$s</string>
+    <string name="strorrent_tb_login_connected_generic">TorBox conectado</string>
+    <string name="strorrent_tb_login_failed">No se pudo iniciar sesión en TorBox. Intentá de nuevo.</string>
     <string name="strorrent_subtitles">Subtítulos</string>
     <string name="strorrent_subtitles_loading">Buscando subtítulos…</string>
     <string name="strorrent_subtitles_empty">No se encontraron subtítulos para este título</string>

@@ -140,6 +140,7 @@ private data class StrorrentQueue(
   val episodes: List<StremioEpisode>,
   val index: Int,
   val debridKey: String,
+  val torboxKey: String,
   val addon: StremioAddon,
   val bingeGroup: String,
 )
@@ -150,6 +151,7 @@ private data class StrorrentPlaybackSession(
   val episodes: List<StremioEpisode>,
   val episodeIndex: Int,
   val debridKey: String,
+  val torboxKey: String,
   val stream: StremioStream,
   val url: String,
   val videoId: String,
@@ -1004,9 +1006,18 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     episodes: List<StremioEpisode>,
     episodeIndex: Int,
     debridKey: String,
+    torboxKey: String,
     stream: StremioStream,
   ) {
-    strorrentQueue = StrorrentQueue(meta, episodes, episodeIndex, debridKey, stream.addon, stream.bingeGroup)
+    strorrentQueue = StrorrentQueue(
+      meta = meta,
+      episodes = episodes,
+      index = episodeIndex,
+      debridKey = debridKey,
+      torboxKey = torboxKey,
+      addon = stream.addon,
+      bingeGroup = stream.bingeGroup,
+    )
     val ep = episodes.getOrNull(episodeIndex)
     val title = if (ep != null) "${meta.name} S${ep.season}E${ep.number}" else meta.name
     val videoId = strorrentVideoId(meta, ep?.season ?: 1, ep?.number ?: 1)
@@ -1023,6 +1034,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       episodes = episodes,
       episodeIndex = episodeIndex,
       debridKey = debridKey,
+      torboxKey = torboxKey,
       stream = stream,
       url = url,
       videoId = videoId,
@@ -1355,6 +1367,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
           season = nextEp.season,
           episode = nextEp.number,
           debridKey = queue.debridKey,
+          torboxKey = queue.torboxKey,
           lowRam = lowRam,
           addons = strorrentAddons.load(),
           checkHealth = false,
@@ -1370,7 +1383,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       when (val outcome = StreamResolverRegistry.resolve(getApplication(), chosen)) {
         is ResolveOutcome.Ready -> {
           if (sessionState.value.isVodFullscreen && strorrentQueue === queue) {
-            playStrorrentStream(outcome.url, queue.meta, queue.episodes, nextIndex, queue.debridKey, chosen)
+            playStrorrentStream(outcome.url, queue.meta, queue.episodes, nextIndex, queue.debridKey, queue.torboxKey, chosen)
           }
         }
         is ResolveOutcome.Failed -> {

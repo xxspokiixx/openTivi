@@ -50,6 +50,8 @@ class VodSubtitlesAndAddonsTest {
 
     assertNull(BuiltinAddonConfig.cometStreamBase("  "))
     assertNull(BuiltinAddonConfig.jackettioStreamBase("  "))
+    assertNull(BuiltinAddonConfig.cometStreamBase("  ", "  "))
+    assertNull(BuiltinAddonConfig.jackettioStreamBase("  ", "  "))
 
     val cometBase = BuiltinAddonConfig.cometStreamBase("rd-key")
     assertNotNull(cometBase)
@@ -82,6 +84,57 @@ class VodSubtitlesAndAddonsTest {
     assertEquals("cascade_latino", latinoboxJson.getString("langMode"))
     assertTrue(latinoboxJson.getString("userKey").isNotBlank())
     assertEquals(4, latinoboxJson.getJSONArray("resolutions").length())
+    assertEquals("", latinoboxJson.getString("torboxApiKey"))
+
+    val torboxCometJson = JSONObject(
+      String(
+        Base64.decode(BuiltinAddonConfig.cometStreamBase("", "tb-key")!!.substringAfterLast('/'), Base64.DEFAULT),
+        Charsets.UTF_8,
+      ),
+    )
+    val tbOnlyServices = torboxCometJson.getJSONArray("debridServices")
+    assertEquals(1, tbOnlyServices.length())
+    assertEquals("torbox", tbOnlyServices.getJSONObject(0).getString("service"))
+    assertEquals("tb-key", tbOnlyServices.getJSONObject(0).getString("apiKey"))
+
+    val bothCometJson = JSONObject(
+      String(
+        Base64.decode(BuiltinAddonConfig.cometStreamBase("rd-key", "tb-key")!!.substringAfterLast('/'), Base64.DEFAULT),
+        Charsets.UTF_8,
+      ),
+    )
+    val bothServices = bothCometJson.getJSONArray("debridServices")
+    assertEquals(2, bothServices.length())
+    assertEquals("realdebrid", bothServices.getJSONObject(0).getString("service"))
+    assertEquals("torbox", bothServices.getJSONObject(1).getString("service"))
+    assertEquals("tb-key", bothServices.getJSONObject(1).getString("apiKey"))
+
+    val torboxJackettioJson = JSONObject(
+      String(
+        Base64.decode(BuiltinAddonConfig.jackettioStreamBase("rd-key", "tb-key")!!.substringAfterLast('/'), Base64.DEFAULT),
+        Charsets.UTF_8,
+      ),
+    )
+    assertEquals("torbox", torboxJackettioJson.getString("debridId"))
+    assertEquals("tb-key", torboxJackettioJson.getString("debridApiKey"))
+    val tbOnlyJackettioJson = JSONObject(
+      String(
+        Base64.decode(BuiltinAddonConfig.jackettioStreamBase("", " tb-key ")!!.substringAfterLast('/'), Base64.DEFAULT),
+        Charsets.UTF_8,
+      ),
+    )
+    assertEquals("torbox", tbOnlyJackettioJson.getString("debridId"))
+    assertEquals("tb-key", tbOnlyJackettioJson.getString("debridApiKey"))
+
+    val torboxLatinoBase = BuiltinAddonConfig.latinoBoxStreamBase(" tb-key ")
+    val torboxLatinoJson = JSONObject(
+      String(
+        Base64.decode(torboxLatinoBase.substringAfter("/c/"), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
+        Charsets.UTF_8,
+      ),
+    )
+    assertEquals("tb-key", torboxLatinoJson.getString("torboxApiKey"))
+    assertEquals("cascade_latino", torboxLatinoJson.getString("langMode"))
   }
 
   @Test
@@ -157,6 +210,93 @@ class VodSubtitlesAndAddonsTest {
       prefs.realdebridKey = ""
       prefs.clearRealDebridOauth()
     }
+  }
+
+  @Test
+  fun `parse streams drops torrentio debrid error placeholders`() {
+    val streams = JSONArray()
+      .put(JSONObject().put("name", "Torrentio\nTB error").put("title", "Invalid TorBox ApiKey/Token!")
+        .put("url", "https://torrentio.strem.fun/videos/failed_access_v3.mp4"))
+      .put(JSONObject().put("name", "Torrentio\nRD error").put("title", "Invalid RealDebrid ApiKey/Token!")
+        .put("url", "https://torrentio.strem.fun/videos/failed_access_v3.mp4"))
+      .put(JSONObject().put("name", "Torrentio\n1080p").put("title", "Movie 2024 1080p")
+        .put("infoHash", "abc123"))
+    val parsed = StremioClient.parseStreams(streams, StremioAddon.REAL_DEBRID)
+    assertEquals(1, parsed.size)
+    assertEquals("Torrentio\n1080p", parsed[0].name)
+  }
+
+  @Test
+  fun `torrentio debrid url carries realdebrid and torbox keys`() {
+    assertEquals(
+      "https://torrentio.strem.fun/limit=3|realdebrid=rd-key|torbox=tb-key",
+      StremioClient.streamBaseFor(StremioAddon.REAL_DEBRID, "rd-key", "tb-key"),
+    )
+    assertEquals(
+      "https://torrentio.strem.fun/limit=3|torbox=tb-key",
+      StremioClient.streamBaseFor(StremioAddon.REAL_DEBRID, "", "tb-key"),
+    )
+    assertNull(StremioClient.streamBaseFor(StremioAddon.REAL_DEBRID, "", ""))
+    assertNull(StremioClient.streamBaseFor(StremioAddon.COMET, "", ""))
+    assertTrue(
+      StremioClient.streamBaseFor(StremioAddon.LATINOBOX, "", "tb-key")!!
+        .startsWith("https://latinobox.daleplay.biz/c/"),
+    )
+  }
+
+  @Test
+  fun `torbox prefs store trimmed key`() {
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val prefs = StrorrentPrefs(context)
+    try {
+      prefs.torboxKey = "  tb-secret  "
+      assertEquals("tb-secret", prefs.torboxKey)
+      assertEquals("tb-secret", StrorrentPrefs(context).torboxKey)
+    } finally {
+      prefs.torboxKey = ""
+    }
+  }
+
+  @Test
+  fun `torbox device flow responses parse login, polling and account`() {
+    val start = TorBoxAuth.parseDeviceLogin(
+      """{"success":true,"error":null,"detail":"ok","data":{"device_code":"dev-123","code":"654321","interval":5,"expires_in":600,"verification_url":"https://torbox.app/oauth/device?app=openTivi","verification_url_complete":"https://torbox.app/oauth/device?app=openTivi&code=654321","friendly_verification_url":"https://tor.box/link"}}""",
+    )
+    assertNotNull(start)
+    assertEquals("dev-123", start!!.deviceCode)
+    assertEquals("654321", start.userCode)
+    assertEquals("https://tor.box/link", start.verificationUrl)
+    assertEquals(5, start.intervalSec)
+    assertEquals(600, start.expiresInSec)
+    assertNull(TorBoxAuth.parseDeviceLogin("""{"success":false,"error":"BAD","detail":"no"}"""))
+
+    val pending = TorBoxAuth.parseTokenResponse(
+      400,
+      """{"success":false,"error":"DEVICE_CODE_NOT_USED","detail":"wait","data":null}""",
+    )
+    assertTrue(pending.pending)
+    assertNull(pending.apiKey)
+    val approved = TorBoxAuth.parseTokenResponse(
+      200,
+      """{"success":true,"error":null,"detail":"ok","data":{"access_token":"api-key-1","token_type":"Bearer"}}""",
+    )
+    assertEquals("api-key-1", approved.apiKey)
+    assertFalse(approved.pending)
+    val expired = TorBoxAuth.parseTokenResponse(
+      400,
+      """{"success":false,"error":"ITEM_NOT_FOUND","detail":"expired","data":null}""",
+    )
+    assertFalse(expired.pending)
+    assertTrue(expired.error.isNotBlank())
+    assertTrue(TorBoxAuth.parseTokenResponse(429, "").pending)
+
+    val account = TorBoxAuth.parseAccount(
+      """{"success":true,"data":{"email":"me@example.com","plan":2,"is_subscribed":true}}""",
+    )
+    assertNotNull(account)
+    assertEquals("me@example.com", account!!.email)
+    assertTrue(account.subscribed)
+    assertEquals(2, account.plan)
   }
 
   private fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }

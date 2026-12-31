@@ -257,8 +257,10 @@ object StremioClient {
       val o = array.optJSONObject(i) ?: return@mapNotNull null
       val name = o.optString("name")
       val title = o.optString("title")
-      // Torrentio returns a fake playable stream when the RD key is invalid.
-      if (name.contains("RD error", true) || title.contains("Invalid RealDebrid", true)) return@mapNotNull null
+      // Torrentio returns a fake playable stream when the debrid key is invalid.
+      if (name.contains("RD error", true) || title.contains("Invalid RealDebrid", true) ||
+        name.contains("TB error", true) || title.contains("Invalid TorBox", true)
+      ) return@mapNotNull null
       val sources = mutableListOf<String>()
       o.optJSONArray("sources")?.let { arr ->
         for (j in 0 until arr.length()) sources += arr.optString(j)
@@ -323,12 +325,25 @@ object StremioClient {
       ?.takeIf { it.isNotBlank() } ?: debridKey
   }
 
-  private fun streamBaseFor(addon: StremioAddon, debridKey: String): String? = when (addon.id) {
-    StremioAddon.REAL_DEBRID.id ->
-      debridKey.takeIf { it.isNotBlank() }?.let { "${addon.streamBaseUrl}/limit=3|realdebrid=$it" }
-    StremioAddon.COMET.id -> BuiltinAddonConfig.cometStreamBase(debridKey)
-    StremioAddon.JACKETTIO.id -> BuiltinAddonConfig.jackettioStreamBase(debridKey)
-    StremioAddon.LATINOBOX.id -> BuiltinAddonConfig.latinoBoxStreamBase()
+  /** Falls back to the stored TorBox key when the caller did not pass one. */
+  private fun effectiveTorboxKey(torboxKey: String): String {
+    if (torboxKey.isNotBlank()) return torboxKey
+    val ctx = appContext ?: return torboxKey
+    return runCatching { StrorrentPrefs(ctx).torboxKey }.getOrDefault(torboxKey)
+  }
+
+  internal fun streamBaseFor(addon: StremioAddon, debridKey: String, torboxKey: String): String? = when (addon.id) {
+    StremioAddon.REAL_DEBRID.id -> {
+      val parts = buildList {
+        add("limit=3")
+        if (debridKey.isNotBlank()) add("realdebrid=${debridKey.trim()}")
+        if (torboxKey.isNotBlank()) add("torbox=${torboxKey.trim()}")
+      }
+      if (parts.size > 1) "${addon.streamBaseUrl}/${parts.joinToString("|")}" else null
+    }
+    StremioAddon.COMET.id -> BuiltinAddonConfig.cometStreamBase(debridKey, torboxKey)
+    StremioAddon.JACKETTIO.id -> BuiltinAddonConfig.jackettioStreamBase(debridKey, torboxKey)
+    StremioAddon.LATINOBOX.id -> BuiltinAddonConfig.latinoBoxStreamBase(torboxKey)
     else -> addon.streamBaseUrl.takeIf { it.isNotBlank() }
   }
 
@@ -413,6 +428,7 @@ object StremioClient {
     season: Int,
     episode: Int,
     debridKey: String = "",
+    torboxKey: String = "",
     lowRam: Boolean = false,
     addons: List<StremioAddon> = StremioAddon.BUILTINS,
     checkHealth: Boolean = false,
@@ -421,10 +437,11 @@ object StremioClient {
     val resource = if (meta.type == "series") "series/${meta.imdbId}:$season:$episode" else "movie/${meta.imdbId}"
     val enabled = addons.filter { it.enabled && it.supports(StremioAddon.RES_STREAM) }
     val effectiveKey = freshRealDebridKey(debridKey)
+    val effectiveTorbox = effectiveTorboxKey(torboxKey)
     val fetched = coroutineScope {
       enabled.map { addon ->
         async {
-          val base = streamBaseFor(addon, effectiveKey)
+          val base = streamBaseFor(addon, effectiveKey, effectiveTorbox)
           if (base == null) emptyList()
           else parseStreams(getJsonAsync("$base/stream/$resource.json")?.optJSONArray("streams"), addon)
         }

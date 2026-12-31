@@ -51,6 +51,8 @@ import com.example.strorrent.RealDebridDeviceLogin
 import com.example.strorrent.StrorrentPrefs
 import com.example.strorrent.StrorrentSubtitle
 import com.example.strorrent.SubtitleRepository
+import com.example.strorrent.TorBoxAuth
+import com.example.strorrent.TorBoxDeviceLogin
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.TvSelectableRow
 import com.example.ui.theme.FocusableTvBox
@@ -81,21 +83,35 @@ fun StrorrentOptionsDialog(
   var rdError by remember { mutableStateOf("") }
   var rdBusy by remember { mutableStateOf(false) }
   var rdJob by remember { mutableStateOf<Job?>(null) }
+  var tbLogin by remember { mutableStateOf<TorBoxDeviceLogin?>(null) }
+  var tbStatus by remember { mutableStateOf("") }
+  var tbError by remember { mutableStateOf("") }
+  var tbBusy by remember { mutableStateOf(false) }
+  var tbJob by remember { mutableStateOf<Job?>(null) }
   val rdScroll = rememberScrollState()
-  LaunchedEffect(rdLogin != null) {
-    if (rdLogin != null) {
+  LaunchedEffect(rdLogin != null, tbLogin != null) {
+    if (rdLogin != null || tbLogin != null) {
       delay(120L)
       rdScroll.animateScrollTo(rdScroll.maxValue)
     }
   }
   DisposableEffect(Unit) {
-    onDispose { rdJob?.cancel() }
+    onDispose {
+      rdJob?.cancel()
+      tbJob?.cancel()
+    }
   }
   fun cancelRdLogin() {
     rdJob?.cancel()
     rdJob = null
     rdLogin = null
     rdBusy = false
+  }
+  fun cancelTbLogin() {
+    tbJob?.cancel()
+    tbJob = null
+    tbLogin = null
+    tbBusy = false
   }
   fun startRdLogin() {
     rdJob?.cancel()
@@ -138,6 +154,51 @@ fun StrorrentOptionsDialog(
       }
       rdBusy = false
       rdJob = null
+    }
+  }
+  fun startTbLogin() {
+    tbJob?.cancel()
+    tbError = ""
+    tbStatus = ""
+    tbLogin = null
+    tbBusy = true
+    tbJob = scope.launch {
+      val login = TorBoxAuth.startDeviceLogin()
+      if (login == null) {
+        tbError = context.getString(R.string.strorrent_tb_login_failed)
+        tbBusy = false
+        tbJob = null
+        return@launch
+      }
+      tbLogin = login
+      val deadline = System.currentTimeMillis() + login.expiresInSec * 1000L
+      var connected = false
+      while (System.currentTimeMillis() < deadline) {
+        delay(login.intervalSec * 1000L)
+        val poll = TorBoxAuth.pollToken(login.deviceCode)
+        if (!poll.pending && poll.apiKey.isNullOrBlank()) {
+          if (poll.error.isNotBlank()) break
+          continue
+        }
+        val token = poll.apiKey ?: continue
+        prefs.torboxKey = token
+        val account = TorBoxAuth.accountInfo(token)
+        tbLogin = null
+        connected = true
+        tbStatus = if (account != null && account.email.isNotBlank()) {
+          context.getString(R.string.strorrent_tb_login_connected, account.email)
+        } else {
+          context.getString(R.string.strorrent_tb_login_connected_generic)
+        }
+        changed()
+        break
+      }
+      if (!connected) {
+        tbLogin = null
+        tbError = context.getString(R.string.strorrent_tb_login_failed)
+      }
+      tbBusy = false
+      tbJob = null
     }
   }
 
@@ -363,6 +424,70 @@ fun StrorrentOptionsDialog(
             )
           }
         }
+        TextField(
+          value = s.torboxKey,
+          onValueChange = {
+            prefs.torboxKey = it
+            changed()
+          },
+          label = { Text(stringResource(R.string.strorrent_opt_tb_key)) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("strorrent_opt_tb_key").trackTextInput(),
+        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        ) {
+          FocusableTvBox(
+            onClick = { if (tbBusy) cancelTbLogin() else startTbLogin() },
+            tag = "strorrent_opt_tb_login",
+          ) {
+            Text(
+              stringResource(if (tbBusy) R.string.cancel else R.string.strorrent_tb_connect),
+              color = palette.accentLight,
+              modifier = Modifier.padding(8.dp),
+            )
+          }
+          if (tbStatus.isNotBlank()) {
+            Text(tbStatus, color = palette.accentLight, style = MaterialTheme.typography.bodySmall)
+          }
+          if (tbError.isNotBlank()) {
+            Text(tbError, color = palette.danger, style = MaterialTheme.typography.bodySmall)
+          }
+        }
+        tbLogin?.let { login ->
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 6.dp)
+              .background(palette.panelHeaderBg, RoundedCornerShape(8.dp))
+              .padding(12.dp),
+          ) {
+            Text(
+              stringResource(R.string.strorrent_tb_login_title),
+              color = palette.textPrimary,
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              stringResource(R.string.strorrent_tb_login_instructions, login.verificationUrl),
+              color = palette.textSecondary,
+              style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+              login.userCode,
+              color = palette.accentLight,
+              style = MaterialTheme.typography.headlineMedium,
+              modifier = Modifier.padding(vertical = 6.dp).testTag("strorrent_opt_tb_code"),
+            )
+            Text(
+              stringResource(R.string.strorrent_tb_login_waiting),
+              color = palette.textSecondary,
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
+        }
         Spacer(Modifier.height(12.dp))
       }
     }
@@ -382,6 +507,7 @@ private data class StrorrentOptionValues(
   val subtitleLang: String,
   val opensubtitlesKey: String,
   val realdebridKey: String,
+  val torboxKey: String,
 )
 
 private fun StrorrentPrefs.read() = StrorrentOptionValues(
@@ -397,6 +523,7 @@ private fun StrorrentPrefs.read() = StrorrentOptionValues(
   subtitleLang = subtitleLanguage,
   opensubtitlesKey = opensubtitlesApiKey,
   realdebridKey = realdebridKey,
+  torboxKey = torboxKey,
 )
 
 @Composable

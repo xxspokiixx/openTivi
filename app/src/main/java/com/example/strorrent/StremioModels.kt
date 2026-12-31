@@ -125,7 +125,7 @@ data class StremioAddon(
       listOf(TORRENTIO, REAL_DEBRID, SPANISH_STREAMS, ENOROZCO, COMET, JACKETTIO, LATINOBOX, EASTFRAME)
   }
 
-  /** True for addons whose stream endpoint needs a Real-Debrid key configured in Strorrent settings. */
+  /** True for addons whose stream endpoint needs a Real-Debrid or TorBox key configured in Strorrent settings. */
   val needsDebridKey: Boolean
     get() = id == REAL_DEBRID.id || id == COMET.id || id == JACKETTIO.id
 }
