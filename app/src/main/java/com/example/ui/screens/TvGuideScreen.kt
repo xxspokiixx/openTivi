@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -607,13 +608,26 @@ fun TvGuideScreen(
                   }
                   ChannelLogoThumb(logoUrl = channel.logo, title = channel.displayName)
                   if (prefs.showChannelNames) {
+                    val singleLineName = !prefs.twoLineChannelTitles
                     Text(
                       text = channel.displayName,
                       color = if (rowFocused || isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
                       style = MaterialTheme.typography.bodyMedium,
                       maxLines = if (prefs.twoLineChannelTitles) 2 else 1,
+                      softWrap = !singleLineName,
                       overflow = TextOverflow.Ellipsis,
-                      modifier = Modifier.weight(1f),
+                      modifier = Modifier
+                        .weight(1f)
+                        .then(
+                          if (singleLineName) {
+                            Modifier.basicMarquee(
+                              iterations = Int.MAX_VALUE,
+                              initialDelayMillis = 800,
+                              repeatDelayMillis = 1200,
+                              velocity = 40.dp,
+                            )
+                          } else Modifier,
+                        ),
                     )
                   } else {
                     Spacer(Modifier.weight(1f))
@@ -1161,7 +1175,7 @@ private fun ProgramDetailsSummaryCard(
     Column(modifier = infoModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
@@ -1169,7 +1183,16 @@ private fun ProgramDetailsSummaryCard(
           color = palette.accentLight,
           style = MaterialTheme.typography.labelLarge,
           maxLines = 1,
+          softWrap = false,
           overflow = TextOverflow.Ellipsis,
+          modifier = Modifier
+            .weight(1f)
+            .basicMarquee(
+              iterations = Int.MAX_VALUE,
+              initialDelayMillis = 700,
+              repeatDelayMillis = 1200,
+              velocity = 40.dp,
+            ),
         )
         Text(
           text = groupName,
