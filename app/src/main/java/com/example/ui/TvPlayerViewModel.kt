@@ -54,6 +54,7 @@ import com.example.data.repo.SearchResults
 import com.example.player.PlaybackUiState
 import com.example.player.PlayerController
 import com.example.player.TrackOption
+import com.example.player.VodHlsProxy
 import com.example.reminders.RecordingManager
 import com.example.reminders.ReminderBus
 import com.example.reminders.ReminderScheduler
@@ -97,6 +98,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import java.io.File
 
 /** Index of the episode following [currentIndex], or null when the current one is the last. */
@@ -256,6 +258,8 @@ data class TvUiSessionState(
   val currentEpisodeId: Long = -1L,
   val currentSeriesId: Long = -1L,
   val currentRecordingId: Long = -1L,
+  /** Recording row id for an active VOD recording started from the fullscreen player. */
+  val vodRecordingId: Long = -1L,
   // Subtitle lookup context for the current VOD playback (all five VOD sections).
   val subtitleVideoKey: String = "",
   val subtitleTitle: String = "",
@@ -337,11 +341,29 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  /** Retries a DB write while a long catalog sync holds Room's single writer connection. */
+  private suspend fun <T> dbRetry(block: suspend () -> T): T {
+    var last: Throwable? = null
+    repeat(3) { attempt ->
+      try {
+        return block()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        last = e
+        Log.w("TvPlayerViewModel", "db busy (attempt ${attempt + 1}): ${e.message}")
+        if (attempt < 2) delay(1500)
+      }
+    }
+    throw last ?: IllegalStateException("DB write failed")
+  }
+
   val prefsRepo = PreferencesRepository(application)
   val playlistRepo = PlaylistRepository(application, db, prefsRepo)
   val playerController = PlayerController(application)
   private val reminderScheduler = ReminderScheduler(application)
   private val recordingManager = RecordingManager(application, db, prefsRepo)
+  private var vodRecordingPath: String = ""
   private val updateChecker = UpdateChecker()
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
@@ -757,6 +779,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playChannel(channel: ChannelEntity, goFullscreen: Boolean = false) {
+    finishVodRecording()
     val prefs = prefsRepo.current
     if (channel.isBlocked && prefs.parentalEnabled && !sessionState.value.isSessionPinUnlocked) {
       sessionState.update { it.copy(pendingBlockedChannel = channel) }
@@ -895,6 +918,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun playMovie(movie: MovieEntity, resume: Boolean) {
     viewModelScope.launch {
+    finishVodRecording()
     val prefs = prefsRepo.current
     val fullUrl = withContext(Dispatchers.IO) { db.vodDao().getMovieUrlById(movie.id) } ?: movie.url
     if (prefs.useExternalPlayer) {
@@ -903,6 +927,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
       return@launch
     }
+    val playUrl = vodPlaybackUrl(fullUrl)
     val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
     clearSeriesQueues()
     xugarShowName = movie.name
@@ -914,7 +939,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         isFullscreen = true,
         isStrorrentPlayback = false,
         currentVodTitle = movie.name,
-        currentVodUrl = fullUrl,
+        currentVodUrl = playUrl,
         currentMovieId = movie.id,
         currentEpisodeId = -1L,
         subtitleVideoKey = "xtream:movie:${movie.id}",
@@ -934,7 +959,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         nextUpShowName = movie.name,
       )
     }
-    playerController.playMedia(fullUrl, movie.name, prefs, startMs)
+    playerController.playMedia(playUrl, movie.name, prefs, startMs)
     }
   }
 
@@ -952,6 +977,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     subtitleYear: String = "",
     subtitleSeason: Int = 0,
   ) {
+    finishVodRecording()
     activeXtreamSeries = null
     xugarSeriesId = seriesId
     xugarEpisodes = episodes
@@ -965,6 +991,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val prefs = prefsRepo.current
     strorrentPlayback = null
     strorrentPriorityJob?.cancel()
+    val playUrl = vodPlaybackUrl(url)
     val next = nextEpisodeIndex(episodes, episodeIndex)?.let { episodes.getOrNull(it) }
     val isSeries = episodes.isNotEmpty()
     val epNumber = if (isSeries) episodes.getOrNull(episodeIndex)?.number ?: 0 else 0
@@ -974,7 +1001,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         isFullscreen = true,
         isStrorrentPlayback = false,
         currentVodTitle = title,
-        currentVodUrl = url,
+        currentVodUrl = playUrl,
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         subtitleVideoKey = if (isSeries) "xugar:$seriesId:$subtitleSeason:$epNumber" else "xugar:$title",
@@ -999,8 +1026,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
     // Torrent files are sparse while libtorrent fills them; ExoPlayer's Matroska extractor
     // chokes on the zero-filled holes, mpv reads them as they arrive.
-    val enginePrefs = if (url.startsWith("file://")) prefs.copy(playerEngine = PlayerEngine.MPVRX) else prefs
-    playerController.playMedia(url, title, enginePrefs)
+    val enginePrefs = if (playUrl.startsWith("file://")) prefs.copy(playerEngine = PlayerEngine.MPVRX) else prefs
+    playerController.playMedia(playUrl, title, enginePrefs)
   }
 
   /** Plays a resolved Stremio stream and remembers the series episode order for auto-advance. */
@@ -1013,6 +1040,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     torboxKey: String,
     stream: StremioStream,
   ) {
+    finishVodRecording()
     strorrentQueue = StrorrentQueue(
       meta = meta,
       episodes = episodes,
@@ -1076,13 +1104,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       return
     }
     val currentEpisode = sp.episodes.getOrNull(sp.episodeIndex)
+    val playUrl = vodPlaybackUrl(sp.url)
     sessionState.update {
       it.copy(
         isVodFullscreen = true,
         isFullscreen = true,
         isStrorrentPlayback = true,
         currentVodTitle = sp.title,
-        currentVodUrl = sp.url,
+        currentVodUrl = playUrl,
         currentMovieId = -1L,
         currentEpisodeId = -1L,
         currentSeriesId = -1L,
@@ -1113,7 +1142,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         nextUpShowName = sp.meta.name,
       )
     }
-    strorrentEngine.play(sp.url, sp.title, engine, startMs)
+    strorrentEngine.play(playUrl, sp.title, engine, startMs)
     strorrentEngine.setSubtitleDelayMs(strorrentPrefs.subtitleOffsetMs(sp.videoId))
     startStrorrentPositionPriorityJob()
   }
@@ -1224,6 +1253,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
     viewModelScope.launch {
+    finishVodRecording()
     val prefs = prefsRepo.current
     clearSeriesQueues()
     activeXtreamSeries = series
@@ -1234,6 +1264,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       val next = if (idx >= 0) nextEpisodeIndex(eps, idx)?.let { eps[it] } else null
       url to next
     }
+    val playUrl = vodPlaybackUrl(fullUrl)
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
     sessionState.update {
@@ -1243,7 +1274,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         isFullscreen = true,
         isStrorrentPlayback = false,
         currentVodTitle = title,
-        currentVodUrl = fullUrl,
+        currentVodUrl = playUrl,
         currentMovieId = -1L,
         currentSeriesId = series.id,
         currentEpisodeId = episode.id,
@@ -1266,7 +1297,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         introSkipped = false,
       )
     }
-    playerController.playMedia(fullUrl, title, prefs, startMs)
+    playerController.playMedia(playUrl, title, prefs, startMs)
     withContext(Dispatchers.IO) {
       runCatching { db.vodDao().updateSeriesLastEpisode(series.id, episode.id, System.currentTimeMillis()) }
         .onFailure { Log.w("TvPlayerViewModel", "db write skipped: ${it.message}") }
@@ -1399,6 +1430,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun exitVodPlayback() {
+    finishVodRecording()
     strorrentPlayback?.let { sp ->
       val progress = playerController.progress.value
       if (progress.positionMs > 0L || progress.durationMs > 0L) {
@@ -2165,14 +2197,151 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun stopOrDeleteRecording(rec: RecordingEntity) {
     if (rec.status == "RECORDING" || rec.status == "SCHEDULED") {
-      recordingManager.stopRecording(rec.id)
-      showStatus("Recording stopped")
+      if (rec.id == sessionState.value.vodRecordingId) {
+        stopVodRecording()
+      } else {
+        recordingManager.stopRecording(rec.id)
+        showStatus("Recording stopped")
+      }
     } else {
       launchDbWrite { db.userActivityDao().deleteRecording(rec.id) }
     }
   }
 
+  private fun isHlsUrl(url: String): Boolean {
+    val path = url.substringBefore('?').substringBefore('#')
+    return path.endsWith(".m3u8", ignoreCase = true)
+  }
+
+  /** Routes VOD HLS playback through the loopback proxy so a recording can tee the segments. */
+  private fun vodPlaybackUrl(url: String): String {
+    return if (url.startsWith("http", ignoreCase = true) && isHlsUrl(url)) {
+      runCatching { VodHlsProxy.start(url) }.getOrDefault(url)
+    } else {
+      url
+    }
+  }
+
+  private fun vodSectionLabel(): String = when (sessionState.value.section) {
+    MainSection.VODXUGAR -> "Movies XuGar"
+    MainSection.SERIESXUGAR -> "Series XuGar"
+    MainSection.MOVIES -> "Movies"
+    MainSection.SHOWS -> "Shows"
+    MainSection.STRORRENT -> "Strorrent"
+    else -> "VOD"
+  }
+
+  /** Record button in the VOD fullscreen controls. */
+  fun startVodRecording() {
+    val state = sessionState.value
+    if (!state.isVodFullscreen) return
+    val playUrl = state.currentVodUrl
+    if (playUrl.isBlank()) {
+      showStatus("Nothing to record")
+      return
+    }
+    if (playUrl.startsWith("file://")) {
+      showStatus("Recording is not available for torrent playback")
+      return
+    }
+    val proxied = VodHlsProxy.isProxyUrl(playUrl)
+    if (!proxied && (!playUrl.startsWith("http", ignoreCase = true) || isHlsUrl(playUrl))) {
+      showStatus("Recording is not available for this stream")
+      return
+    }
+    val title = state.currentVodTitle.ifBlank { "Recording" }
+    val sectionLabel = vodSectionLabel()
+    val nowSec = System.currentTimeMillis() / 1000L
+    viewModelScope.launch {
+      runCatching {
+        val entity = RecordingEntity(
+          channelId = 0L,
+          channelName = sectionLabel,
+          programTitle = title,
+          streamUrl = if (proxied) VodHlsProxy.upstreamFor(playUrl) else playUrl,
+          startSeconds = nowSec,
+          stopSeconds = Long.MAX_VALUE,
+          status = if (proxied) "RECORDING" else "SCHEDULED",
+        )
+        val id = dbRetry { db.userActivityDao().insertRecording(entity) }
+        val inserted = entity.copy(id = id)
+        if (proxied) {
+          val output = recordingManager.openOutput(inserted, "ts")
+          if (output == null) {
+            runCatching {
+              db.userActivityDao().updateRecording(
+                inserted.copy(status = "FAILED", failureReason = "Cannot create output file"),
+              )
+            }
+            showStatus("Could not start recording")
+            return@runCatching
+          }
+          vodRecordingPath = output.path
+          VodHlsProxy.setRecording(output.stream)
+          sessionState.update { it.copy(vodRecordingId = id) }
+          showStatus("Recording started")
+          runCatching { dbRetry { db.userActivityDao().updateRecordingStatus(id, "RECORDING", output.path) } }
+        } else {
+          recordingManager.startOrScheduleRecording(inserted)
+          sessionState.update { it.copy(vodRecordingId = id) }
+          showStatus("Recording started")
+        }
+      }.onFailure {
+        Log.e("TvPlayerViewModel", "start VOD recording failed", it)
+        showStatus("Could not start recording")
+      }
+    }
+  }
+
+  fun stopVodRecording() {
+    val state = sessionState.value
+    val id = state.vodRecordingId
+    if (id <= 0L) return
+    val sink = VodHlsProxy.clearRecording()
+    if (sink != null) {
+      val path = vodRecordingPath
+      runCatching { sink.close() }
+      vodRecordingPath = ""
+      viewModelScope.launch {
+        runCatching {
+          val hasData = path.isNotBlank() &&
+            (path.startsWith("content://") || File(path).length() > 0L)
+          dbRetry { db.userActivityDao().updateRecordingStatus(id, if (hasData) "COMPLETED" else "FAILED", path) }
+        }
+      }
+    } else {
+      recordingManager.stopRecording(id)
+    }
+    sessionState.update { it.copy(vodRecordingId = -1L) }
+    showStatus("Recording stopped")
+  }
+
+  /** Finalizes any active VOD recording and tears down the HLS proxy when playback ends or changes. */
+  private fun finishVodRecording() {
+    val id = sessionState.value.vodRecordingId
+    val sink = VodHlsProxy.clearRecording()
+    if (sink != null) {
+      val path = vodRecordingPath
+      runCatching { sink.close() }
+      vodRecordingPath = ""
+      if (id > 0L) {
+        viewModelScope.launch {
+          runCatching {
+            val hasData = path.isNotBlank() &&
+              (path.startsWith("content://") || File(path).length() > 0L)
+            dbRetry { db.userActivityDao().updateRecordingStatus(id, if (hasData) "COMPLETED" else "FAILED", path) }
+          }
+        }
+      }
+    } else if (id > 0L) {
+      recordingManager.stopRecording(id)
+    }
+    if (id > 0L) sessionState.update { it.copy(vodRecordingId = -1L) }
+    VodHlsProxy.stop()
+  }
+
   fun playRecording(rec: RecordingEntity) {
+    finishVodRecording()
     val file = File(rec.filePath)
     if (rec.filePath.isBlank() || !file.exists()) {
       showStatus("Recording file unavailable")
@@ -2184,6 +2353,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         isFullscreen = true,
         isStrorrentPlayback = false,
         currentVodTitle = rec.programTitle,
+        currentVodUrl = "",
         currentRecordingId = rec.id,
         currentMovieId = -1L,
         currentEpisodeId = -1L,

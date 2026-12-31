@@ -21,7 +21,8 @@ fun TvPlayerScreenState.excludingMihogar(): TvPlayerScreenState {
     seriesCategories = seriesCategories.filter { it.id in seriesCatIds },
     series = series.filter { it.playlistId !in excluded && it.categoryId in seriesCatIds },
     history = history.filter { it.channelId in channelIds },
-    recordings = recordings.filter { it.channelId in channelIds },
+    // channelId 0 marks VOD recordings (no live channel), keep them in every scope.
+    recordings = recordings.filter { it.channelId == 0L || it.channelId in channelIds },
     reminders = reminders.filter { it.channelId in channelIds },
   )
 }
@@ -67,7 +68,8 @@ fun TvPlayerScreenState.onlyMihogar(): TvPlayerScreenState {
     seriesCategories = seriesCategories.filter { it.id in seriesCatIds },
     series = series.filter { it.playlistId in included && it.categoryId in seriesCatIds },
     history = history.filter { it.channelId in channelIds },
-    recordings = recordings.filter { it.channelId in channelIds },
+    // channelId 0 marks VOD recordings (no live channel), keep them in every scope.
+    recordings = recordings.filter { it.channelId == 0L || it.channelId in channelIds },
     reminders = reminders.filter { it.channelId in channelIds },
   )
 }

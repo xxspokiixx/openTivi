@@ -16,12 +16,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.Request
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+
+data class RecordingOutput(val path: String, val stream: OutputStream)
 
 class RecordingManager(
   private val context: Context,
@@ -31,6 +36,45 @@ class RecordingManager(
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val okHttp = XtreamApiClient.defaultClient()
   private val activeJobs = ConcurrentHashMap<Long, Job>()
+  private val activeCalls = ConcurrentHashMap<Long, Call>()
+
+  /** Creates the destination file/stream for a recording (custom folder or app recordings dir). */
+  fun openOutput(recording: RecordingEntity, extension: String): RecordingOutput? {
+    val safeName = recording.programTitle
+      .replace(Regex("[^A-Za-z0-9_.-]"), "_")
+      .take(40)
+      .ifBlank { "recording_${recording.id}" }
+    val fileName = "${safeName}_${recording.id}.$extension"
+    val mime = when (extension.lowercase()) {
+      "mkv" -> "video/x-matroska"
+      "mp4", "m4v" -> "video/mp4"
+      "webm" -> "video/webm"
+      else -> "video/mp2t"
+    }
+    val customFolderUri = prefs.current.recordingsFolder
+    return if (customFolderUri.startsWith("content://")) {
+      val dir = DocumentFile.fromTreeUri(context, Uri.parse(customFolderUri))
+      val doc = dir?.createFile(mime, fileName)
+      val stream = doc?.uri?.let { context.contentResolver.openOutputStream(it) }
+      if (doc == null || stream == null) null
+      else RecordingOutput(doc.uri.toString(), stream)
+    } else {
+      val folder = if (customFolderUri.isNotBlank()) {
+        File(customFolderUri).apply { mkdirs() }
+      } else {
+        File(context.filesDir, "recordings").apply { mkdirs() }
+      }
+      val file = File(folder, fileName)
+      runCatching { RecordingOutput(file.absolutePath, file.outputStream()) }.getOrNull()
+    }
+  }
+
+  /** Picks a file extension for a VOD recording from the URL path (container sniffing is done by the player). */
+  internal fun vodExtensionFor(url: String): String {
+    val path = url.substringBefore('?').substringBefore('#')
+    val ext = path.substringAfterLast('.', "").lowercase()
+    return if (ext in setOf("mkv", "mp4", "m4v", "ts", "mov", "avi", "webm", "mpg", "mpeg")) ext else "mp4"
+  }
 
   fun startOrScheduleRecording(recording: RecordingEntity) {
     val nowSec = System.currentTimeMillis() / 1000L
@@ -64,37 +108,21 @@ class RecordingManager(
 
   fun startImmediateCapture(recording: RecordingEntity) {
     if (activeJobs.containsKey(recording.id)) return
+    // VOD recordings use Long.MAX_VALUE as "record until EOF (or user stop)".
+    val untilEof = recording.stopSeconds >= Long.MAX_VALUE / 2
     val job = scope.launch {
       var outStream: OutputStream? = null
       var outPath = ""
       val nowSec = System.currentTimeMillis() / 1000L
       try {
-        val safeName = recording.programTitle
-          .replace(Regex("[^A-Za-z0-9_.-]"), "_")
-          .take(40)
-          .ifBlank { "recording_${recording.id}" }
-        val fileName = "${safeName}_${recording.id}.ts"
-        val customFolderUri = prefs.current.recordingsFolder
-        outStream = if (customFolderUri.startsWith("content://")) {
-          val dir = DocumentFile.fromTreeUri(context, Uri.parse(customFolderUri))
-          val doc = dir?.createFile("video/mp2t", fileName)
-          outPath = doc?.uri?.toString().orEmpty()
-          doc?.uri?.let { context.contentResolver.openOutputStream(it) }
-        } else {
-          val folder = if (customFolderUri.isNotBlank()) {
-            File(customFolderUri).apply { mkdirs() }
-          } else {
-            File(context.filesDir, "recordings").apply { mkdirs() }
-          }
-          val file = File(folder, fileName)
-          outPath = file.absolutePath
-          file.outputStream()
-        }
-
-        if (outStream == null) {
+        val extension = if (untilEof) vodExtensionFor(recording.streamUrl) else "ts"
+        val output = openOutput(recording, extension)
+        if (output == null) {
           failRecording(recording.id, "Cannot create output file")
           return@launch
         }
+        outStream = output.stream
+        outPath = output.path
 
         db.userActivityDao().updateRecordingStatus(recording.id, "RECORDING", outPath)
 
@@ -103,7 +131,9 @@ class RecordingManager(
           if (ua.isNotBlank()) header("User-Agent", ua)
         }.build()
 
-        okHttp.newCall(req).execute().use { resp ->
+        val call = okHttp.newCall(req)
+        activeCalls[recording.id] = call
+        call.execute().use { resp ->
           if (!resp.isSuccessful) {
             failRecording(recording.id, "HTTP ${resp.code}")
             return@launch
@@ -113,30 +143,36 @@ class RecordingManager(
             return@launch
           }
           val buffer = ByteArray(16 * 1024)
-          val stopMs = recording.stopSeconds * 1000L
+          val stopMs = if (untilEof) Long.MAX_VALUE else recording.stopSeconds * 1000L
           // "Save catch-up": an archive recording started in the past ends at EOF or program length,
           // not when the wall clock passes an already elapsed stop time.
-          val isCatchup = recording.startSeconds < nowSec - 60L
+          val isCatchup = !untilEof && recording.startSeconds < nowSec - 60L
           val catchupLengthMs = (recording.stopSeconds - recording.startSeconds).coerceAtLeast(60L) * 1000L
           val startedWallMs = System.currentTimeMillis()
-          while (true) {
-            if (isCatchup) {
+          while (currentCoroutineContext().isActive) {
+            if (untilEof) {
+              // Download until the stream ends or the user stops it.
+            } else if (isCatchup) {
               if (System.currentTimeMillis() - startedWallMs >= catchupLengthMs) break
             } else if (System.currentTimeMillis() >= stopMs) break
             val read = input.read(buffer)
             if (read == -1) break
-            outStream.write(buffer, 0, read)
+            outStream?.write(buffer, 0, read)
           }
         }
         db.userActivityDao().updateRecordingStatus(recording.id, "COMPLETED", outPath)
         if (recording.repeatDaily) scheduleNextDaily(recording)
       } catch (e: Exception) {
-        val current = db.userActivityDao().getRecording(recording.id)
-        if (current?.status == "RECORDING") {
-          failRecording(recording.id, e.message ?: "Stream interrupted")
+        // A user stop cancels the call/job; only a failure while still active is a real error.
+        if (currentCoroutineContext().isActive) {
+          val current = db.userActivityDao().getRecording(recording.id)
+          if (current?.status == "RECORDING") {
+            failRecording(recording.id, e.message ?: "Stream interrupted")
+          }
         }
       } finally {
         runCatching { outStream?.close() }
+        activeCalls.remove(recording.id)
         activeJobs.remove(recording.id)
       }
     }
@@ -144,6 +180,7 @@ class RecordingManager(
   }
 
   fun stopRecording(recordingId: Long) {
+    activeCalls.remove(recordingId)?.cancel()
     activeJobs.remove(recordingId)?.cancel()
     scope.launch {
       val rec = db.userActivityDao().getRecording(recordingId)

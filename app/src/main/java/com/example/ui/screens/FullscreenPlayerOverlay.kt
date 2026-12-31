@@ -268,6 +268,9 @@ fun FullscreenPlayerOverlay(
       (rec.status == "RECORDING" || rec.status == "SCHEDULED") &&
       (activeProgram == null || rec.programTitle == activeProgram.title)
   }
+  val activeVodRecording = if (session.isVodFullscreen && session.vodRecordingId > 0L) {
+    uiState.recordings.firstOrNull { it.id == session.vodRecordingId && it.status == "RECORDING" }
+  } else null
   val groupName = playingChannel?.let { ch ->
     uiState.groups.find { it.id == ch.groupId }?.let { it.customName ?: it.name }
   }.orEmpty()
@@ -666,6 +669,26 @@ fun FullscreenPlayerOverlay(
                   modifier = Modifier.testTag("player_strorrent_subtitles_button"),
                 ) {
                   Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color.White)
+                }
+                if (session.currentRecordingId <= 0L) {
+                  PlaybackControlButton(
+                    onClick = {
+                      if (activeVodRecording != null) viewModel.stopVodRecording()
+                      else viewModel.startVodRecording()
+                      interactionNonce++
+                    },
+                    contentDescription = stringResource(
+                      if (activeVodRecording != null) R.string.stop_recording else R.string.record,
+                    ),
+                    label = if (activeVodRecording != null) "Stop rec" else "Record",
+                    modifier = Modifier.testTag("player_vod_record_button"),
+                  ) {
+                    Icon(
+                      imageVector = if (activeVodRecording != null) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                      contentDescription = null,
+                      tint = palette.danger,
+                    )
+                  }
                 }
               }
               PlaybackControlButton(onClick = { modal = FullscreenModal.DISPLAY_MODE }, contentDescription = stringResource(R.string.display_mode), label = "Display") {
