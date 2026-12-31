@@ -30,6 +30,8 @@ data class TvPalette(
   val selectionColor: Color = SelectedHighlight,
   val isWhiteSelectionColor: Boolean = true,
   val focusHighlight: Color = Color.White,
+  val focusRing: Color = Color.White,
+  val onAccent: Color = Color.White,
   val selectedItemText: Color = Color(0xFF131619),
   val activeProgramBg: Color = ActiveProgramBg,
   val activeDateText: Color = ActiveDateAccent,
@@ -49,8 +51,11 @@ data class TvPalette(
 val LocalTvPalette = staticCompositionLocalOf { TvPalette() }
 
 /** High-contrast TV focus ring; static so reduced-motion settings need no special path. */
-fun Modifier.tvFocusRing(focused: Boolean, corner: Dp = 8.dp): Modifier =
-  this.then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(corner)) else Modifier)
+@Composable
+fun Modifier.tvFocusRing(focused: Boolean, corner: Dp = 8.dp): Modifier {
+  val ringColor = LocalTvPalette.current.focusRing
+  return this.then(if (focused) Modifier.border(3.dp, ringColor, RoundedCornerShape(corner)) else Modifier)
+}
 
 /** DPAD OK/ENTER activation; must precede focusable() in the modifier chain on TVs. */
 fun Modifier.tvDpadActivate(focused: Boolean, onClick: () -> Unit): Modifier =
@@ -76,24 +81,41 @@ private val TvShapes = Shapes(
   extraLarge = RoundedCornerShape(16.dp),
 )
 
+/** Effective typography scale: explicit percentage when set (60..200), else the legacy preset. */
+fun tvFontSizeScale(fontSizeOption: String, fontScalePct: Int = 0): Float {
+  if (fontScalePct in 60..200) return fontScalePct / 100f
+  return when (fontSizeOption) {
+    "small" -> 0.88f
+    "large" -> 1.14f
+    "very_large" -> 1.28f
+    else -> 1.0f
+  }
+}
+
 @Composable
 fun TiviPlayerTheme(
   backgroundSchemeId: String = "dark",
   accentSchemeId: String = "burnt",
   fontSizeOption: String = "medium",
   uiTransparencyPct: Int = 0,
+  focusColorId: String = "scheme",
+  textColorId: String = "white",
+  fontScalePct: Int = 0,
   content: @Composable () -> Unit,
 ) {
   val bg = TvBackgroundSchemes.find { it.id == backgroundSchemeId } ?: TvBackgroundSchemes.first()
   val accent = TvAccentSchemes.find { it.id == accentSchemeId } ?: TvAccentSchemes.first()
+  val textScheme = TvTextColorSchemes.find { it.id == textColorId } ?: TvTextColorSchemes.first()
+  val focusColor = resolveTvFocusColor(focusColorId, accent, bg)
+  val textPrimary = textScheme.color
+  val textSecondary = textPrimary.copy(alpha = TextSecondary.alpha)
+  val textDisabled = textPrimary.copy(alpha = TextDisabled.alpha)
+  val selectedItemText = tvReadableTextOn(focusColor)
+  val focusRing = if (focusColorId == "scheme") Color.White else focusColor
+  val onAccent = tvReadableTextOn(accent.primary)
 
   val alpha = ((100 - uiTransparencyPct.coerceIn(0, 75)) / 100f).coerceIn(0.55f, 1f)
-  val scale = when (fontSizeOption) {
-    "small" -> 0.88f
-    "large" -> 1.14f
-    "very_large" -> 1.28f
-    else -> 1.0f
-  }
+  val scale = tvFontSizeScale(fontSizeOption, fontScalePct)
 
   val palette = TvPalette(
     windowBg = bg.windowBg,
@@ -103,25 +125,32 @@ fun TiviPlayerTheme(
     accentLight = accent.light,
     accentTranslucent = accent.translucent,
     activeDateText = accent.light,
-    selectedItemBg = bg.selectionColor,
-    selectionColor = bg.selectionColor,
-    isWhiteSelectionColor = bg.isWhiteSelectionColor,
+    selectedItemBg = focusColor,
+    selectionColor = focusColor,
+    isWhiteSelectionColor = selectedItemText == SelectedItemTextDark,
+    focusHighlight = focusColor,
+    focusRing = focusRing,
+    onAccent = onAccent,
+    selectedItemText = selectedItemText,
+    textPrimary = textPrimary,
+    textSecondary = textSecondary,
+    textDisabled = textDisabled,
     panelAlpha = alpha,
   )
 
   val colorScheme = darkColorScheme(
     primary = accent.primary,
-    onPrimary = Color.White,
+    onPrimary = onAccent,
     primaryContainer = bg.surfaceHeader,
     onPrimaryContainer = accent.light,
     secondary = accent.light,
-    onSecondary = Color.Black,
+    onSecondary = tvReadableTextOn(accent.light),
     background = VideoBlack,
-    onBackground = TextPrimary,
+    onBackground = textPrimary,
     surface = bg.primaryDark,
-    onSurface = TextPrimary,
+    onSurface = textPrimary,
     surfaceVariant = bg.surfaceHeader,
-    onSurfaceVariant = TextSecondary,
+    onSurfaceVariant = textSecondary,
     error = DangerRed,
     onError = Color.White,
     outline = DividerWhite18,

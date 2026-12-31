@@ -87,9 +87,12 @@ data class AppPreferences(
   // Appearance & Guide
   val colorBackgroundId: String = "dark",
   val colorAccentId: String = "burnt",
+  val focusColorId: String = "scheme",
+  val textColorId: String = "white",
   val fontSize: String = "medium",
   val language: String = "system",
   val uiTransparencyPct: Int = 0,
+  val fontScalePct: Int = 0,
   val showAllChannels: Boolean = true,
   val showAllPlaylists: Boolean = true,
   val showFavorites: Boolean = true,

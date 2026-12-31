@@ -148,7 +148,7 @@ private fun UpNextActionButton(
       .clip(RoundedCornerShape(21.dp))
       .background(
         when {
-          focused -> palette.accentLight
+          focused -> palette.accent
           primary -> palette.accent
           else -> Color.Black.copy(alpha = 0.65f)
         },
@@ -165,6 +165,6 @@ private fun UpNextActionButton(
       .testTag(tag),
     contentAlignment = Alignment.Center,
   ) {
-    Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
+    Icon(icon, contentDescription = label, tint = if (focused || primary) palette.onAccent else Color.White, modifier = Modifier.size(22.dp))
   }
 }

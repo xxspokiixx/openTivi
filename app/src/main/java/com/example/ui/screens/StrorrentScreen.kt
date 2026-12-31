@@ -974,7 +974,16 @@ private fun StremioCard(item: StremioMeta, onClick: () -> Unit, modifier: Modifi
       )
     }
     Spacer(Modifier.height(6.dp))
-    Text(item.name, color = palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Text(item.year, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+    Text(
+      item.name,
+      color = if (focused) palette.selectedItemText else palette.textPrimary,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      item.year,
+      color = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary,
+      style = MaterialTheme.typography.bodySmall,
+    )
   }
 }

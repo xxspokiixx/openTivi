@@ -983,9 +983,21 @@ private fun VodPosterCard(
         }
       }
       Column(modifier = Modifier.padding(if (compact) 6.dp else 10.dp)) {
-        Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+          title,
+          color = if (focused) palette.selectedItemText else palette.textPrimary,
+          style = MaterialTheme.typography.bodyMedium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
         if (subtitle.isNotBlank()) {
-          Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(
+            subtitle,
+            color = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
     }

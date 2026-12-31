@@ -20,4 +20,11 @@ class AppearanceSpecTest {
   @Test fun `screen margins default to zero`() {
     assertEquals(0, AppPreferences().screenMarginsPerMille)
   }
+
+  @Test fun `new ui customization defaults preserve current look`() {
+    val prefs = AppPreferences()
+    assertEquals("scheme", prefs.focusColorId)
+    assertEquals("white", prefs.textColorId)
+    assertEquals(0, prefs.fontScalePct)
+  }
 }

@@ -130,7 +130,7 @@ fun TvNavigationRail(
           .fillMaxWidth()
           .minimumInteractiveComponentSize()
           .clip(RoundedCornerShape(8.dp))
-          .background(if (brandFocused) palette.selectedItemBg else Color.Transparent)
+          .background(if (brandFocused) palette.focusHighlight else Color.Transparent)
           .tvDpadActivate(brandFocused, onToggleExpand)
           .tvFocusRing(brandFocused)
           .onFocusChanged { brandFocused = it.isFocused }
@@ -153,7 +153,7 @@ fun TvNavigationRail(
           Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
             contentDescription = stringResource(R.string.nav_collapse),
-            tint = palette.textSecondary,
+            tint = if (brandFocused) palette.selectedItemText else palette.textSecondary,
           )
         } else {
           Image(
@@ -267,7 +267,7 @@ fun TvNavigationRail(
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (arrowFocused) palette.selectedItemBg else Color.Transparent)
+            .background(if (arrowFocused) palette.focusHighlight else Color.Transparent)
             .tvDpadActivate(arrowFocused, onToggleExpand)
             .tvFocusRing(arrowFocused)
             .onFocusChanged { arrowFocused = it.isFocused }
@@ -310,8 +310,8 @@ private fun NavRailItem(
 ) {
   val palette = LocalTvPalette.current
   var isFocused by remember { mutableStateOf(false) }
-  val bg = if (isFocused) palette.panelHeaderBg else if (selected) palette.selectedItemBg else Color.Transparent
-  val fg = if (isFocused || selected) Color.White else palette.textSecondary
+  val bg = if (isFocused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
+  val fg = if (isFocused || selected) palette.selectedItemText else palette.textSecondary
 
   Row(
     modifier = Modifier
@@ -371,9 +371,9 @@ fun TvSelectableRow(
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
   val highlighted = selected || focused
-  val bg = if (focused) palette.panelHeaderBg else if (selected) palette.selectedItemBg else Color.Transparent
-  val primaryText = if (focused || selected) Color.White else palette.textPrimary
-  val secondaryText = if (focused || selected) Color.White.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.focusHighlight else if (selected) palette.selectedItemBg else Color.Transparent
+  val primaryText = if (highlighted) palette.selectedItemText else palette.textPrimary
+  val secondaryText = if (highlighted) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = modifier
@@ -381,7 +381,7 @@ fun TvSelectableRow(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
+      .then(if (focused) Modifier.border(3.dp, palette.focusRing, RoundedCornerShape(6.dp)) else Modifier)
       .onPreviewKeyEvent { event ->
         val native = event.nativeKeyEvent
         if (focused && native.keyCode in setOf(
@@ -456,9 +456,9 @@ fun TvSwitchRow(
   ) return
   val palette = LocalTvPalette.current
   var focused by remember { mutableStateOf(false) }
-  val bg = if (focused) palette.panelHeaderBg else Color.Transparent
-  val primaryText = if (focused) Color.White else palette.textPrimary
-  val secondaryText = if (focused) Color.White.copy(alpha = 0.72f) else palette.textSecondary
+  val bg = if (focused) palette.focusHighlight else Color.Transparent
+  val primaryText = if (focused) palette.selectedItemText else palette.textPrimary
+  val secondaryText = if (focused) palette.selectedItemText.copy(alpha = 0.72f) else palette.textSecondary
 
   Row(
     modifier = modifier
@@ -466,7 +466,7 @@ fun TvSwitchRow(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(6.dp))
       .background(bg)
-      .then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
+      .then(if (focused) Modifier.border(3.dp, palette.focusRing, RoundedCornerShape(6.dp)) else Modifier)
       .onPreviewKeyEvent { event ->
         val native = event.nativeKeyEvent
         if (focused && native.keyCode in setOf(

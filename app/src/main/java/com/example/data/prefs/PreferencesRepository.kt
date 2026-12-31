@@ -21,9 +21,12 @@ class PreferencesRepository(context: Context) {
     AppPreferences(
       colorBackgroundId = prefs.getString(KEY_COLOR_BG, "dark") ?: "dark",
       colorAccentId = prefs.getString(KEY_COLOR_ACCENT, "burnt") ?: "burnt",
+      focusColorId = prefs.getString(KEY_FOCUS_COLOR, "scheme") ?: "scheme",
+      textColorId = prefs.getString(KEY_TEXT_COLOR, "white") ?: "white",
       fontSize = prefs.getString(KEY_FONT_SIZE, "medium") ?: "medium",
       language = prefs.getString(KEY_LANGUAGE, "system") ?: "system",
       uiTransparencyPct = prefs.getInt(KEY_UI_TRANSPARENCY, 0),
+      fontScalePct = prefs.getInt(KEY_FONT_SCALE, 0),
       showAllChannels = prefs.getBoolean("showAllChannels", true),
       showAllPlaylists = prefs.getBoolean("showAllPlaylists", true),
       showFavorites = prefs.getBoolean("showFavorites", true),
@@ -161,6 +164,9 @@ class PreferencesRepository(context: Context) {
       "fontSize" -> _state.value.copy(fontSize = prefs.getString(key, "medium") ?: "medium")
       "colorBackgroundId" -> _state.value.copy(colorBackgroundId = prefs.getString(key, "dark") ?: "dark")
       KEY_COLOR_ACCENT -> _state.value.copy(colorAccentId = prefs.getString(key, "burnt") ?: "burnt")
+      KEY_FOCUS_COLOR -> _state.value.copy(focusColorId = prefs.getString(key, "scheme") ?: "scheme")
+      KEY_TEXT_COLOR -> _state.value.copy(textColorId = prefs.getString(key, "white") ?: "white")
+      KEY_FONT_SCALE -> _state.value.copy(fontScalePct = prefs.getInt(key, 0))
       "language" -> _state.value.copy(language = prefs.getString(key, "system") ?: "system")
       "autoPlayNextEpisode" -> _state.value.copy(autoPlayNextEpisode = prefs.getBoolean(key, true))
       "videoInMotion" -> _state.value.copy(videoInMotion = prefs.getBoolean(key, false))
@@ -327,6 +333,9 @@ class PreferencesRepository(context: Context) {
     const val PREFS_NAME = "ar.tvplayer.tv_preferences"
     const val KEY_COLOR_BG = "colorBackgroundId"
     const val KEY_COLOR_ACCENT = "colorAccentId"
+    const val KEY_FOCUS_COLOR = "focusColorId"
+    const val KEY_TEXT_COLOR = "textColorId"
+    const val KEY_FONT_SCALE = "fontScalePct"
     const val KEY_FONT_SIZE = "fontSize"
     const val KEY_LANGUAGE = "language"
     const val KEY_UI_TRANSPARENCY = "uiTransparencyPct"

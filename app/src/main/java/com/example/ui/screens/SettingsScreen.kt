@@ -116,7 +116,9 @@ import kotlinx.coroutines.delay
 import com.example.ui.theme.FormFactor
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.rememberFormFactor
+import com.example.ui.theme.tvFontSizeScale
 import com.example.ui.trackTextInput
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsDrawerOverlay(
@@ -456,10 +458,19 @@ fun SettingsDrawerOverlay(
               TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme") {
                 showThemePicker = true
               }
-              TvSelectableRow(stringResource(R.string.font_size), valueText = prefs.fontSize, tag = "app_font") {
-                val opts = listOf("small", "medium", "large", "very_large")
-                val next = opts[(opts.indexOf(prefs.fontSize) + 1) % opts.size]
-                prefsRepo.setString("fontSize", next)
+              Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val fontPct = (tvFontSizeScale(prefs.fontSize, prefs.fontScalePct) * 100).roundToInt()
+                Text("${stringResource(R.string.font_size)}: $fontPct%", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                var fontDraft by remember(prefs.fontScalePct) { mutableStateOf(fontPct.toFloat()) }
+                Slider(
+                  value = fontDraft,
+                  onValueChange = { fontDraft = it },
+                  onValueChangeFinished = { prefsRepo.setInt("fontScalePct", fontDraft.roundToInt()) },
+                  valueRange = 75f..150f,
+                  steps = 14,
+                  colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
+                  modifier = Modifier.testTag("app_font"),
+                )
               }
               Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("${stringResource(R.string.ui_transparency)}: ${prefs.uiTransparencyPct}%", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
@@ -854,8 +865,12 @@ fun SettingsDrawerOverlay(
     ThemeColorPickerDialog(
       currentBgId = prefs.colorBackgroundId,
       currentAccentId = prefs.colorAccentId,
+      currentFocusColorId = prefs.focusColorId,
+      currentTextColorId = prefs.textColorId,
       onSelectBg = { prefsRepo.setString("colorBackgroundId", it) },
       onSelectAccent = { prefsRepo.setString("colorAccentId", it) },
+      onSelectFocusColor = { prefsRepo.setString("focusColorId", it) },
+      onSelectTextColor = { prefsRepo.setString("textColorId", it) },
       onDismiss = { showThemePicker = false },
     )
   }

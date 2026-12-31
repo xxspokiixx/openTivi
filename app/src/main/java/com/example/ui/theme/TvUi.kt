@@ -126,7 +126,7 @@ fun FocusableTvChip(
       .clip(RoundedCornerShape(16.dp))
       .background(
         when {
-          focused -> palette.panelHeaderBg
+          focused -> palette.focusHighlight
           selected -> palette.accent
           else -> palette.panelBg
         },
@@ -146,7 +146,11 @@ fun FocusableTvChip(
   ) {
     Text(
       label,
-      color = if (focused || selected) Color.White else palette.textPrimary,
+      color = when {
+        focused -> palette.selectedItemText
+        selected -> palette.onAccent
+        else -> palette.textPrimary
+      },
       style = MaterialTheme.typography.labelMedium,
       maxLines = 1,
     )

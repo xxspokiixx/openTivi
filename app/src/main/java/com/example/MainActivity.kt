@@ -349,6 +349,9 @@ class MainActivity : ComponentActivity() {
         accentSchemeId = uiState.prefs.colorAccentId,
         fontSizeOption = uiState.prefs.fontSize,
         uiTransparencyPct = uiState.prefs.uiTransparencyPct,
+        focusColorId = uiState.prefs.focusColorId,
+        textColorId = uiState.prefs.textColorId,
+        fontScalePct = uiState.prefs.fontScalePct,
       ) {
         TiviPlayerRoot(
           viewModel = viewModel,

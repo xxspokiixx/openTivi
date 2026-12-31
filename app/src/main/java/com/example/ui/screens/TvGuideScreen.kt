@@ -553,7 +553,7 @@ fun TvGuideScreen(
                   .fillMaxWidth()
                   .background(
                     when {
-                      rowFocused -> palette.panelHeaderBg
+                      rowFocused -> palette.focusHighlight
                       isPlaying && prefs.highlightCurrentChannelInColor -> palette.accentTranslucent.copy(alpha = 0.25f)
                       isSelected -> palette.selectedItemBg.copy(alpha = 0.92f)
                       else -> Color.Transparent
@@ -600,7 +600,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNumbers && channel.tvgChNo > 0) {
                     Text(
                       text = channel.tvgChNo.toString(),
-                      color = if (rowFocused || isSelected) Color.White else if (isPlaying) palette.accentLight else palette.textSecondary,
+                      color = if (rowFocused || isSelected) palette.selectedItemText else if (isPlaying) palette.accentLight else palette.textSecondary,
                       style = MaterialTheme.typography.labelMedium,
                       modifier = Modifier.width(28.dp),
                     )
@@ -609,7 +609,7 @@ fun TvGuideScreen(
                   if (prefs.showChannelNames) {
                     Text(
                       text = channel.displayName,
-                      color = if (rowFocused || isSelected) Color.White else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
+                      color = if (rowFocused || isSelected) palette.selectedItemText else if (isPlaying && prefs.highlightCurrentChannelInColor) palette.accentLight else palette.textPrimary,
                       style = MaterialTheme.typography.bodyMedium,
                       maxLines = if (prefs.twoLineChannelTitles) 2 else 1,
                       overflow = TextOverflow.Ellipsis,

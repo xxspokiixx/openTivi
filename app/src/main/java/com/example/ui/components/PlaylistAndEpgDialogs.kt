@@ -60,6 +60,10 @@ import com.example.ui.theme.FocusableTvBox
 import com.example.ui.theme.LocalTvPalette
 import com.example.ui.theme.TvAccentSchemes
 import com.example.ui.theme.TvBackgroundSchemes
+import com.example.ui.theme.TvFocusColorOptions
+import com.example.ui.theme.TvTextColorSchemes
+import com.example.ui.theme.resolveTvFocusColor
+import com.example.ui.theme.tvReadableTextOn
 import com.example.ui.trackTextInput
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -272,13 +276,19 @@ fun AddEpgSourceDialog(
 fun ThemeColorPickerDialog(
   currentBgId: String,
   currentAccentId: String,
+  currentFocusColorId: String = "scheme",
+  currentTextColorId: String = "white",
   onSelectBg: (String) -> Unit,
   onSelectAccent: (String) -> Unit,
+  onSelectFocusColor: (String) -> Unit = {},
+  onSelectTextColor: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val palette = LocalTvPalette.current
+  val currentBg = TvBackgroundSchemes.find { it.id == currentBgId } ?: TvBackgroundSchemes.first()
+  val currentAccent = TvAccentSchemes.find { it.id == currentAccentId } ?: TvAccentSchemes.first()
   Dialog(onDismissRequest = onDismiss) {
-    Card(modifier = Modifier.widthIn(max = 520.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+    Card(modifier = Modifier.widthIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
       Column(modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.color_theme), style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
 
@@ -296,7 +306,7 @@ fun ThemeColorPickerDialog(
                 .clip(CircleShape)
                 .background(bg.primaryDark),
             ) {
-              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = tvReadableTextOn(bg.primaryDark), modifier = Modifier.size(18.dp))
             }
           }
         }
@@ -316,7 +326,50 @@ fun ThemeColorPickerDialog(
                 .clip(CircleShape)
                 .background(acc.primary),
             ) {
-              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = tvReadableTextOn(acc.primary), modifier = Modifier.size(18.dp))
+            }
+          }
+        }
+
+        HorizontalDivider(color = palette.dividerStrong)
+        Text("Focus & highlight", style = MaterialTheme.typography.titleSmall, color = palette.accentLight)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          TvFocusColorOptions.forEach { option ->
+            val selected = option.id == currentFocusColorId
+            val swatch = resolveTvFocusColor(option.id, currentAccent, currentBg)
+            FocusableTvBox(
+              onClick = { onSelectFocusColor(option.id) },
+              selected = selected,
+              description = "${option.label} focus color",
+              tag = "focus_color_${option.id}",
+              modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(swatch)
+                .border(1.dp, palette.dividerStrong, CircleShape),
+            ) {
+              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = tvReadableTextOn(swatch), modifier = Modifier.size(18.dp))
+            }
+          }
+        }
+
+        HorizontalDivider(color = palette.dividerStrong)
+        Text("Text color", style = MaterialTheme.typography.titleSmall, color = palette.accentLight)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          TvTextColorSchemes.forEach { scheme ->
+            val selected = scheme.id == currentTextColorId
+            FocusableTvBox(
+              onClick = { onSelectTextColor(scheme.id) },
+              selected = selected,
+              description = "${scheme.label} text color",
+              tag = "text_color_${scheme.id}",
+              modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(scheme.color)
+                .border(1.dp, palette.dividerStrong, CircleShape),
+            ) {
+              if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = tvReadableTextOn(scheme.color), modifier = Modifier.size(18.dp))
             }
           }
         }

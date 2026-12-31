@@ -81,12 +81,12 @@ fun StremioSkipIntroControl(
       Icon(
         imageVector = Icons.Default.SkipNext,
         contentDescription = null,
-        tint = Color.White,
+        tint = if (skipFocused) palette.onAccent else Color.White,
         modifier = Modifier.size(22.dp),
       )
       Text(
         text = label,
-        color = Color.White,
+        color = if (skipFocused) palette.onAccent else Color.White,
         style = MaterialTheme.typography.titleSmall,
         maxLines = 1,
       )
@@ -117,7 +117,7 @@ fun StremioSkipIntroControl(
       Icon(
         imageVector = Icons.Default.Close,
         contentDescription = dismissLabel,
-        tint = Color.White,
+        tint = if (closeFocused) palette.onAccent else Color.White,
         modifier = Modifier.size(20.dp),
       )
     }

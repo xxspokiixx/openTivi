@@ -74,3 +74,68 @@ val TvBackgroundSchemes = listOf(
   TvBackgroundScheme("slate", "Slate", Color(0xFF303334), Color(0xFF1E2021), Color(0xFF45494A)),
   TvBackgroundScheme("charcoal", "Charcoal", Color(0xFF252525), Color(0xFF101010), Color(0xFF383838)),
 )
+
+/** Foreground used on light highlight/highlight-like backgrounds. */
+val SelectedItemTextDark = Color(0xFF131619)
+
+data class TvFocusColorOption(
+  val id: String,
+  val label: String,
+)
+
+val TvFocusColorOptions = listOf(
+  TvFocusColorOption("scheme", "Scheme"),
+  TvFocusColorOption("white", "White"),
+  TvFocusColorOption("accent", "Accent"),
+  TvFocusColorOption("accent_light", "Accent light"),
+  TvFocusColorOption("yellow", "Yellow"),
+  TvFocusColorOption("green", "Green"),
+  TvFocusColorOption("cyan", "Cyan"),
+  TvFocusColorOption("pink", "Pink"),
+  TvFocusColorOption("purple", "Purple"),
+)
+
+/** Resolves a focus/highlight color option against the active accent and background schemes. */
+fun resolveTvFocusColor(
+  focusColorId: String,
+  accent: TvAccentScheme,
+  background: TvBackgroundScheme,
+): Color = when (focusColorId) {
+  "white" -> Color(0xFFFFFFFF)
+  "accent" -> accent.primary
+  "accent_light" -> accent.light
+  "yellow" -> Color(0xFFF2C94C)
+  "green" -> Color(0xFF4CAF50)
+  "cyan" -> Color(0xFF4DD0E1)
+  "pink" -> Color(0xFFE85D9E)
+  "purple" -> Color(0xFF9B6BF2)
+  else -> background.selectionColor
+}
+
+data class TvTextColorScheme(
+  val id: String,
+  val label: String,
+  val color: Color,
+)
+
+val TvTextColorSchemes = listOf(
+  TvTextColorScheme("white", "White", Color(0xFFFFFFFF)),
+  TvTextColorScheme("warm", "Warm", Color(0xFFFFF1DE)),
+  TvTextColorScheme("soft", "Soft", Color(0xFFE6EAF0)),
+  TvTextColorScheme("amber", "Amber", Color(0xFFFFE08A)),
+  TvTextColorScheme("sky", "Sky", Color(0xFFCFE8FF)),
+  TvTextColorScheme("mint", "Mint", Color(0xFFD6F5E3)),
+  TvTextColorScheme("rose", "Rose", Color(0xFFFFDCE6)),
+)
+
+private fun tvRelativeLuminance(color: Color): Double {
+  fun linear(c: Float): Double {
+    val v = c.toDouble()
+    return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
+}
+
+/** Picks the higher-contrast foreground (dark or white) for a highlight background. */
+fun tvReadableTextOn(background: Color): Color =
+  if (tvRelativeLuminance(background) > 0.198) SelectedItemTextDark else Color.White

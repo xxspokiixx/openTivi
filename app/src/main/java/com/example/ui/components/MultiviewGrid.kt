@@ -335,7 +335,7 @@ private fun MultiviewTile(
     // stays on the multiscreen menu and player controls while the OSD is visible.
     modifier = modifier
       .focusProperties { canFocus = false }
-      .border(BorderStroke(if (isFocused) 3.dp else if (isActive) 2.5.dp else 1.dp, if (isFocused) Color.White else borderColor))
+      .border(BorderStroke(if (isFocused) 3.dp else if (isActive) 2.5.dp else 1.dp, if (isFocused) palette.focusRing else borderColor))
       .onFocusChanged {
         isFocused = it.isFocused
         if (it.isFocused && !isActive) onSelect()
@@ -452,7 +452,7 @@ private fun TvTileIcon(
       .tvFocusRing(focused, 4.dp)
       .onFocusChanged { focused = it.isFocused }
       .focusable()
-      .background(if (focused) palette.focusHighlight else Color.Transparent, RoundedCornerShape(4.dp))
+      .background(if (focused) palette.accent else Color.Transparent, RoundedCornerShape(4.dp))
       .testTag(tag),
   ) {
     content()
