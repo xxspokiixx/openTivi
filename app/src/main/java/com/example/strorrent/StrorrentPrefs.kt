@@ -178,6 +178,11 @@ class StrorrentPrefs(context: Context) {
     get() = prefs.getString("torbox_key", "").orEmpty()
     set(value) = prefs.edit().putString("torbox_key", value.trim()).apply()
 
+  /** Last TorBox login failure reason (diagnostics; empty when none). */
+  var torboxLastError: String
+    get() = prefs.getString("torbox_last_error", "").orEmpty()
+    set(value) = prefs.edit().putString("torbox_last_error", value.take(300)).apply()
+
   fun saveTorboxPending(login: TorBoxDeviceLogin) {
     prefs.edit()
       .putString("torbox_pending_device", login.deviceCode)

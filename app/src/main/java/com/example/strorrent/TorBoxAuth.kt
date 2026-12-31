@@ -182,10 +182,12 @@ object TorBoxLogin {
   fun start(context: Context) {
     val app = context.applicationContext
     job?.cancel()
+    StrorrentPrefs(app).torboxLastError = ""
     _state.value = TorBoxLoginState.Idle
     job = scope.launch {
       val login = TorBoxAuth.startDeviceLogin()
       if (login == null) {
+        StrorrentPrefs(app).torboxLastError = "start failed"
         _state.value = TorBoxLoginState.Failed(null)
         return@launch
       }
@@ -226,6 +228,7 @@ object TorBoxLogin {
       val poll = TorBoxAuth.pollToken(login.deviceCode)
       if (!poll.pending && poll.apiKey.isNullOrBlank() && poll.error.isNotBlank()) {
         prefs.clearTorboxPending()
+        prefs.torboxLastError = poll.error
         Log.w("TorBoxLogin", "device login failed: ${poll.error.take(160)}")
         _state.value = TorBoxLoginState.Failed(poll.error)
         return
@@ -233,6 +236,7 @@ object TorBoxLogin {
       val token = poll.apiKey ?: continue
       prefs.torboxKey = token
       prefs.clearTorboxPending()
+      prefs.torboxLastError = ""
       Log.i("TorBoxLogin", "device login approved")
       val account = TorBoxAuth.accountInfo(token)
       _state.value = TorBoxLoginState.Connected(account?.email?.takeIf { it.isNotBlank() })
@@ -240,6 +244,7 @@ object TorBoxLogin {
     }
     if (_state.value is TorBoxLoginState.Waiting) {
       prefs.clearTorboxPending()
+      prefs.torboxLastError = "expired"
       Log.w("TorBoxLogin", "device login expired")
       _state.value = TorBoxLoginState.Failed(null)
     }
