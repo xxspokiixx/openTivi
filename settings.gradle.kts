@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "TiviPlayer"
 
 include(":app")
+include(":android-file-chooser")
