@@ -64,6 +64,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
   private var lastPrefs: AppPreferences = AppPreferences()
   private var pendingUrl: String? = null
   private var currentLoadedUrl: String? = null
+  private var activeHttpHeaders: Map<String, String> = emptyMap()
   private var userPaused = false
   private var pendingSeekOnLoadedSec: Double = 0.0
   private var isPausedByEof = false
@@ -278,8 +279,14 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     }
   }
 
-  fun play(url: String, prefs: AppPreferences, startPositionMs: Long = 0L) {
+  fun play(
+    url: String,
+    prefs: AppPreferences,
+    startPositionMs: Long = 0L,
+    headers: Map<String, String> = emptyMap(),
+  ) {
     if (url.isBlank()) return
+    activeHttpHeaders = headers
     updatePrefs(prefs)
     pendingSeekOnLoadedSec = (startPositionMs / 1000.0).coerceAtLeast(0.0)
     if (!ensureInitialized(prefs) || !hasValidSurface || attachedSurface?.isValid != true) {
@@ -304,6 +311,8 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     currentLoadedUrl = url
     pendingSeekOnLoadedSec = startSec
     _snapshot.update { it.copy(isBuffering = true, errorMessage = null, videoBitrateKbps = 0) }
+    val headerField = activeHttpHeaders.entries.joinToString(",") { "${it.key}: ${it.value}" }
+    runCatching { instance.setPropertyString("http-header-fields", headerField) }
     runCatching {
       instance.command(arrayOf("loadfile", url, "replace"))
       instance.setPropertyBoolean("pause", false)

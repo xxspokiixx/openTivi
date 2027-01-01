@@ -139,6 +139,8 @@ class PlayerController(private val context: Context) {
   private var progressJob: Job? = null
   private var sleepJob: Job? = null
   private var lastPrefs: AppPreferences? = null
+  private var lastHeaders: Map<String, String> = emptyMap()
+  private var activeHeaders: Map<String, String> = emptyMap()
   private var retriedFallbackUrlFor: String? = null
   private var retriedSwDecoderFor: String? = null
   private var forceSoftwareDecoderActive = false
@@ -196,7 +198,7 @@ class PlayerController(private val context: Context) {
     }
   }
 
-  fun getOrCreatePlayer(prefs: AppPreferences): ExoPlayer {
+  fun getOrCreatePlayer(prefs: AppPreferences, headers: Map<String, String> = emptyMap()): ExoPlayer {
     val existing = _exoPlayer
     if (existing != null &&
       lastPrefs?.playerEngine == prefs.playerEngine &&
@@ -204,7 +206,8 @@ class PlayerController(private val context: Context) {
       lastPrefs?.videoDecoder == prefs.videoDecoder &&
       lastPrefs?.isTunneledPlaybackEnabled == prefs.isTunneledPlaybackEnabled &&
       lastPrefs?.userAgent == prefs.userAgent &&
-      lastPrefs?.forceSwDecoder == prefs.forceSwDecoder
+      lastPrefs?.forceSwDecoder == prefs.forceSwDecoder &&
+      lastHeaders == headers
     ) {
       return existing
     }
@@ -212,7 +215,8 @@ class PlayerController(private val context: Context) {
     _mediaSession = null
     existing?.release()
     lastPrefs = prefs
-    val created = buildExoPlayer(prefs, attachListener = true)
+    lastHeaders = headers
+    val created = buildExoPlayer(prefs, attachListener = true, headers = headers)
     _exoPlayer = created
     _mediaSession = runCatching {
       MediaSession.Builder(context, created)
@@ -280,11 +284,16 @@ class PlayerController(private val context: Context) {
     prefs: AppPreferences,
     attachListener: Boolean,
     handleAudioFocus: Boolean = true,
+    headers: Map<String, String> = emptyMap(),
   ): ExoPlayer {
     val ua = prefs.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" }
+    val requestProperties = buildMap {
+      put("Accept", "*/*")
+      putAll(headers)
+    }
     val httpFactory = DefaultHttpDataSource.Factory()
       .setUserAgent(ua)
-      .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
+      .setDefaultRequestProperties(requestProperties)
       .setAllowCrossProtocolRedirects(true)
       .setConnectTimeoutMs(15_000)
       .setReadTimeoutMs(25_000)
@@ -413,7 +422,7 @@ class PlayerController(private val context: Context) {
                 val title = _uiState.value.currentTitle
                 val pos = _progress.value.positionMs
                 scope.launch {
-                  playMediaInternal(curUrl, title, prefsForRetry.copy(forceSwDecoder = true), pos, isFallbackRetry = true)
+                  playMediaInternal(curUrl, title, prefsForRetry.copy(forceSwDecoder = true), pos, isFallbackRetry = true, headers = activeHeaders)
                 }
                 return
               }
@@ -426,7 +435,7 @@ class PlayerController(private val context: Context) {
                 }
                 if (altUrl != null) {
                   retriedFallbackUrlFor = altUrl
-                  playMediaInternal(altUrl, _uiState.value.currentTitle, prefsForRetry, 0L, isFallbackRetry = true)
+                  playMediaInternal(altUrl, _uiState.value.currentTitle, prefsForRetry, 0L, isFallbackRetry = true, headers = activeHeaders)
                   return
                 }
               }
@@ -514,12 +523,19 @@ class PlayerController(private val context: Context) {
     }
   }
 
-  fun playMedia(url: String, title: String, prefs: AppPreferences, startPositionMs: Long = 0L) {
+  fun playMedia(
+    url: String,
+    title: String,
+    prefs: AppPreferences,
+    startPositionMs: Long = 0L,
+    headers: Map<String, String> = emptyMap(),
+  ) {
     externalSubtitle = null
     externalSubtitleLabel = ""
     subtitleDelayMs = 0L
     _uiState.update { it.copy(externalSubtitleLabel = "", subtitleDelayMs = 0L) }
-    playMediaInternal(url, title, prefs, startPositionMs, isFallbackRetry = false)
+    if (headers != activeHeaders) activeHeaders = headers
+    playMediaInternal(url, title, prefs, startPositionMs, isFallbackRetry = false, headers = headers)
   }
 
   private fun playMediaInternal(
@@ -528,6 +544,7 @@ class PlayerController(private val context: Context) {
     prefs: AppPreferences,
     startPositionMs: Long = 0L,
     isFallbackRetry: Boolean = false,
+    headers: Map<String, String> = activeHeaders,
   ) {
     if (url.isBlank()) return
     if (DrivingGuard.isGuarded(prefs)) {
@@ -570,10 +587,10 @@ class PlayerController(private val context: Context) {
 
     if (targetEngine == PlayerEngine.MPVRX) {
       _exoPlayer?.pause()
-      mpvController.play(url, prefs, startPositionMs)
+      mpvController.play(url, prefs, startPositionMs, headers)
     } else {
       mpvController.pause()
-      val player = getOrCreatePlayer(prefs)
+      val player = getOrCreatePlayer(prefs, headers)
       player.setMediaItem(buildMediaItem(url, title))
       if (startPositionMs > 0L) {
         player.seekTo(startPositionMs)
@@ -663,7 +680,7 @@ class PlayerController(private val context: Context) {
     if (state.activeEngine == effectiveEngine) return
     val pos = _progress.value.positionMs
     if (state.currentUrl.isNotBlank()) {
-      playMedia(state.currentUrl, state.currentTitle, prefs.copy(playerEngine = effectiveEngine), pos)
+      playMedia(state.currentUrl, state.currentTitle, prefs.copy(playerEngine = effectiveEngine), pos, headers = activeHeaders)
     } else {
       _uiState.update { it.copy(activeEngine = effectiveEngine) }
     }

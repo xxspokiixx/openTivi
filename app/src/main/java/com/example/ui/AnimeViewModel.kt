@@ -221,7 +221,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playServer(server: VideoServerOption, onPlay: (url: String, title: String) -> Unit) {
+    fun playServer(server: VideoServerOption, onPlay: (url: String, title: String, headers: Map<String, String>) -> Unit) {
         val s = _state.value
         if (s.resolvingServer) return
         val source = s.detailSource
@@ -239,8 +239,15 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             if (url.isNullOrBlank()) {
                 _state.update { it.copy(playError = "Could not resolve a direct stream for ${server.serverName}") }
             } else {
+                val referer = server.streamReferer?.takeIf { it.isNotBlank() }
+                    ?: source.baseUrl.takeIf { it.isNotBlank() }
+                // ExoPlayer/mpv already set their own User-Agent; comma-containing UA breaks mpv's
+                // comma-separated http-header-fields option and causes HTTP 400 on some CDNs.
+                val headers = buildMap {
+                    if (referer != null) put("Referer", referer)
+                }
                 _state.update { it.copy(detailOpen = false) }
-                onPlay(url, title)
+                onPlay(url, title, headers)
             }
         }
     }

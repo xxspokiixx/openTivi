@@ -126,7 +126,7 @@ import java.util.Locale
 import com.example.ui.trackTextInput
 
 @Composable
-private fun FocusableFilterChip(
+internal fun FocusableFilterChip(
   selected: Boolean,
   label: String,
   tag: String,
@@ -134,11 +134,16 @@ private fun FocusableFilterChip(
 ) = FocusableTvChip(selected = selected, label = label, tag = tag, onClick = onClick)
 
 @Composable
-private fun SectionSearchField(query: String, onQueryChange: (String) -> Unit) {
+internal fun SectionSearchField(
+  query: String,
+  onQueryChange: (String) -> Unit,
+  placeholderText: String? = null,
+  modifier: Modifier = Modifier,
+) {
   OutlinedTextField(
     value = query,
     onValueChange = onQueryChange,
-    placeholder = { Text(stringResource(R.string.search_in_this_section)) },
+    placeholder = { Text(placeholderText ?: stringResource(R.string.search_in_this_section)) },
     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
     trailingIcon = {
       if (query.isNotEmpty()) {
@@ -151,7 +156,7 @@ private fun SectionSearchField(query: String, onQueryChange: (String) -> Unit) {
     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
       imeAction = androidx.compose.ui.text.input.ImeAction.Search,
     ),
-    modifier = Modifier.fillMaxWidth().testTag("section_search").trackTextInput(),
+    modifier = modifier.fillMaxWidth().testTag("section_search").trackTextInput(),
   )
 }
 
@@ -189,7 +194,7 @@ fun MoviesScreen(
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_movies), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
     Spacer(Modifier.height(10.dp))
-    SectionSearchField(query) { query = it }
+    SectionSearchField(query, { query = it })
     Spacer(Modifier.height(10.dp))
 
     Row(
@@ -303,7 +308,7 @@ fun ShowsScreen(
   Column(modifier = modifier.fillMaxSize().background(palette.windowBg).padding(16.dp)) {
     Text(stringResource(R.string.nav_shows), style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
     Spacer(Modifier.height(10.dp))
-    SectionSearchField(query) { query = it }
+    SectionSearchField(query, { query = it })
     Spacer(Modifier.height(10.dp))
 
     Row(
@@ -943,7 +948,7 @@ private fun SearchResultRow(
 }
 
 @Composable
-private fun VodPosterCard(
+internal fun VodPosterCard(
   title: String,
   subtitle: String,
   imageUrl: String?,

@@ -1175,6 +1175,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     subtitleAltTitle: String = "",
     subtitleYear: String = "",
     subtitleSeason: Int = 0,
+    headers: Map<String, String> = emptyMap(),
   ) {
     stopChannelRecovery()
     finishVodRecording()
@@ -1197,7 +1198,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
       return
     }
-    val playUrl = vodPlaybackUrl(url)
+    // Referer-protected streams must use the direct URL so the header reaches the CDN;
+    // the local HLS proxy cannot forward per-stream headers.
+    val playUrl = if (headers.isEmpty()) vodPlaybackUrl(url) else url
     val next = nextEpisodeIndex(episodes, episodeIndex)?.let { episodes.getOrNull(it) }
     val isSeries = episodes.isNotEmpty()
     val epNumber = if (isSeries) episodes.getOrNull(episodeIndex)?.number ?: 0 else 0
@@ -1233,7 +1236,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     // Torrent files are sparse while libtorrent fills them; ExoPlayer's Matroska extractor
     // chokes on the zero-filled holes, mpv reads them as they arrive.
     val enginePrefs = if (playUrl.startsWith("file://")) prefs.copy(playerEngine = PlayerEngine.MPVRX) else prefs
-    playerController.playMedia(playUrl, title, enginePrefs)
+    playerController.playMedia(playUrl, title, enginePrefs, headers = headers)
   }
 
   /** Plays a resolved Stremio stream and remembers the series episode order for auto-advance. */
