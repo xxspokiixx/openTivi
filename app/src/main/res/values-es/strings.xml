@@ -403,6 +403,7 @@
     <string name="search_in_this_section">Buscar en esta sección</string>
     <string name="clear_search">Borrar búsqueda</string>
     <string name="connecting">Conectando...</string>
+    <string name="no_signal">Sin señal</string>
     <string name="playback_problem">Problema de reproducción</string>
     <string name="try_another_stream">Prueba otro canal o enlace</string>
     <string name="state_on">ACTIVADO</string>

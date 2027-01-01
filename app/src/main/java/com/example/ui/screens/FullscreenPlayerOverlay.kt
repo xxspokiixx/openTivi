@@ -464,6 +464,7 @@ fun FullscreenPlayerOverlay(
         engine = playback.activeEngine,
         mpvController = viewModel.playerController.mpvController,
         prefs = prefs,
+        showNoSignal = session.channelNoSignal,
         onErrorBack = {
           if (session.isVodFullscreen) viewModel.exitVodPlayback()
           else viewModel.setFullscreen(false)

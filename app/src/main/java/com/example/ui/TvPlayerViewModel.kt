@@ -51,6 +51,7 @@ import com.example.data.repo.isMihogarPlaylist
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.repo.PlaylistRepository
 import com.example.data.repo.SearchResults
+import com.example.player.ChannelVariantFinder
 import com.example.player.PlaybackUiState
 import com.example.player.PlayerController
 import com.example.player.TrackOption
@@ -221,6 +222,12 @@ enum class PinDialogMode {
 /** Bottom-right startup/manual update banner shown while catalog/EPG refreshes run. */
 enum class StartupUpdateBanner { UPDATING, COMPLETE, PLAYLISTS_UPDATING, EPG_UPDATING }
 
+private enum class ChannelRecoveryMode { MANUAL, VARIANT }
+
+private const val CHANNEL_RECONNECT_RETRIES = 3
+private const val CHANNEL_STALL_TIMEOUT_MS = 8_000L
+private const val CHANNEL_RETRY_DELAY_MS = 300L
+
 enum class PendingPinAction {
   OPEN_SETTINGS,
   OPEN_PLAYLISTS,
@@ -241,6 +248,8 @@ data class TvUiSessionState(
   val selectedChannelId: Long = -1L,
   val playingChannelId: Long = -1L,
   val previousChannelId: Long = -1L,
+  /** True when live recovery exhausted retries and variants; the surface shows the no-signal image. */
+  val channelNoSignal: Boolean = false,
   val multiviewChannelIds: List<Long> = emptyList(),
   val activeMultiviewSlot: Int = 0,
   val enlargedMultiviewSlot: Int? = null,
@@ -364,6 +373,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private val reminderScheduler = ReminderScheduler(application)
   private val recordingManager = RecordingManager(application, db, prefsRepo)
   private var vodRecordingPath: String = ""
+  private var channelStallJob: Job? = null
+  private var channelRecoveryHandling = false
+  private var channelRecoveryRetries = 0
+  private var channelRecoveryExhausted = false
+  private val channelRecoveryVisited = mutableSetOf<Long>()
   private val updateChecker = UpdateChecker()
 
   private val sessionState = MutableStateFlow(TvUiSessionState())
@@ -526,6 +540,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   )
 
   init {
+    viewModelScope.launch {
+      playerController.uiState.collect { onPlaybackStateForChannelRecovery(it) }
+    }
     viewModelScope.launch {
       // Cached guide is already on screen; refresh playlists/catalogs in the background with banners.
       val startedAt = android.os.SystemClock.elapsedRealtime()
@@ -779,6 +796,25 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playChannel(channel: ChannelEntity, goFullscreen: Boolean = false) {
+    playChannelInternal(channel, goFullscreen, ChannelRecoveryMode.MANUAL)
+  }
+
+  private fun playChannelInternal(
+    channel: ChannelEntity,
+    goFullscreen: Boolean,
+    recoveryMode: ChannelRecoveryMode,
+  ) {
+    when (recoveryMode) {
+      ChannelRecoveryMode.MANUAL -> startChannelRecoveryEpisode(channel.id)
+      ChannelRecoveryMode.VARIANT -> {
+        channelStallJob?.cancel()
+        channelStallJob = null
+        channelRecoveryRetries = 0
+        channelRecoveryExhausted = false
+        channelRecoveryVisited += channel.id
+        if (sessionState.value.channelNoSignal) sessionState.update { it.copy(channelNoSignal = false) }
+      }
+    }
     finishVodRecording()
     val prefs = prefsRepo.current
     if (channel.isBlocked && prefs.parentalEnabled && !sessionState.value.isSessionPinUnlocked) {
@@ -815,48 +851,18 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         previousChannelId = prev,
         isFullscreen = goFullscreen || it.isFullscreen,
         isVodFullscreen = false,
+        channelNoSignal = false,
         currentRecordingId = -1L,
       )
     }
 
-    // Titan portal streams (MPEG-TS with MPEG-2 audio) need the mpvRx engine; direct extra
-    // streams (TVMas/MiHogarTV HLS) keep the user's engine and prefs so ExoPlayer handles them.
     val isTitanChannel = fullUrl.startsWith("titan://")
-    val playbackPrefs = if (isTitanChannel) {
-      prefs.copy(
-        userAgent = "Mozilla/5.0",
-        // Mi Hogar streams include MPEG-2 audio that ExoPlayer's MediaCodec renderer cannot decode.
-        playerEngine = if (playerController.mpvController.isSupportedOnDevice()) PlayerEngine.MPVRX else prefs.playerEngine,
-      )
-    } else prefs
-    if (isTitanChannel) {
-      viewModelScope.launch {
-        try {
-          var liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), fullUrl)
-          if (liveUrl == null) {
-            // Portal licenses can expire between syncs: refresh XuGar TV and retry once with the fresh license.
-            showStatus("Refreshing channel license...")
-            val freshUrl = refreshMihogarChannelUrl(channel)
-            if (freshUrl != null && freshUrl != fullUrl) {
-              liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), freshUrl)
-            }
-          }
-          if (liveUrl != null) {
-            playerController.playMedia(liveUrl, channel.displayName, playbackPrefs)
-            prefsRepo.setLong("lastPlayedChannelId", channel.id)
-          } else {
-            showStatus("Could not start this channel")
-          }
-        } catch (t: Throwable) {
-          Log.e("TvPlayerViewModel", "live playback failed", t)
-          showStatus("Could not start this channel")
-        }
-      }
+    val started = startLivePlayback(channel, fullUrl)
+    if (!started) {
+      triggerChannelRecovery(channel)
       return@launch
     }
-    val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrl, prefs.udpProxy)
-    playerController.playMedia(resolvedUrl, channel.displayName, playbackPrefs)
-    prefsRepo.setLong("lastPlayedChannelId", channel.id)
+    if (isTitanChannel) return@launch
 
     viewModelScope.launch {
       // A long playlist sync can hold the only writer connection; losing watch history must not crash playback.
@@ -880,6 +886,177 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }.onFailure { Log.w("TvPlayerViewModel", "playback bookkeeping skipped: ${it.message}") }
     }
     }
+  }
+
+  /** Resolves the channel stream (fresh Titan license when needed) and starts playback. */
+  private suspend fun startLivePlayback(channel: ChannelEntity, fullUrl: String): Boolean {
+    val prefs = prefsRepo.current
+    val isTitanChannel = fullUrl.startsWith("titan://")
+    // Titan portal streams (MPEG-TS with MPEG-2 audio) need the mpvRx engine; direct extra
+    // streams (TVMas/MiHogarTV HLS) keep the user's engine and prefs so ExoPlayer handles them.
+    val playbackPrefs = if (isTitanChannel) {
+      prefs.copy(
+        userAgent = "Mozilla/5.0",
+        // Mi Hogar streams include MPEG-2 audio that ExoPlayer's MediaCodec renderer cannot decode.
+        playerEngine = if (playerController.mpvController.isSupportedOnDevice()) PlayerEngine.MPVRX else prefs.playerEngine,
+      )
+    } else prefs
+    if (isTitanChannel) {
+      return try {
+        var liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), fullUrl)
+        if (liveUrl == null) {
+          // Portal licenses can expire between syncs: refresh XuGar TV and retry once with the fresh license.
+          showStatus("Refreshing channel license...")
+          val freshUrl = refreshMihogarChannelUrl(channel)
+          if (freshUrl != null && freshUrl != fullUrl) {
+            liveUrl = com.example.titan.RangerVodBridge.playLive(getApplication(), freshUrl)
+          }
+        }
+        if (liveUrl != null) {
+          playerController.playMedia(liveUrl, channel.displayName, playbackPrefs)
+          prefsRepo.setLong("lastPlayedChannelId", channel.id)
+          true
+        } else {
+          showStatus("Could not start this channel")
+          false
+        }
+      } catch (t: Throwable) {
+        Log.e("TvPlayerViewModel", "live playback failed", t)
+        showStatus("Could not start this channel")
+        false
+      }
+    }
+    val resolvedUrl = playlistRepo.rewriteUdpProxy(fullUrl, prefs.udpProxy)
+    playerController.playMedia(resolvedUrl, channel.displayName, playbackPrefs)
+    prefsRepo.setLong("lastPlayedChannelId", channel.id)
+    return true
+  }
+
+  private suspend fun replayLiveChannel(channel: ChannelEntity): Boolean {
+    val prefs = prefsRepo.current
+    if (channel.useExternalPlayer || prefs.useExternalPlayer) return false
+    return startLivePlayback(channel, fullUrlFor(channel))
+  }
+
+  // --- Live channel recovery: retry 3 times, then switch to a same-source quality variant ---
+
+  private fun startChannelRecoveryEpisode(channelId: Long) {
+    channelStallJob?.cancel()
+    channelStallJob = null
+    channelRecoveryHandling = false
+    channelRecoveryRetries = 0
+    channelRecoveryExhausted = false
+    channelRecoveryVisited.clear()
+    channelRecoveryVisited += channelId
+    if (sessionState.value.channelNoSignal) sessionState.update { it.copy(channelNoSignal = false) }
+  }
+
+  private fun stopChannelRecovery() {
+    channelStallJob?.cancel()
+    channelStallJob = null
+    channelRecoveryRetries = 0
+    channelRecoveryExhausted = false
+    channelRecoveryVisited.clear()
+    if (sessionState.value.channelNoSignal) sessionState.update { it.copy(channelNoSignal = false) }
+  }
+
+  private fun onPlaybackStateForChannelRecovery(pb: PlaybackUiState) {
+    val s = sessionState.value
+    val channelId = s.playingChannelId
+    if (channelId <= 0L || s.isVodFullscreen || s.isMultiview || s.channelNoSignal || channelRecoveryExhausted) {
+      channelStallJob?.cancel()
+      channelStallJob = null
+      return
+    }
+    if (!pb.errorMessage.isNullOrBlank()) {
+      channelStallJob?.cancel()
+      channelStallJob = null
+      val channel = uiState.value.channels.firstOrNull { it.id == channelId } ?: return
+      triggerChannelRecovery(channel)
+      return
+    }
+    if (pb.isBuffering) {
+      if (channelStallJob?.isActive != true) armChannelStallTimer(channelId)
+    } else {
+      channelStallJob?.cancel()
+      channelStallJob = null
+      if (pb.isPlaying) channelRecoveryRetries = 0
+    }
+  }
+
+  private fun armChannelStallTimer(channelId: Long) {
+    channelStallJob?.cancel()
+    channelStallJob = viewModelScope.launch {
+      delay(CHANNEL_STALL_TIMEOUT_MS)
+      val s = sessionState.value
+      if (s.playingChannelId != channelId || s.isVodFullscreen || s.isMultiview || s.channelNoSignal) return@launch
+      val pb = playerController.uiState.value
+      if (pb.isBuffering && pb.errorMessage.isNullOrBlank()) {
+        val channel = uiState.value.channels.firstOrNull { it.id == channelId } ?: return@launch
+        triggerChannelRecovery(channel)
+      }
+    }
+  }
+
+  private fun triggerChannelRecovery(channel: ChannelEntity) {
+    if (channelRecoveryHandling) return
+    val s = sessionState.value
+    if (s.playingChannelId != channel.id || s.isVodFullscreen || s.isMultiview || s.channelNoSignal) return
+    channelStallJob?.cancel()
+    channelStallJob = null
+    channelRecoveryHandling = true
+    viewModelScope.launch {
+      try {
+        recoverLiveChannel(channel)
+      } finally {
+        channelRecoveryHandling = false
+      }
+    }
+  }
+
+  private suspend fun recoverLiveChannel(channel: ChannelEntity) {
+    while (true) {
+      val s = sessionState.value
+      if (s.playingChannelId != channel.id || s.isVodFullscreen || s.isMultiview || s.channelNoSignal) return
+      if (channelRecoveryRetries < CHANNEL_RECONNECT_RETRIES) {
+        channelRecoveryRetries++
+        Log.i(
+          "ChannelRecovery",
+          "retry ${channelRecoveryRetries}/$CHANNEL_RECONNECT_RETRIES channel=${channel.displayName}",
+        )
+        if (replayLiveChannel(channel)) {
+          // Guard against an identical PlaybackUiState: always arm the stall timer for the new attempt.
+          armChannelStallTimer(channel.id)
+          return
+        }
+        delay(CHANNEL_RETRY_DELAY_MS)
+        continue
+      }
+      channelRecoveryRetries = 0
+      val variant = nextChannelVariant(channel)
+      if (variant != null) {
+        Log.i("ChannelRecovery", "switching ${channel.displayName} -> ${variant.displayName}")
+        showStatus("Switching to ${variant.displayName}")
+        playChannelInternal(variant, s.isFullscreen, ChannelRecoveryMode.VARIANT)
+        return
+      }
+      Log.i("ChannelRecovery", "no variant available for ${channel.displayName}; showing no signal")
+      channelRecoveryExhausted = true
+      sessionState.update { it.copy(channelNoSignal = true) }
+      runCatching { playerController.stop() }
+      return
+    }
+  }
+
+  private fun nextChannelVariant(channel: ChannelEntity): ChannelEntity? {
+    val state = uiState.value
+    val mihogarIds = state.playlists.filter { isMihogarPlaylist(it) }.map { it.id }.toSet()
+    return ChannelVariantFinder.findNextVariant(
+      current = channel,
+      channels = state.channels,
+      mihogarPlaylistIds = mihogarIds,
+      triedIds = channelRecoveryVisited,
+    )
   }
 
   /** Re-syncs XuGar TV licenses after a failed titan start and returns the channel's fresh URL. */
@@ -917,6 +1094,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playMovie(movie: MovieEntity, resume: Boolean) {
+    stopChannelRecovery()
     viewModelScope.launch {
     finishVodRecording()
     val prefs = prefsRepo.current
@@ -977,6 +1155,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     subtitleYear: String = "",
     subtitleSeason: Int = 0,
   ) {
+    stopChannelRecovery()
     finishVodRecording()
     activeXtreamSeries = null
     xugarSeriesId = seriesId
@@ -1040,6 +1219,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     torboxKey: String,
     stream: StremioStream,
   ) {
+    stopChannelRecovery()
     finishVodRecording()
     strorrentQueue = StrorrentQueue(
       meta = meta,
@@ -1252,6 +1432,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
+    stopChannelRecovery()
     viewModelScope.launch {
     finishVodRecording()
     val prefs = prefsRepo.current
@@ -1430,6 +1611,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun exitVodPlayback() {
+    stopChannelRecovery()
     finishVodRecording()
     strorrentPlayback?.let { sp ->
       val progress = playerController.progress.value
@@ -2347,6 +2529,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playRecording(rec: RecordingEntity) {
+    stopChannelRecovery()
     finishVodRecording()
     val file = File(rec.filePath)
     if (rec.filePath.isBlank() || !file.exists()) {
@@ -2637,7 +2820,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
       RemoteAction.TURN_ON_MOST_RECENT_CHANNEL -> { switchToPreviousChannel(channels); true }
       RemoteAction.PLAY_PAUSE -> { playerController.togglePlayPause(); true }
-      RemoteAction.STOP_PLAYBACK -> { playerController.stop(); true }
+      RemoteAction.STOP_PLAYBACK -> { stopChannelRecovery(); playerController.stop(); true }
       RemoteAction.GO_TO_LIVE_STREAM -> {
         if (s.isVodFullscreen) { exitVodPlayback(); true }
         else { playerController.seekTo(Long.MAX_VALUE / 4); true }

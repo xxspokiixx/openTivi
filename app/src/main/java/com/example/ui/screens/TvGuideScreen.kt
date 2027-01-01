@@ -1108,6 +1108,7 @@ private fun PreviewPlayerCard(
         engine = playback.activeEngine,
         mpvController = mpvController,
         prefs = uiState.prefs,
+        showNoSignal = uiState.session.channelNoSignal,
         modifier = Modifier.fillMaxSize(),
       )
       Row(

@@ -4,6 +4,7 @@ import android.view.SurfaceView
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +52,7 @@ fun VideoPlayerSurface(
   prefs: AppPreferences = AppPreferences(),
   onErrorBack: (() -> Unit)? = null,
   zOrderMediaOverlay: Boolean = false,
+  showNoSignal: Boolean = false,
 ) {
   val palette = LocalTvPalette.current
   val aspectModifier = when (displayMode) {
@@ -115,7 +119,16 @@ fun VideoPlayerSurface(
       )
     }
 
-    if (showBlackScreen && isBuffering) {
+    if (showNoSignal) {
+      Image(
+        painter = painterResource(R.drawable.no_signal_4k),
+        contentDescription = stringResource(R.string.no_signal),
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    if (!showNoSignal && showBlackScreen && isBuffering) {
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -123,7 +136,7 @@ fun VideoPlayerSurface(
       )
     }
 
-    if (isBuffering) {
+    if (!showNoSignal && isBuffering) {
       Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CircularProgressIndicator(
           color = palette.accent,
@@ -133,7 +146,7 @@ fun VideoPlayerSurface(
       }
     }
 
-    if (!errorMessage.isNullOrBlank()) {
+    if (!showNoSignal && !errorMessage.isNullOrBlank()) {
       Box(
         modifier = Modifier
           .background(Color.Black.copy(alpha = 0.82f), RoundedCornerShape(8.dp))
