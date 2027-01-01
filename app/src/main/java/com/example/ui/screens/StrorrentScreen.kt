@@ -690,7 +690,7 @@ fun StrorrentScreen(
         color = palette.panelBg,
         modifier = Modifier
           .fillMaxWidth(0.94f)
-          .fillMaxHeight(if (d.episodesMode) 0.92f else 0.86f)
+          .fillMaxHeight(0.92f)
           .widthIn(max = 760.dp),
       ) {
         Column(modifier = Modifier.fillMaxHeight().padding(20.dp)) {
@@ -711,7 +711,7 @@ fun StrorrentScreen(
                   model = image,
                   contentDescription = current.name,
                   contentScale = ContentScale.Crop,
-                  modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(8.dp)),
+                  modifier = Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(8.dp)),
                 )
                 Spacer(Modifier.height(6.dp))
               }
@@ -960,38 +960,45 @@ fun StrorrentScreen(
 @Composable
 private fun StrorrentSimilarRow(items: List<StremioMeta>, onSelect: (StremioMeta) -> Unit) {
   val palette = LocalTvPalette.current
-  Text(stringResource(R.string.more_like_this), style = MaterialTheme.typography.labelLarge, color = palette.textPrimary)
-  Spacer(Modifier.height(4.dp))
-  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-    items(items, key = { it.imdbId }) { meta ->
-      var focused by remember { mutableStateOf(false) }
-      Column(
-        modifier = Modifier
-          .width(92.dp)
-          .clip(RoundedCornerShape(8.dp))
-          .background(if (focused) palette.focusHighlight else palette.panelHeaderBg)
-          .tvDpadActivate(focused) { onSelect(meta) }
-          .tvFocusRing(focused, 8.dp)
-          .onFocusChanged { focused = it.isFocused }
-          .focusable()
-          .clickable { onSelect(meta) }
-          .padding(4.dp)
-          .testTag("strorrent_similar_${meta.imdbId}"),
-      ) {
-        AsyncImage(
-          model = meta.poster,
-          contentDescription = meta.name,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(6.dp)),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-          meta.name,
-          color = if (focused) palette.selectedItemText else palette.textPrimary,
-          style = MaterialTheme.typography.labelSmall,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(stringResource(R.string.more_like_this), style = MaterialTheme.typography.labelLarge, color = palette.textPrimary)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+      items(items, key = { it.imdbId }) { meta ->
+        var focused by remember { mutableStateOf(false) }
+        Row(
+          modifier = Modifier
+            .width(150.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) palette.focusHighlight else palette.panelHeaderBg)
+            .tvDpadActivate(focused) { onSelect(meta) }
+            .tvFocusRing(focused, 8.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onSelect(meta) }
+            .padding(4.dp)
+            .testTag("strorrent_similar_${meta.imdbId}"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          AsyncImage(
+            model = meta.poster,
+            contentDescription = meta.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.width(30.dp).height(36.dp).clip(RoundedCornerShape(4.dp)),
+          )
+          Text(
+            meta.name,
+            color = if (focused) palette.selectedItemText else palette.textPrimary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
   }
