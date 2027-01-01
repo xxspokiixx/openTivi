@@ -828,8 +828,15 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     // The list query truncates long URL strings to stay under the 2 MB CursorWindow limit.
     val fullUrl = fullUrlFor(channel)
 
-    if (channel.useExternalPlayer || prefs.useExternalPlayer) {
-      val ok = playerController.openInExternalPlayer(fullUrl, channel.displayName)
+    if (channel.useExternalPlayer || prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
+      val externalUrl = if (fullUrl.startsWith("titan://")) {
+        runCatching { com.example.titan.RangerVodBridge.playLive(getApplication(), fullUrl) }.getOrNull()
+      } else fullUrl
+      if (externalUrl == null) {
+        showStatus("Could not start this channel")
+        return@launch
+      }
+      val ok = playerController.openInExternalPlayer(externalUrl, channel.displayName)
       if (!ok) {
         showStatus("No external players found for this format")
       }
@@ -932,7 +939,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   private suspend fun replayLiveChannel(channel: ChannelEntity): Boolean {
     val prefs = prefsRepo.current
-    if (channel.useExternalPlayer || prefs.useExternalPlayer) return false
+    if (channel.useExternalPlayer || prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) return false
     return startLivePlayback(channel, fullUrlFor(channel))
   }
 
@@ -1097,14 +1104,14 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     finishVodRecording()
     val prefs = prefsRepo.current
     val fullUrl = withContext(Dispatchers.IO) { db.vodDao().getMovieUrlById(movie.id) } ?: movie.url
-    if (prefs.useExternalPlayer) {
-      if (!playerController.openInExternalPlayer(fullUrl, movie.name)) {
+    val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
+    if (prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
+      if (!playerController.openInExternalPlayer(fullUrl, movie.name, startMs)) {
         showStatus("No external players found for this format")
       }
       return@launch
     }
     val playUrl = vodPlaybackUrl(fullUrl)
-    val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
     clearSeriesQueues()
     xugarShowName = movie.name
     xugarShowImage = ""
@@ -1168,6 +1175,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val prefs = prefsRepo.current
     strorrentPlayback = null
     strorrentPriorityJob?.cancel()
+    if (prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
+      if (!playerController.openInExternalPlayer(url, title)) {
+        showStatus("No external players found for this format")
+      }
+      return
+    }
     val playUrl = vodPlaybackUrl(url)
     val next = nextEpisodeIndex(episodes, episodeIndex)?.let { episodes.getOrNull(it) }
     val isSeries = episodes.isNotEmpty()
@@ -1232,13 +1245,21 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val title = if (ep != null) "${meta.name} S${ep.season}E${ep.number}" else meta.name
     val videoId = strorrentVideoId(meta, ep?.season ?: 1, ep?.number ?: 1)
     _strorrentDialog.update { it.copy(playbackIssue = null, failedStream = null) }
-    val chain = StrorrentPlaybackPlanner.engineChain(
+    var chain = StrorrentPlaybackPlanner.engineChain(
       preference = strorrentPrefs.enginePreference,
       isLocalFile = url.startsWith("file://"),
       mpvSupported = strorrentEngine.isMpvSupported(),
       globalDefault = strorrentEngine.defaultEngine(),
     )
     val startMs = strorrentPrefs.watchProgress(videoId)?.resumePositionMs() ?: 0L
+    if (chain.firstOrNull() == PlayerEngine.JUSTPLAYER) {
+      strorrentPlayback = null
+      if (playerController.openInExternalPlayer(url, title, startMs)) {
+        _strorrentDialog.update { it.copy(playbackOpen = false, playbackIssue = null, failedStream = null) }
+        return
+      }
+      chain = chain.filter { it != PlayerEngine.JUSTPLAYER }
+    }
     strorrentPlayback = StrorrentPlaybackSession(
       meta = meta,
       episodes = episodes,
@@ -1446,6 +1467,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val playUrl = vodPlaybackUrl(fullUrl)
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
+    if (prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
+      if (!playerController.openInExternalPlayer(fullUrl, title, startMs)) {
+        showStatus("No external players found for this format")
+      }
+      return@launch
+    }
     sessionState.update {
       it.copy(
         inspectedSeries = null,
@@ -2710,6 +2737,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     if (engine == PlayerEngine.MPVRX && !playerController.mpvController.isSupportedOnDevice()) {
       showStatus(getApplication<Application>().getString(com.example.R.string.mpv_android_o_required))
       prefsRepo.setString("playerEngine", PlayerEngine.EXOPLAYER.id)
+      return
+    }
+    if (engine == PlayerEngine.JUSTPLAYER && !playerController.isJustPlayerAvailable()) {
+      showStatus(getApplication<Application>().getString(com.example.R.string.justplayer_not_installed))
       return
     }
     prefsRepo.setString("playerEngine", engine.id)

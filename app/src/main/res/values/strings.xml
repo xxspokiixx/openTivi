@@ -356,6 +356,8 @@
     <string name="player_engine">Player engine</string>
     <string name="engine_exoplayer">ExoPlayer (Default)</string>
     <string name="engine_mpvrx">mpvRx (libmpv)</string>
+    <string name="engine_justplayer">JustPlayer (External)</string>
+    <string name="justplayer_not_installed">JustPlayer is not installed</string>
     <string name="mpvrx_filters">mpvRx Filters &amp; Shaders</string>
     <string name="mpvrx_presets">Color presets</string>
     <string name="mpv_preset_default">Default</string>

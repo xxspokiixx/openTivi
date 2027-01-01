@@ -42,6 +42,7 @@ enum class PinInputMethod(val id: String) {
 enum class PlayerEngine(val id: String) {
   EXOPLAYER("exoplayer"),
   MPVRX("mpvrx"),
+  JUSTPLAYER("justplayer"),
 }
 
 enum class MpvPreset(

@@ -119,7 +119,10 @@ fun MpvRxFiltersDialog(
         ) {
           // Player Engine Toggle
           Text(stringResource(R.string.player_engine), style = MaterialTheme.typography.labelLarge, color = palette.accentLight)
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
             MpvOptionChip(
               label = stringResource(R.string.engine_exoplayer),
               selected = prefs.playerEngine == PlayerEngine.EXOPLAYER,
@@ -131,6 +134,12 @@ fun MpvRxFiltersDialog(
               selected = prefs.playerEngine == PlayerEngine.MPVRX,
               tag = "engine_mpvrx",
               onClick = { viewModel.setPlayerEngine(PlayerEngine.MPVRX) },
+            )
+            MpvOptionChip(
+              label = stringResource(R.string.engine_justplayer),
+              selected = prefs.playerEngine == PlayerEngine.JUSTPLAYER,
+              tag = "engine_justplayer",
+              onClick = { viewModel.setPlayerEngine(PlayerEngine.JUSTPLAYER) },
             )
           }
 

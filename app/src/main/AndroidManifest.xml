@@ -29,6 +29,10 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <queries>
+        <package android:name="com.brouken.player" />
+    </queries>
+
     <application
         android:name=".OpenTiviApplication"
         android:allowBackup="true"

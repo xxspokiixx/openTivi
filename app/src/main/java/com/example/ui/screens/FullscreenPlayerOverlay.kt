@@ -548,7 +548,13 @@ fun FullscreenPlayerOverlay(
           }
 
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OsDBadge(if (playback.activeEngine == PlayerEngine.MPVRX) "mpvRx" else "Exo")
+            OsDBadge(
+              when (playback.activeEngine) {
+                PlayerEngine.MPVRX -> "mpvRx"
+                PlayerEngine.JUSTPLAYER -> "JustPlayer"
+                else -> "Exo"
+              },
+            )
             if (prefs.showMediaPropertiesInInfoPanel) {
               val resBadge = playback.resolutionBadge(prefs.showVideoResolution)
               val audBadge = playback.audioBadge()

@@ -115,6 +115,15 @@ class StrorrentUpgradeTest {
       listOf(PlayerEngine.MPVRX, PlayerEngine.EXOPLAYER),
       StrorrentPlaybackPlanner.engineChain("mpv", isLocalFile = false, mpvSupported = true),
     )
+    assertEquals(
+      listOf(PlayerEngine.JUSTPLAYER, PlayerEngine.EXOPLAYER, PlayerEngine.MPVRX),
+      StrorrentPlaybackPlanner.engineChain(
+        "auto",
+        isLocalFile = false,
+        mpvSupported = true,
+        globalDefault = PlayerEngine.JUSTPLAYER,
+      ),
+    )
 
     assertEquals(PlaybackIssue.Http(403), StrorrentPlaybackPlanner.issueFromErrorMessage("Stream unavailable (HTTP 403)"))
     val decoder = StrorrentPlaybackPlanner.issueFromErrorMessage("Playback error (ERROR_CODE_DECODER_INIT_FAILED)")

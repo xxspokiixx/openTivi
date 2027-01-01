@@ -634,7 +634,12 @@ class PlayerController(private val context: Context) {
     }
   }
 
+  fun isJustPlayerAvailable(): Boolean =
+    runCatching { context.packageManager.getPackageInfo(JUST_PLAYER_PACKAGE, 0); true }.getOrDefault(false)
+
   fun switchEngine(engine: PlayerEngine, prefs: AppPreferences) {
+    // JustPlayer is an external app; it applies on the next playback start, leaving any current internal stream alone.
+    if (engine == PlayerEngine.JUSTPLAYER) return
     val state = _uiState.value
     val effectiveEngine = if (engine == PlayerEngine.MPVRX && mpvController.isSupportedOnDevice()) {
       PlayerEngine.MPVRX
@@ -785,10 +790,13 @@ class PlayerController(private val context: Context) {
     }
   }
 
-  fun openInExternalPlayer(url: String, title: String): Boolean {
+  fun openInExternalPlayer(url: String, title: String, startPositionMs: Long = 0L): Boolean {
     val base = Intent(Intent.ACTION_VIEW).apply {
       setDataAndType(Uri.parse(url), "video/*")
       putExtra("title", title)
+      if (startPositionMs > 0L) {
+        putExtra("position", startPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+      }
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     // Prefer JustPlayer (com.brouken.player) as the default external player; fall back to the

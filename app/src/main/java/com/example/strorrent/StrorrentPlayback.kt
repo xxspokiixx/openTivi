@@ -19,10 +19,11 @@ object StrorrentPlaybackPlanner {
     val chain = when (preference.trim().lowercase()) {
       "mpv" -> listOf(PlayerEngine.MPVRX, PlayerEngine.EXOPLAYER)
       "exo" -> listOf(PlayerEngine.EXOPLAYER, PlayerEngine.MPVRX)
-      else -> if (isLocalFile || globalDefault == PlayerEngine.MPVRX) {
-        listOf(PlayerEngine.MPVRX, PlayerEngine.EXOPLAYER)
-      } else {
-        listOf(PlayerEngine.EXOPLAYER, PlayerEngine.MPVRX)
+      else -> when {
+        isLocalFile -> listOf(PlayerEngine.MPVRX, PlayerEngine.EXOPLAYER)
+        globalDefault == PlayerEngine.MPVRX -> listOf(PlayerEngine.MPVRX, PlayerEngine.EXOPLAYER)
+        globalDefault == PlayerEngine.JUSTPLAYER -> listOf(PlayerEngine.JUSTPLAYER, PlayerEngine.EXOPLAYER, PlayerEngine.MPVRX)
+        else -> listOf(PlayerEngine.EXOPLAYER, PlayerEngine.MPVRX)
       }
     }
     return if (mpvSupported) chain else chain.filter { it != PlayerEngine.MPVRX }

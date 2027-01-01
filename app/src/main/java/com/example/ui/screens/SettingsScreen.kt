@@ -663,12 +663,20 @@ fun SettingsDrawerOverlay(
                 title = stringResource(R.string.player_engine),
                 subtitle = stringResource(R.string.player_engine_hint),
                 valueText = stringResource(
-                  if (prefs.playerEngine == PlayerEngine.MPVRX) R.string.engine_mpvrx else R.string.engine_exoplayer,
+                  when (prefs.playerEngine) {
+                    PlayerEngine.MPVRX -> R.string.engine_mpvrx
+                    PlayerEngine.JUSTPLAYER -> R.string.engine_justplayer
+                    else -> R.string.engine_exoplayer
+                  },
                 ),
                 tag = "pb_engine",
                 modifier = if (cat == activeCategory) Modifier.focusRequester(firstRowFocus) else Modifier,
               ) {
-                val next = if (prefs.playerEngine == PlayerEngine.EXOPLAYER) PlayerEngine.MPVRX else PlayerEngine.EXOPLAYER
+                val next = when (prefs.playerEngine) {
+                  PlayerEngine.EXOPLAYER -> PlayerEngine.MPVRX
+                  PlayerEngine.MPVRX -> PlayerEngine.JUSTPLAYER
+                  PlayerEngine.JUSTPLAYER -> PlayerEngine.EXOPLAYER
+                }
                 viewModel.setPlayerEngine(next)
               }
               TvSelectableRow(
