@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">openTivi</string>
     <string name="auto_video_app_name">openTivi Video</string>
@@ -153,7 +153,7 @@
     <string name="reminder_in_minutes">Starts in %d min</string>
 
     <!-- Search -->
-    <string name="search_hint">Search channels, programs, movies, shows…</string>
+    <string name="search_hint">Search channels, programs, movies, showsâ€¦</string>
     <string name="clear_query">Clear query</string>
     <string name="voice_search">Voice search</string>
     <string name="nothing_found">Nothing found</string>
@@ -203,8 +203,8 @@
     <string name="delete_playlist_warning">All channels from "%s" will no longer be available.</string>
     <string name="playlist_processed">Playlist processed successfully</string>
     <string name="playlist_error">Error processing playlist. Check URL and connection.</string>
-    <string name="processing">Processing…</string>
-    <string name="updating">Updating…</string>
+    <string name="processing">Processingâ€¦</string>
+    <string name="updating">Updatingâ€¦</string>
     <string name="select_local_playlist">Select local playlist</string>
     <string name="enable_playlist">Enable playlist</string>
 
@@ -311,7 +311,7 @@
     <string name="update_message">openTivi %1$s is available. Download and install it now?</string>
     <string name="update_install">Install update</string>
     <string name="update_later">Later</string>
-    <string name="update_downloading">Downloading update…</string>
+    <string name="update_downloading">Downloading updateâ€¦</string>
     <string name="update_failed">Could not download the update. Opening the release page.</string>
     <string name="update_low_storage">Not enough free storage to install the update. Free up space on this device and try again.</string>
     <string name="update_percent">%1$d%% downloaded</string>
@@ -356,8 +356,7 @@
     <string name="player_engine">Player engine</string>
     <string name="engine_exoplayer">ExoPlayer (Default)</string>
     <string name="engine_mpvrx">mpvRx (libmpv)</string>
-    <string name="engine_justplayer">JustPlayer (External)</string>
-    <string name="justplayer_not_installed">JustPlayer is not installed</string>
+    <string name="engine_justplayer">JustPlayer</string>
     <string name="mpvrx_filters">mpvRx Filters &amp; Shaders</string>
     <string name="mpvrx_presets">Color presets</string>
     <string name="mpv_preset_default">Default</string>
@@ -397,7 +396,7 @@
     <string name="car_host_allow_any">Accept any Android Auto host</string>
     <string name="language_label">Language</string>
     <string name="language_system">System default</string>
-    <string name="language_es">Español</string>
+    <string name="language_es">EspaÃ±ol</string>
     <string name="language_en">English</string>
     <string name="skip_intro">Skip intro</string>
     <string name="skip_intro_dismiss">Dismiss</string>
@@ -437,7 +436,7 @@
     <string name="strorrent_clear_history">Clear</string>
     <string name="strorrent_voice_search">Voice search</string>
     <string name="strorrent_voice_prompt">Search Strorrent</string>
-    <string name="strorrent_loading_streams">Loading streams…</string>
+    <string name="strorrent_loading_streams">Loading streamsâ€¦</string>
     <string name="strorrent_no_streams">No streams from %1$s for this selection</string>
     <string name="strorrent_add_rd_key">Add a RealDebrid or TorBox API key in Strorrent settings to see debrid streams</string>
     <string name="strorrent_direct_only">Direct only</string>
@@ -489,7 +488,7 @@
     <string name="strorrent_tb_login_failed">Could not sign in to TorBox. Try again.</string>
     <string name="strorrent_tb_login_failed_reason">Could not sign in to TorBox: %1$s</string>
     <string name="strorrent_subtitles">Subtitles</string>
-    <string name="strorrent_subtitles_loading">Searching subtitles…</string>
+    <string name="strorrent_subtitles_loading">Searching subtitlesâ€¦</string>
     <string name="strorrent_subtitles_empty">No subtitles found for this title</string>
     <string name="strorrent_subtitle_none">Off</string>
     <string name="strorrent_subtitles_offset">Offset: %1$d ms</string>

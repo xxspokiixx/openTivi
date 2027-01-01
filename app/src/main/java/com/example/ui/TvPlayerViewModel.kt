@@ -836,7 +836,11 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         showStatus("Could not start this channel")
         return@launch
       }
-      val ok = playerController.openInExternalPlayer(externalUrl, channel.displayName)
+      val ok = if (prefs.playerEngine == PlayerEngine.JUSTPLAYER && !channel.useExternalPlayer && !prefs.useExternalPlayer) {
+        playerController.openInJustPlayer(externalUrl, channel.displayName)
+      } else {
+        playerController.openInExternalPlayer(externalUrl, channel.displayName)
+      }
       if (!ok) {
         showStatus("No external players found for this format")
       }
@@ -1106,7 +1110,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val fullUrl = withContext(Dispatchers.IO) { db.vodDao().getMovieUrlById(movie.id) } ?: movie.url
     val startMs = if (resume && movie.lastPlayedPositionMs > 0L) movie.lastPlayedPositionMs else 0L
     if (prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
-      if (!playerController.openInExternalPlayer(fullUrl, movie.name, startMs)) {
+      val ok = if (prefs.playerEngine == PlayerEngine.JUSTPLAYER && !prefs.useExternalPlayer) {
+        playerController.openInJustPlayer(fullUrl, movie.name, startMs)
+      } else {
+        playerController.openInExternalPlayer(fullUrl, movie.name, startMs)
+      }
+      if (!ok) {
         showStatus("No external players found for this format")
       }
       return@launch
@@ -1176,7 +1185,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     strorrentPlayback = null
     strorrentPriorityJob?.cancel()
     if (prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
-      if (!playerController.openInExternalPlayer(url, title)) {
+      val ok = if (prefs.playerEngine == PlayerEngine.JUSTPLAYER && !prefs.useExternalPlayer) {
+        playerController.openInJustPlayer(url, title)
+      } else {
+        playerController.openInExternalPlayer(url, title)
+      }
+      if (!ok) {
         showStatus("No external players found for this format")
       }
       return
@@ -1254,7 +1268,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val startMs = strorrentPrefs.watchProgress(videoId)?.resumePositionMs() ?: 0L
     if (chain.firstOrNull() == PlayerEngine.JUSTPLAYER) {
       strorrentPlayback = null
-      if (playerController.openInExternalPlayer(url, title, startMs)) {
+      if (playerController.openInJustPlayer(url, title, startMs)) {
         _strorrentDialog.update { it.copy(playbackOpen = false, playbackIssue = null, failedStream = null) }
         return
       }
@@ -1468,7 +1482,12 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     val startMs = if (resume && episode.lastPlayedPositionMs > 0L) episode.lastPlayedPositionMs else 0L
     val title = "${series.name} • S${episode.seasonNumber}E${episode.episodeNumber} ${episode.title}"
     if (prefs.useExternalPlayer || prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
-      if (!playerController.openInExternalPlayer(fullUrl, title, startMs)) {
+      val ok = if (prefs.playerEngine == PlayerEngine.JUSTPLAYER && !prefs.useExternalPlayer) {
+        playerController.openInJustPlayer(fullUrl, title, startMs)
+      } else {
+        playerController.openInExternalPlayer(fullUrl, title, startMs)
+      }
+      if (!ok) {
         showStatus("No external players found for this format")
       }
       return@launch
@@ -2737,10 +2756,6 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     if (engine == PlayerEngine.MPVRX && !playerController.mpvController.isSupportedOnDevice()) {
       showStatus(getApplication<Application>().getString(com.example.R.string.mpv_android_o_required))
       prefsRepo.setString("playerEngine", PlayerEngine.EXOPLAYER.id)
-      return
-    }
-    if (engine == PlayerEngine.JUSTPLAYER && !playerController.isJustPlayerAvailable()) {
-      showStatus(getApplication<Application>().getString(com.example.R.string.justplayer_not_installed))
       return
     }
     prefsRepo.setString("playerEngine", engine.id)

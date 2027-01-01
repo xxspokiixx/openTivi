@@ -634,8 +634,19 @@ class PlayerController(private val context: Context) {
     }
   }
 
-  fun isJustPlayerAvailable(): Boolean =
-    runCatching { context.packageManager.getPackageInfo(JUST_PLAYER_PACKAGE, 0); true }.getOrDefault(false)
+  /** Plays inside our app using the embedded JustPlayer activity (no external package needed). */
+  fun openInJustPlayer(url: String, title: String, startPositionMs: Long = 0L): Boolean {
+    val intent = Intent(context, com.brouken.player.PlayerActivity::class.java).apply {
+      action = Intent.ACTION_VIEW
+      setDataAndType(Uri.parse(url), "video/*")
+      putExtra("title", title.ifBlank { "openTivi" })
+      if (startPositionMs > 0L) {
+        putExtra("position", startPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+      }
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return runCatching { context.startActivity(intent) }.isSuccess
+  }
 
   fun switchEngine(engine: PlayerEngine, prefs: AppPreferences) {
     // JustPlayer is an external app; it applies on the next playback start, leaving any current internal stream alone.
