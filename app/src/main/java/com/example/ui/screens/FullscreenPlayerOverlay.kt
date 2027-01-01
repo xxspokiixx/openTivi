@@ -473,6 +473,32 @@ fun FullscreenPlayerOverlay(
       )
     }
 
+    if (!session.isVodFullscreen && !session.isMultiview && !session.channelNoSignal &&
+      session.channelAttempt > 0 && !drivingGuardActive
+    ) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .padding(
+            end = 24.dp,
+            bottom = if (session.isPlayerOsdVisible) 132.dp else 24.dp,
+          )
+          .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+          .padding(horizontal = 14.dp, vertical = 8.dp)
+          .testTag("channel_attempt_banner"),
+      ) {
+        Text(
+          text = stringResource(
+            R.string.channel_attempt_banner,
+            session.channelAttempt,
+            session.channelAttemptSecondsLeft,
+          ),
+          color = Color.White,
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+    }
+
     if (drivingGuardActive) {
       Box(
         modifier = Modifier

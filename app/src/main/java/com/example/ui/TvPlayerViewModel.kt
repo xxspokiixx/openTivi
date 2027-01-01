@@ -224,8 +224,8 @@ enum class StartupUpdateBanner { UPDATING, COMPLETE, PLAYLISTS_UPDATING, EPG_UPD
 
 private enum class ChannelRecoveryMode { MANUAL, VARIANT }
 
-private const val CHANNEL_RECONNECT_RETRIES = 3
-private const val CHANNEL_STALL_TIMEOUT_MS = 8_000L
+private const val CHANNEL_MAX_ATTEMPTS = 3
+private const val CHANNEL_ATTEMPT_TIMEOUT_MS = 8_000L
 private const val CHANNEL_RETRY_DELAY_MS = 300L
 private const val MIN_UPDATE_FREE_BYTES = 100L * 1024 * 1024
 
@@ -251,6 +251,9 @@ data class TvUiSessionState(
   val previousChannelId: Long = -1L,
   /** True when live recovery exhausted retries and variants; the surface shows the no-signal image. */
   val channelNoSignal: Boolean = false,
+  /** Current live connection attempt (1..3); 0 hides the attempt banner. */
+  val channelAttempt: Int = 0,
+  val channelAttemptSecondsLeft: Int = 0,
   val multiviewChannelIds: List<Long> = emptyList(),
   val activeMultiviewSlot: Int = 0,
   val enlargedMultiviewSlot: Int? = null,
@@ -376,7 +379,6 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private var vodRecordingPath: String = ""
   private var channelStallJob: Job? = null
   private var channelRecoveryHandling = false
-  private var channelRecoveryRetries = 0
   private var channelRecoveryExhausted = false
   private val channelRecoveryVisited = mutableSetOf<Long>()
   private val updateChecker = UpdateChecker()
@@ -805,9 +807,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     when (recoveryMode) {
       ChannelRecoveryMode.MANUAL -> startChannelRecoveryEpisode(channel.id)
       ChannelRecoveryMode.VARIANT -> {
-        channelStallJob?.cancel()
-        channelStallJob = null
-        channelRecoveryRetries = 0
+        resetChannelAttempt()
         channelRecoveryExhausted = false
         channelRecoveryVisited += channel.id
         if (sessionState.value.channelNoSignal) sessionState.update { it.copy(channelNoSignal = false) }
@@ -862,6 +862,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
 
     val isTitanChannel = fullUrl.startsWith("titan://")
+    beginChannelAttempt(channel.id, 1)
     val started = startLivePlayback(channel, fullUrl)
     if (!started) {
       triggerChannelRecovery(channel)
@@ -946,10 +947,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   // --- Live channel recovery: retry 3 times, then switch to a same-source quality variant ---
 
   private fun startChannelRecoveryEpisode(channelId: Long) {
-    channelStallJob?.cancel()
-    channelStallJob = null
+    resetChannelAttempt()
     channelRecoveryHandling = false
-    channelRecoveryRetries = 0
     channelRecoveryExhausted = false
     channelRecoveryVisited.clear()
     channelRecoveryVisited += channelId
@@ -957,49 +956,60 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   private fun stopChannelRecovery() {
-    channelStallJob?.cancel()
-    channelStallJob = null
-    channelRecoveryRetries = 0
+    resetChannelAttempt()
     channelRecoveryExhausted = false
     channelRecoveryVisited.clear()
     if (sessionState.value.channelNoSignal) sessionState.update { it.copy(channelNoSignal = false) }
+  }
+
+  private fun resetChannelAttempt() {
+    channelStallJob?.cancel()
+    channelStallJob = null
+    val s = sessionState.value
+    if (s.channelAttempt != 0 || s.channelAttemptSecondsLeft != 0) {
+      sessionState.update { it.copy(channelAttempt = 0, channelAttemptSecondsLeft = 0) }
+    }
+  }
+
+  private fun beginChannelAttempt(channelId: Long, attempt: Int) {
+    val seconds = (CHANNEL_ATTEMPT_TIMEOUT_MS / 1000L).toInt()
+    sessionState.update { it.copy(channelAttempt = attempt, channelAttemptSecondsLeft = seconds) }
+    channelStallJob?.cancel()
+    channelStallJob = viewModelScope.launch {
+      var remaining = seconds
+      while (remaining > 0 && isActive) {
+        delay(1000L)
+        remaining--
+        val s = sessionState.value
+        if (s.playingChannelId != channelId || s.isVodFullscreen || s.isMultiview || s.channelNoSignal ||
+          s.channelAttempt != attempt
+        ) return@launch
+        sessionState.update { it.copy(channelAttemptSecondsLeft = remaining) }
+        if (remaining <= 0 && !playerController.uiState.value.isPlaying) {
+          val channel = uiState.value.channels.firstOrNull { it.id == channelId } ?: return@launch
+          triggerChannelRecovery(channel)
+        }
+      }
+    }
   }
 
   private fun onPlaybackStateForChannelRecovery(pb: PlaybackUiState) {
     val s = sessionState.value
     val channelId = s.playingChannelId
     if (channelId <= 0L || s.isVodFullscreen || s.isMultiview || s.channelNoSignal || channelRecoveryExhausted) {
-      channelStallJob?.cancel()
-      channelStallJob = null
+      if (s.channelAttempt != 0) resetChannelAttempt()
       return
     }
     if (!pb.errorMessage.isNullOrBlank()) {
-      channelStallJob?.cancel()
-      channelStallJob = null
       val channel = uiState.value.channels.firstOrNull { it.id == channelId } ?: return
       triggerChannelRecovery(channel)
       return
     }
-    if (pb.isBuffering) {
-      if (channelStallJob?.isActive != true) armChannelStallTimer(channelId)
-    } else {
-      channelStallJob?.cancel()
-      channelStallJob = null
-      if (pb.isPlaying) channelRecoveryRetries = 0
-    }
-  }
-
-  private fun armChannelStallTimer(channelId: Long) {
-    channelStallJob?.cancel()
-    channelStallJob = viewModelScope.launch {
-      delay(CHANNEL_STALL_TIMEOUT_MS)
-      val s = sessionState.value
-      if (s.playingChannelId != channelId || s.isVodFullscreen || s.isMultiview || s.channelNoSignal) return@launch
-      val pb = playerController.uiState.value
-      if (pb.isBuffering && pb.errorMessage.isNullOrBlank()) {
-        val channel = uiState.value.channels.firstOrNull { it.id == channelId } ?: return@launch
-        triggerChannelRecovery(channel)
-      }
+    if (pb.isPlaying && !pb.isBuffering) {
+      if (s.channelAttempt != 0) resetChannelAttempt()
+      channelRecoveryExhausted = false
+    } else if (pb.isBuffering && s.channelAttempt == 0) {
+      beginChannelAttempt(channelId, 1)
     }
   }
 
@@ -1015,6 +1025,13 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
         recoverLiveChannel(channel)
       } finally {
         channelRecoveryHandling = false
+        val pb = playerController.uiState.value
+        val cur = sessionState.value
+        if (cur.playingChannelId > 0L && !cur.isVodFullscreen && !cur.isMultiview && !cur.channelNoSignal &&
+          !pb.errorMessage.isNullOrBlank() && !channelRecoveryExhausted
+        ) {
+          uiState.value.channels.firstOrNull { it.id == cur.playingChannelId }?.let { triggerChannelRecovery(it) }
+        }
       }
     }
   }
@@ -1022,22 +1039,20 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private suspend fun recoverLiveChannel(channel: ChannelEntity) {
     while (true) {
       val s = sessionState.value
-      if (s.playingChannelId != channel.id || s.isVodFullscreen || s.isMultiview || s.channelNoSignal) return
-      if (channelRecoveryRetries < CHANNEL_RECONNECT_RETRIES) {
-        channelRecoveryRetries++
-        Log.i(
-          "ChannelRecovery",
-          "retry ${channelRecoveryRetries}/$CHANNEL_RECONNECT_RETRIES channel=${channel.displayName}",
-        )
-        if (replayLiveChannel(channel)) {
-          // Guard against an identical PlaybackUiState: always arm the stall timer for the new attempt.
-          armChannelStallTimer(channel.id)
-          return
-        }
+      if (s.playingChannelId != channel.id || s.isVodFullscreen || s.isMultiview || s.channelNoSignal) {
+        resetChannelAttempt()
+        return
+      }
+      val nextAttempt = if (s.channelAttempt <= 0) 1 else s.channelAttempt + 1
+      if (nextAttempt <= CHANNEL_MAX_ATTEMPTS) {
+        Log.i("ChannelRecovery", "attempt $nextAttempt/$CHANNEL_MAX_ATTEMPTS channel=${channel.displayName}")
+        beginChannelAttempt(channel.id, nextAttempt)
+        if (replayLiveChannel(channel)) return
+        resetChannelAttempt()
         delay(CHANNEL_RETRY_DELAY_MS)
         continue
       }
-      channelRecoveryRetries = 0
+      resetChannelAttempt()
       val variant = nextChannelVariant(channel)
       if (variant != null) {
         Log.i("ChannelRecovery", "switching ${channel.displayName} -> ${variant.displayName}")
@@ -1047,7 +1062,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       }
       Log.i("ChannelRecovery", "no variant available for ${channel.displayName}; showing no signal")
       channelRecoveryExhausted = true
-      sessionState.update { it.copy(channelNoSignal = true) }
+      sessionState.update { it.copy(channelNoSignal = true, channelAttempt = 0, channelAttemptSecondsLeft = 0) }
       runCatching { playerController.stop() }
       return
     }
@@ -2732,7 +2747,22 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       return
     }
     prefsRepo.setString("playerEngine", engine.id)
-    playerController.switchEngine(engine, prefsRepo.current)
+    val s = sessionState.value
+    if (s.playingChannelId > 0L && !s.isVodFullscreen && !s.isMultiview && !s.channelNoSignal) {
+      // Re-open live through the resolver so Titan licenses and mpv-only channels are handled;
+      // replaying PlayerController's last URL directly fails with a playback error.
+      viewModelScope.launch {
+        val channel = uiState.value.channels.firstOrNull { it.id == s.playingChannelId } ?: return@launch
+        val fullUrl = fullUrlFor(channel)
+        resetChannelAttempt()
+        channelRecoveryHandling = false
+        channelRecoveryExhausted = false
+        beginChannelAttempt(channel.id, 1)
+        if (!startLivePlayback(channel, fullUrl)) triggerChannelRecovery(channel)
+      }
+    } else {
+      playerController.switchEngine(engine, prefsRepo.current)
+    }
   }
 
   fun applyMpvPreset(preset: MpvPreset) {
