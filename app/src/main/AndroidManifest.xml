@@ -156,6 +156,11 @@
             android:label="@string/pref_title"
             android:screenOrientation="locked"
             android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
+        <activity
+            android:name=".AnimeWebPlayerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/Theme.Player" />
     </application>
 
 </manifest>

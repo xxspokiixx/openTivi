@@ -236,11 +236,22 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val url = repository.resolveDirectStream(server, source)
             _state.update { it.copy(resolvingServer = false) }
+            val referer = server.streamReferer?.takeIf { it.isNotBlank() }
+                ?: source.baseUrl.takeIf { it.isNotBlank() }
             if (url.isNullOrBlank()) {
-                _state.update { it.copy(playError = "Could not resolve a direct stream for ${server.serverName}") }
+                if (server.embedUrl.startsWith("http", ignoreCase = true)) {
+                    // JS/captcha-protected hosts (Byse, Voe, StreamSB, Okru...): let their own
+                    // web player run inside the app.
+                    _state.update { it.copy(detailOpen = false, playError = null) }
+                    runCatching {
+                        com.example.AnimeWebPlayerActivity.start(getApplication(), server.embedUrl, referer)
+                    }.onFailure { err ->
+                        _state.update { it.copy(playError = "Could not resolve a direct stream for ${server.serverName}: ${err.message}") }
+                    }
+                } else {
+                    _state.update { it.copy(playError = "Could not resolve a direct stream for ${server.serverName}") }
+                }
             } else {
-                val referer = server.streamReferer?.takeIf { it.isNotBlank() }
-                    ?: source.baseUrl.takeIf { it.isNotBlank() }
                 // ExoPlayer/mpv already set their own User-Agent; comma-containing UA breaks mpv's
                 // comma-separated http-header-fields option and causes HTTP 400 on some CDNs.
                 val headers = buildMap {

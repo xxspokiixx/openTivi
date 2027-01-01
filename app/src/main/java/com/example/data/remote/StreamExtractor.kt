@@ -290,15 +290,15 @@ object StreamExtractor {
                 }
 
                 if (looksLikeHls) {
-                    val playlistOk = verifyHlsFirstSegment(
+                    // The playlist itself is valid (#EXTM3U). Some CDNs reject HEAD/Range probes
+                    // from non-player clients while still serving segments with the right headers,
+                    // so keep the playlist even if the first-segment preflight fails.
+                    verifyHlsFirstSegment(
                         playlistUrl = resp.request.url.toString(),
                         playlistText = sniffText,
                         referer = referer,
                         depth = 0,
                     )
-                    if (!playlistOk) {
-                        return@withContext ExtractedStream(null, referer, null, subtitles)
-                    }
                 }
 
                 val resolvedMime = when {

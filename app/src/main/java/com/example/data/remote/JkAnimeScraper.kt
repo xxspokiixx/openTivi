@@ -327,9 +327,9 @@ class JkAnimeScraper {
             }
         }
 
-        if (maxEp == 0) maxEp = 1
-
-        val episodes = (maxEp downTo 1).map { epNum ->
+        // Upcoming titles show "0 episodios" and have no #proxep link; do not fabricate E1
+        // (it 404s on jkanime). Only build the episode range from a known latest episode.
+        val episodes = if (maxEp <= 0) emptyList() else (maxEp downTo 1).map { epNum ->
             EpisodeSummary(
                 episodeNumber = epNum,
                 episodeSlug = "$safeSlug-$epNum",
