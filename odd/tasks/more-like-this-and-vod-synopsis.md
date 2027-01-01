@@ -35,3 +35,4 @@ L3 (2027-01-01): QA on P610 + Shield (devDebug builds):
 - Shows: series synopsis, episode synopses (e.g. Treadstone E1/E7, Paralelos desconocidos S01E01/02, La Busqueda S01E01/02), seasons, More like this row; dialog scrolls with D-pad on both.
 - Xugar Movies dialog shows plot + compact More like this; Strorrent dialog (King -> Irandu Vaanam) show plot + More like this and clicking a similar opens its detail.
 - Unit tests: `XtreamApiClientTest` (vod/series parsing + duration/year), `VodSimilarTest` green.
+L4 (2027-01-01): User report: "en strorrent no se alcanzan a ver los links con la seccion de more like this donde esta, acomodalo para que los links se vean bien y ademas se muestre la seccion". Fixed in `StrorrentScreen.kt` (see `odd/tasks/justplayer-engine.md`): compact inline More like this row, dialog 0.92 height both modes, 56dp episodes backdrop; links and episodes show with room on Shield + P610.
