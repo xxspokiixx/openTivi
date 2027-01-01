@@ -117,6 +117,8 @@ data class PlaybackUiState(
 }
 
 @OptIn(UnstableApi::class)
+private const val JUST_PLAYER_PACKAGE = "com.brouken.player"
+
 class PlayerController(private val context: Context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val _uiState = MutableStateFlow(PlaybackUiState())
@@ -784,13 +786,17 @@ class PlayerController(private val context: Context) {
   }
 
   fun openInExternalPlayer(url: String, title: String): Boolean {
+    val base = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(Uri.parse(url), "video/*")
+      putExtra("title", title)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    // Prefer JustPlayer (com.brouken.player) as the default external player; fall back to the
+    // system chooser / default handler when it is not installed.
+    val justPlayer = Intent(base).setPackage(JUST_PLAYER_PACKAGE)
+    if (runCatching { context.startActivity(justPlayer) }.isSuccess) return true
     return try {
-      val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(Uri.parse(url), "video/*")
-        putExtra("title", title)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      }
-      context.startActivity(intent)
+      context.startActivity(base)
       true
     } catch (_: Exception) {
       false

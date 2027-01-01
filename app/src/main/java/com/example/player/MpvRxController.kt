@@ -43,8 +43,9 @@ data class MpvRxSnapshot(
  * Wraps dev.jdtech.mpv.MPVLib for the optional mpvRx playback engine with equalizer,
  * debanding, HDR tone-mapping, deinterlacing, and custom GLSL shader filters.
  *
- * Ensures loadfile & vo=gpu are deferred until a valid SurfaceView Surface + size
- * are attached, preventing native SIGSEGV crashes on null/unconfigured ANativeWindow.
+ * Uses hwdec=mediacodec with vo=mediacodec_embed (direct Surface output) for hardware playback.
+ * Ensures loadfile & vo are deferred until a valid SurfaceView Surface + size are attached,
+ * preventing native SIGSEGV crashes on null/unconfigured ANativeWindow.
  */
 class MpvRxController(private val context: Context) : MPVLib.EventObserver {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -107,20 +108,26 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     return false
   }
 
+  private fun usesDirectSurface(prefs: AppPreferences): Boolean =
+    prefs.videoDecoder != DecoderMode.SOFTWARE && !prefs.forceSwDecoder
+
+  private fun hwdecFor(prefs: AppPreferences): String =
+    if (usesDirectSurface(prefs)) "mediacodec" else "no"
+
+  private fun videoOutputFor(prefs: AppPreferences): String =
+    if (usesDirectSurface(prefs)) "mediacodec_embed" else "gpu"
+
   private fun createMpvInstance(prefs: AppPreferences): MPVLib {
     val instance = MPVLib.create(context.applicationContext)
       ?: throw IllegalStateException("libmpv unavailable")
-    val hwdecMode = when {
-      prefs.videoDecoder == DecoderMode.SOFTWARE || prefs.forceSwDecoder -> "no"
-      prefs.mpvHwDec == "mediacodec-copy" -> "auto-copy-safe"
-      else -> prefs.mpvHwDec
-    }
+    // mpv.conf equivalent: hwdec=mediacodec + vo=mediacodec_embed (direct Surface output, no OpenGL).
+    // Software decoding keeps the gpu output path; vo stays null until a Surface is attached.
     instance.setOptionString("config", "no")
     instance.setOptionString("vo", "null")
     instance.setOptionString("gpu-context", "android")
     instance.setOptionString("gpu-api", "opengl")
     instance.setOptionString("opengl-es", "yes")
-    instance.setOptionString("hwdec", hwdecMode)
+    instance.setOptionString("hwdec", hwdecFor(prefs))
     instance.setOptionString("ao", "audiotrack,opensles")
     instance.setOptionString("tls-verify", "no")
     instance.setOptionString("cache", "yes")
@@ -160,6 +167,8 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
         "audio-spdif",
         if (prefs.isAudioPassthroughEnabled) "ac3,eac3,dts,dts-hd,truehd" else "",
       )
+      mpv?.setPropertyString("hwdec", hwdecFor(prefs))
+      if (hasValidSurface) mpv?.setPropertyString("vo", videoOutputFor(prefs))
     }
   }
 
@@ -241,7 +250,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
         boundSurface = surf
       }
       mpv?.setPropertyString("android-surface-size", "${width}x${height}")
-      mpv?.setPropertyString("vo", "gpu")
+      mpv?.setPropertyString("vo", videoOutputFor(lastPrefs))
       hasValidSurface = true
       applyFilters(lastPrefs)
       val nextPending = pendingUrl
@@ -265,7 +274,7 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     if (w <= 0 || h <= 0) return
     runCatching {
       instance.setPropertyString("android-surface-size", "${w}x${h}")
-      instance.setPropertyString("vo", "gpu")
+      instance.setPropertyString("vo", videoOutputFor(lastPrefs))
     }
   }
 
@@ -307,6 +316,8 @@ class MpvRxController(private val context: Context) : MPVLib.EventObserver {
     lastPrefs = prefs
     val instance = mpv ?: return
     if (!hasValidSurface) return
+    // vo=mediacodec_embed renders directly to the Surface; mpv video filters/shaders need the gpu vo.
+    if (usesDirectSurface(prefs)) return
     runCatching {
       instance.setPropertyInt("brightness", prefs.mpvBrightness)
       instance.setPropertyInt("contrast", prefs.mpvContrast)
