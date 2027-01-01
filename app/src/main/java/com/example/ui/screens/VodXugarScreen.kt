@@ -241,7 +241,7 @@ fun VodXugarScreen(
           Column {
             VodCarouselXugar("Estrenos 2026", premieres) { selected = it }
             Spacer(Modifier.height(20.dp))
-            VodCarouselXugar("Últimas actualizaciones", updates) { selected = it }
+            VodCarouselXugar("Ultimas actualizaciones", updates) { selected = it }
           }
         }
       } else {

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">openTivi</string>
     <string name="auto_video_app_name">openTivi Video</string>
@@ -6,44 +6,44 @@
     <!-- Navigation Rail -->
     <string name="nav_search">Buscar</string>
     <string name="nav_tv">TV</string>
-    <string name="nav_movies">PelÃ­culas</string>
+    <string name="nav_movies">Peliculas</string>
     <string name="nav_mihogar">XuGar TV</string>
-    <string name="mihogar_search">Buscar canales en esta secciÃ³n</string>
-    <string name="nav_vodxugar">PelÃ­culas XuGar</string>
+    <string name="mihogar_search">Buscar canales en esta seccion</string>
+    <string name="nav_vodxugar">Peliculas XuGar</string>
     <string name="nav_seriesxugar">Series XuGar</string>
     <string name="nav_strorrent">Strorrent</string>
     <string name="nav_shows">Series</string>
     <string name="nav_recordings">Grabaciones</string>
     <string name="nav_my_list">Mi lista</string>
     <string name="nav_settings">Ajustes</string>
-    <string name="nav_expand">Expandir menÃº</string>
-    <string name="nav_collapse">Contraer menÃº</string>
+    <string name="nav_expand">Expandir menu</string>
+    <string name="nav_collapse">Contraer menu</string>
 
     <!-- Empty & Onboarding -->
-    <string name="empty_playlists_title">No hay listas aÃ±adidas</string>
-    <string name="empty_playlists_subtitle">AÃ±ade tu propia lista M3U, archivo local o portal Xtream Codes para empezar a ver TV en directo, pelÃ­culas y series.</string>
-    <string name="disclaimer_no_content">openTivi no proporciona fuentes de canales de TV ni contenido. AÃ±ade tu propia lista.</string>
-    <string name="add_playlist">AÃ±adir lista</string>
-    <string name="terms_title">TÃ©rminos de uso</string>
-    <string name="terms_body">Estos TÃ©rminos de uso regulan el uso de openTivi. openTivi es Ãºnicamente un reproductor multimedia y no suministra, aloja ni respalda listas, canales, datos EPG ni transmisiones. Usted es el Ãºnico responsable de las fuentes que configure y debe contar con autorizaciÃ³n legal para acceder a ellas.</string>
-    <string name="terms_confirm">Al pulsar Aceptar, usted confirma que ha leÃ­do y acepta estos TÃ©rminos.</string>
+    <string name="empty_playlists_title">No hay listas anadidas</string>
+    <string name="empty_playlists_subtitle">Anade tu propia lista M3U, archivo local o portal Xtream Codes para empezar a ver TV en directo, peliculas y series.</string>
+    <string name="disclaimer_no_content">openTivi no proporciona fuentes de canales de TV ni contenido. Anade tu propia lista.</string>
+    <string name="add_playlist">Anadir lista</string>
+    <string name="terms_title">Terminos de uso</string>
+    <string name="terms_body">Estos Terminos de uso regulan el uso de openTivi. openTivi es unicamente un reproductor multimedia y no suministra, aloja ni respalda listas, canales, datos EPG ni transmisiones. Usted es el unico responsable de las fuentes que configure y debe contar con autorizacion legal para acceder a ellas.</string>
+    <string name="terms_confirm">Al pulsar Aceptar, usted confirma que ha leido y acepta estos Terminos.</string>
     <string name="accept">Aceptar</string>
     <string name="decline_and_exit">Rechazar y salir</string>
 
     <!-- TV Guide / Channels / Player -->
-    <string name="tv_guide">GuÃ­a de TV</string>
+    <string name="tv_guide">Guia de TV</string>
     <string name="all_channels">Todos los canales</string>
     <string name="all_playlists">Todas las listas</string>
     <string name="favorites">Favoritos</string>
     <string name="history">Historial</string>
     <string name="no_groups">Sin grupos</string>
     <string name="no_channels">Sin canales</string>
-    <string name="no_information">GuÃ­a EPG no disponible para este canal</string>
-    <string name="no_catchup">La opciÃ³n bajo demanda no estÃ¡ disponible</string>
+    <string name="no_information">Guia EPG no disponible para este canal</string>
+    <string name="no_catchup">La opcion bajo demanda no esta disponible</string>
     <string name="catchup">Bajo demanda</string>
     <string name="live">DIRECTO</string>
     <string name="press_ok_to_play">Pulsar OK para reproducir un canal</string>
-    <string name="press_ok_for_menu">Pulsa OK para mostrar el menÃº</string>
+    <string name="press_ok_for_menu">Pulsa OK para mostrar el menu</string>
     <string name="channel_options">Opciones de canal</string>
     <string name="group_options">Opciones de grupo</string>
     <string name="toggle_fullscreen">Pantalla completa</string>
@@ -51,18 +51,18 @@
     <string name="back_to_current_programs">Volver a los programas actuales</string>
     <string name="yesterday">Ayer</string>
     <string name="today">Hoy</string>
-    <string name="tomorrow">MaÃ±ana</string>
+    <string name="tomorrow">Manana</string>
     <string name="now">ahora</string>
     <string name="minutes_short">%d min</string>
     <string name="watch">Ver</string>
-    <string name="add_to_favorites">AÃ±adir a Favoritos</string>
+    <string name="add_to_favorites">Anadir a Favoritos</string>
     <string name="remove_from_favorites">Quitar de Favoritos</string>
     <string name="remind">Recordar</string>
     <string name="remove_reminder">Eliminar recordatorio</string>
     <string name="record">Grabar</string>
     <string name="stop_recording">Parar de grabar</string>
-    <string name="schedule_recording">Programar grabaciÃ³n</string>
-    <string name="channels_sorting">OrdenaciÃ³n de canales</string>
+    <string name="schedule_recording">Programar grabacion</string>
+    <string name="channels_sorting">Ordenacion de canales</string>
     <string name="reorder_channels">Reordenar canales</string>
     <string name="copy_channels">Copiar canales</string>
     <string name="move_channels">Mover</string>
@@ -79,8 +79,8 @@
     <string name="show_hidden_groups_channels">Mostrar canales de grupos ocultos</string>
     <string name="show_favorites_only">Mostrar solo favoritos</string>
     <string name="reset_positions">Restablecer posiciones</string>
-    <string name="reset_positions_warning">PerderÃ¡s las posiciones personalizadas de los canales para el grupo actual.</string>
-    <string name="reset_positions_question">Â¿Restablecer posiciones?</string>
+    <string name="reset_positions_warning">Perderas las posiciones personalizadas de los canales para el grupo actual.</string>
+    <string name="reset_positions_question">Restablecer posiciones?</string>
     <string name="open_in_external_player">Abrir en reproductor externo</string>
     <string name="no_external_player">No se han encontrado reproductores externos para este formato</string>
     <string name="assign_epg">Asignar EPG</string>
@@ -95,8 +95,8 @@
     <string name="previous_channel">Canal anterior</string>
     <string name="next_channel">Canal siguiente</string>
     <string name="audio_tracks">Pistas de audio</string>
-    <string name="video_tracks">Pistas de vÃ­deo</string>
-    <string name="closed_captions">SubtÃ­tulos cerrados</string>
+    <string name="video_tracks">Pistas de video</string>
+    <string name="closed_captions">Subtitulos cerrados</string>
     <string name="audio_offset">Desplazamiento de audio (ms)</string>
     <string name="display_mode">Modo de pantalla</string>
     <string name="display_normal">Normal</string>
@@ -105,7 +105,7 @@
     <string name="display_16_9">16:9</string>
     <string name="display_4_3">4:3</string>
     <string name="playback_speed">Velocidad</string>
-    <string name="sleep_timer">Temporizador de sueÃ±o</string>
+    <string name="sleep_timer">Temporizador de sueno</string>
     <string name="sleep_timer_off">Desactivado</string>
     <string name="sleep_timer_10m">10 minutos</string>
     <string name="sleep_timer_30m">30 minutos</string>
@@ -114,24 +114,24 @@
     <string name="sleep_timer_min_left">%d min restantes</string>
     <string name="pip_mode">Imagen en imagen</string>
     <string name="multiview">Multi-vista</string>
-    <string name="auto">AutomÃ¡tico</string>
+    <string name="auto">Automatico</string>
     <string name="none">Ninguno</string>
 
     <!-- VOD -->
-    <string name="all_movies">Todas las pelÃ­culas</string>
+    <string name="all_movies">Todas las peliculas</string>
     <string name="all_shows">Todas las series</string>
-    <string name="my_movies">Mis pelÃ­culas</string>
+    <string name="my_movies">Mis peliculas</string>
     <string name="my_shows">Mis series</string>
-    <string name="no_movies">Sin pelÃ­culas</string>
+    <string name="no_movies">Sin peliculas</string>
     <string name="no_shows">Sin series</string>
     <string name="play_from_beginning">Reproducir desde el inicio</string>
     <string name="resume">Reanudar</string>
-    <string name="add_to_my_list">AÃ±adir a Mi lista</string>
+    <string name="add_to_my_list">Anadir a Mi lista</string>
     <string name="remove_from_my_list">Quitar de Mi lista</string>
     <string name="season_label">Temporada %d</string>
     <string name="episode_label">Episodio %d</string>
     <string name="episodes">Episodios</string>
-    <string name="watch_history">Historial de reproducciÃ³n</string>
+    <string name="watch_history">Historial de reproduccion</string>
     <string name="clear_history">Borrar historial</string>
     <string name="no_history">Sin historial</string>
 
@@ -140,27 +140,27 @@
     <string name="ongoing_recordings">Grabaciones en curso</string>
     <string name="scheduled_recordings">Grabaciones programadas</string>
     <string name="no_recordings">Sin grabaciones</string>
-    <string name="custom_recording">GrabaciÃ³n personalizada</string>
+    <string name="custom_recording">Grabacion personalizada</string>
     <string name="my_reminders">Mis recordatorios</string>
     <string name="no_reminders">Sin recordatorios</string>
-    <string name="recording_ts_hint">La grabaciÃ³n soporta streams TS/HTTP y puede requerir mÃ¡s de una conexiÃ³n al servidor.</string>
+    <string name="recording_ts_hint">La grabacion soporta streams TS/HTTP y puede requerir mas de una conexion al servidor.</string>
     <string name="recordings_folder">Carpeta de grabaciones</string>
-    <string name="recording_scheduled_msg">GrabaciÃ³n programada</string>
-    <string name="recording_started_msg">GrabaciÃ³n iniciada</string>
-    <string name="recording_stopped_msg">GrabaciÃ³n detenida</string>
-    <string name="reminder_added_msg">Recordatorio aÃ±adido</string>
+    <string name="recording_scheduled_msg">Grabacion programada</string>
+    <string name="recording_started_msg">Grabacion iniciada</string>
+    <string name="recording_stopped_msg">Grabacion detenida</string>
+    <string name="reminder_added_msg">Recordatorio anadido</string>
     <string name="reminder_removed_msg">Recordatorio eliminado</string>
     <string name="reminder_in_minutes">En %d minutos</string>
 
     <!-- Search -->
-    <string name="search_hint">Buscar canales, programas, pelÃ­culas, seriesâ€¦</string>
+    <string name="search_hint">Buscar canales, programas, peliculas, series...</string>
     <string name="clear_query">Borrar consulta</string>
-    <string name="voice_search">BÃºsqueda por voz</string>
+    <string name="voice_search">Busqueda por voz</string>
     <string name="nothing_found">No se encontraron resultados</string>
-    <string name="search_history">Historial de bÃºsqueda</string>
+    <string name="search_history">Historial de busqueda</string>
     <string name="channels_section">Canales</string>
     <string name="programs_section">Programas</string>
-    <string name="movies_section">PelÃ­culas</string>
+    <string name="movies_section">Peliculas</string>
     <string name="shows_section">Series</string>
 
     <!-- Settings -->
@@ -168,19 +168,19 @@
     <string name="settings_playlists">Listas</string>
     <string name="settings_epg">EPG</string>
     <string name="settings_appearance">Apariencia</string>
-    <string name="settings_playback">ReproducciÃ³n</string>
+    <string name="settings_playback">Reproduccion</string>
     <string name="settings_remote_control">Mando a distancia</string>
     <string name="settings_parental_controls">Control parental</string>
     <string name="settings_other">Otro</string>
     <string name="settings_about">Acerca de</string>
 
     <!-- General Settings -->
-    <string name="turn_on_last_channel">Abrir el Ãºltimo canal al iniciar la app</string>
+    <string name="turn_on_last_channel">Abrir el ultimo canal al iniciar la app</string>
     <string name="switch_to_pip_on_home">Cambiar a picture-in-picture al pulsar Home</string>
-    <string name="confirm_exit_back">Confirmar salida con segunda pulsaciÃ³n de AtrÃ¡s</string>
+    <string name="confirm_exit_back">Confirmar salida con segunda pulsacion de Atras</string>
     <string name="press_again_to_exit">Vuelve a pulsar para salir</string>
     <string name="user_agent">User-Agent</string>
-    <string name="udp_proxy">UDP proxy (direcciÃ³n:puerto)</string>
+    <string name="udp_proxy">UDP proxy (direccion:puerto)</string>
     <string name="not_set">Sin establecer</string>
 
     <!-- Playlists Settings & Wizard -->
@@ -190,75 +190,75 @@
     <string name="playlist_type_xtream">Xtream Codes</string>
     <string name="playlist_url">URL de la lista</string>
     <string name="playlist_name">Nombre de la lista</string>
-    <string name="server_address">DirecciÃ³n del servidor</string>
+    <string name="server_address">Direccion del servidor</string>
     <string name="username">Nombre de usuario</string>
-    <string name="password">ContraseÃ±a</string>
+    <string name="password">Contrasena</string>
     <string name="epg_url_optional">URL EPG (XMLTV, opcional)</string>
-    <string name="include_vod">Incluir VOD (PelÃ­culas y Series)</string>
+    <string name="include_vod">Incluir VOD (Peliculas y Series)</string>
     <string name="vod_only">Lista VOD (sin canales de TV)</string>
     <string name="update_all_playlists">Actualizar todas las listas</string>
     <string name="update_playlist">Actualizar lista</string>
     <string name="delete_playlist">Borrar lista</string>
-    <string name="delete_playlist_question">Â¿Eliminar lista?</string>
-    <string name="delete_playlist_warning">Todos los canales de "%s" dejarÃ¡n de estar disponibles.</string>
+    <string name="delete_playlist_question">Eliminar lista?</string>
+    <string name="delete_playlist_warning">Todos los canales de "%s" dejaran de estar disponibles.</string>
     <string name="playlist_processed">La lista se ha procesado correctamente</string>
-    <string name="playlist_error">Error procesando la lista. Comprueba URL y conexiÃ³n.</string>
-    <string name="processing">Procesandoâ€¦</string>
-    <string name="updating">Actualizandoâ€¦</string>
+    <string name="playlist_error">Error procesando la lista. Comprueba URL y conexion.</string>
+    <string name="processing">Procesando...</string>
+    <string name="updating">Actualizando...</string>
     <string name="select_local_playlist">Seleccionar lista local</string>
-    <string name="enable_playlist">Habilitar lista de reproducciÃ³n</string>
+    <string name="enable_playlist">Habilitar lista de reproduccion</string>
 
     <!-- EPG Settings -->
     <string name="epg_sources">Fuentes de EPG</string>
-    <string name="add_epg_source">AÃ±adir fuente EPG</string>
+    <string name="add_epg_source">Anadir fuente EPG</string>
     <string name="epg_url">URL EPG (XMLTV)</string>
     <string name="epg_source_name">Nombre de la fuente</string>
     <string name="epg_time_offset">Desplazamiento horario EPG (horas)</string>
-    <string name="past_days_keep_epg">Ãšltimos dÃ­as para mantener EPG</string>
+    <string name="past_days_keep_epg">Ultimos dias para mantener EPG</string>
     <string name="store_program_descriptions">Guardar descripciones de programas</string>
-    <string name="update_options">Opciones de actualizaciÃ³n</string>
-    <string name="update_interval_hours">Intervalo de actualizaciÃ³n, horas</string>
+    <string name="update_options">Opciones de actualizacion</string>
+    <string name="update_interval_hours">Intervalo de actualizacion, horas</string>
     <string name="update_on_app_start">Actualizar al abrir la app</string>
     <string name="update_on_playlists_change">Actualizar al cambiar listas</string>
     <string name="update_epg">Actualizar EPG</string>
     <string name="clear_epg">Limpiar EPG</string>
 
     <!-- Appearance Settings -->
-    <string name="appearance_tv_guide">GuÃ­a de TV</string>
+    <string name="appearance_tv_guide">Guia de TV</string>
     <string name="appearance_player">Reproductor</string>
     <string name="appearance_groups">Grupos</string>
     <string name="appearance_logos">Logos</string>
     <string name="language">Idioma</string>
-    <string name="font_size">TamaÃ±o de fuente</string>
+    <string name="font_size">Tamano de fuente</string>
     <string name="color_theme">Color del tema</string>
     <string name="ui_transparency">Transparencia de la interfaz, %</string>
-    <string name="show_channel_numbers">Mostrar nÃºmero de canal</string>
+    <string name="show_channel_numbers">Mostrar numero de canal</string>
     <string name="show_channel_names">Mostrar nombres de canales</string>
-    <string name="two_line_channel_titles">Nombres de canales en 2 lÃ­neas</string>
-    <string name="two_line_program_titles">TÃ­tulos de programas en 2 lÃ­neas</string>
+    <string name="two_line_channel_titles">Nombres de canales en 2 lineas</string>
+    <string name="two_line_program_titles">Titulos de programas en 2 lineas</string>
     <string name="dim_past_programs">Atenuar programas pasados</string>
     <string name="highlight_current_channel">Destacar el canal actual con color</string>
     <string name="highlight_current_programs">Resaltar programas actuales</string>
     <string name="show_clock_in_info_panel">Mostrar reloj en panel informativo</string>
     <string name="show_player_clock">Mostrar reloj en reproductor</string>
-    <string name="show_media_properties">Mostrar propiedades de vÃ­deo/audio</string>
-    <string name="show_all_channels_category">Mostrar categorÃ­a "Todos los canales"</string>
-    <string name="show_favorites_category">Mostrar categorÃ­a "Favoritos"</string>
+    <string name="show_media_properties">Mostrar propiedades de video/audio</string>
+    <string name="show_all_channels_category">Mostrar categoria "Todos los canales"</string>
+    <string name="show_favorites_category">Mostrar categoria "Favoritos"</string>
     <string name="show_favorite_channels_first">Mostrar canales favoritos al principio</string>
-    <string name="show_history_button">Mostrar botÃ³n "Historial"</string>
+    <string name="show_history_button">Mostrar boton "Historial"</string>
     <string name="show_info_panel_at_bottom">Mostrar panel informativo abajo</string>
-    <string name="clear_logos_cache">Limpiar cachÃ© de logos</string>
+    <string name="clear_logos_cache">Limpiar cache de logos</string>
 
     <!-- Playback Settings -->
-    <string name="buffer_size">TamaÃ±o del buffer</string>
+    <string name="buffer_size">Tamano del buffer</string>
     <string name="audio_decoder">Descodificador de audio</string>
-    <string name="video_decoder">DescodificaciÃ³n de vÃ­deo</string>
+    <string name="video_decoder">Descodificacion de video</string>
     <string name="auto_frame_rate">Auto frame rate (AFR)</string>
     <string name="select_surround_default">Seleccionar pista surround por defecto</string>
     <string name="audio_passthrough">Audio passthrough</string>
-    <string name="tunneled_playback">ReproducciÃ³n tunelizada</string>
+    <string name="tunneled_playback">Reproduccion tunelizada</string>
     <string name="use_external_player">Usar reproductor externo</string>
-    <string name="autoplay_next_episode">ReproducciÃ³n automÃ¡tica del prÃ³ximo episodio</string>
+    <string name="autoplay_next_episode">Reproduccion automatica del proximo episodio</string>
 
     <!-- Remote Control -->
     <string name="seeking_options">Opciones de avance y retroceso</string>
@@ -266,8 +266,8 @@
     <string name="use_left_right_seeking">Usar Izquierda/Derecha para avanzar/retroceder</string>
     <string name="use_down_up_seeking">Usar Abajo/Arriba para avanzar/retroceder</string>
     <string name="skip_step_ff">Salto adelante (seg)</string>
-    <string name="skip_step_rw">Salto atrÃ¡s (seg)</string>
-    <string name="use_back_quick_return">Usar AtrÃ¡s para volver a programas actuales</string>
+    <string name="skip_step_rw">Salto atras (seg)</string>
+    <string name="use_back_quick_return">Usar Atras para volver a programas actuales</string>
 
     <!-- Parental Controls -->
     <string name="parental_controls_enable">Activar control parental</string>
@@ -277,13 +277,13 @@
     <string name="enter_current_pin">Introducir PIN actual</string>
     <string name="enter_new_pin">Introducir nuevo PIN</string>
     <string name="confirm_pin">Confirmar PIN</string>
-    <string name="pin_input_method">Tipo de introducciÃ³n de PIN</string>
-    <string name="dont_require_pin_after_unlocking">No pedir PIN despuÃ©s de desbloquear</string>
+    <string name="pin_input_method">Tipo de introduccion de PIN</string>
+    <string name="dont_require_pin_after_unlocking">No pedir PIN despues de desbloquear</string>
     <string name="dont_require_channels_only">No pedir solo para canales</string>
     <string name="require_pin_for">Pedir el PIN para</string>
     <string name="require_pin_settings">Ajustes</string>
     <string name="require_pin_playlists">Listas</string>
-    <string name="require_pin_tv_guide">GuÃ­a de TV</string>
+    <string name="require_pin_tv_guide">Guia de TV</string>
     <string name="require_pin_channel_options">Opciones de canal</string>
     <string name="require_pin_group_options">Opciones de grupo</string>
     <string name="pin_incorrect">El PIN es incorrecto</string>
@@ -291,7 +291,7 @@
     <string name="pin_locked_message">Demasiados intentos incorrectos. Vuelve a probar en %d segundos.</string>
 
     <!-- Other & Backup -->
-    <string name="other_search">BÃºsqueda</string>
+    <string name="other_search">Busqueda</string>
     <string name="other_reminders">Recordatorios</string>
     <string name="other_recording">Grabaciones</string>
     <string name="other_vod">VOD</string>
@@ -302,23 +302,23 @@
     <string name="backup_error">Error creando la copia de seguridad</string>
     <string name="restore_error">Error restableciendo datos</string>
     <string name="reset_watch_time">Reiniciar tiempo de visionado</string>
-    <string name="reset_watch_time_warning">PerderÃ¡s las estadÃ­sticas de tiempo de reproducciÃ³n para todos los canales.</string>
+    <string name="reset_watch_time_warning">Perderas las estadisticas de tiempo de reproduccion para todos los canales.</string>
 
     <!-- About -->
     <string name="about_app">Sobre openTivi</string>
-    <string name="version_label">VersiÃ³n</string>
-    <string name="update_available">ActualizaciÃ³n disponible</string>
-    <string name="update_message">openTivi %1$s estÃ¡ disponible. Â¿Descargar e instalar ahora?</string>
-    <string name="update_install">Instalar actualizaciÃ³n</string>
-    <string name="update_later">DespuÃ©s</string>
-    <string name="update_downloading">Descargando actualizaciÃ³nâ€¦</string>
-    <string name="update_failed">No se pudo descargar. Se abrirÃ¡ la pÃ¡gina de la versiÃ³n.</string>
-    <string name="update_low_storage">No hay espacio libre suficiente para instalar la actualizaciÃ³n. LiberÃ¡ espacio en el dispositivo e intentÃ¡ de nuevo.</string>
+    <string name="version_label">Version</string>
+    <string name="update_available">Actualizacion disponible</string>
+    <string name="update_message">openTivi %1$s esta disponible. Descargar e instalar ahora?</string>
+    <string name="update_install">Instalar actualizacion</string>
+    <string name="update_later">Despues</string>
+    <string name="update_downloading">Descargando actualizacion...</string>
+    <string name="update_failed">No se pudo descargar. Se abrira la pagina de la version.</string>
+    <string name="update_low_storage">No hay espacio libre suficiente para instalar la actualizacion. Libera espacio en el dispositivo e intenta de nuevo.</string>
     <string name="update_percent">%1$d%% descargado</string>
     <string name="update_check">Buscar actualizaciones</string>
-    <string name="update_up_to_date">openTivi estÃ¡ actualizado</string>
-    <string name="update_permission_needed">DÃ¡ permiso de instalaciÃ³n y volvÃ© a tocar Instalar</string>
-    <string name="privacy_policy">PolÃ­tica de privacidad</string>
+    <string name="update_up_to_date">openTivi esta actualizado</string>
+    <string name="update_permission_needed">Da permiso de instalacion y volve a tocar Instalar</string>
+    <string name="privacy_policy">Politica de privacidad</string>
 
     <!-- Common Actions -->
     <string name="ok">Aceptar</string>
@@ -326,15 +326,15 @@
     <string name="save">Guardar</string>
     <string name="delete">Borrar</string>
     <string name="close">Cerrar</string>
-    <string name="back">AtrÃ¡s</string>
-    <string name="yes">SÃ­</string>
+    <string name="back">Atras</string>
+    <string name="yes">Si</string>
     <string name="no">No</string>
     <string name="apply">Aplicar</string>
     <string name="select_all">Seleccionar todo</string>
     <string name="unselect_all">Deseleccionar todo</string>
     <string name="select_folder">Seleccionar carpeta</string>
     <string name="clear">Limpiar</string>
-    <string name="small">PequeÃ±o</string>
+    <string name="small">Pequeno</string>
     <string name="medium">Mediano</string>
     <string name="large">Grande</string>
     <string name="very_large">Muy grande</string>
@@ -343,36 +343,36 @@
     <string name="system_default">Sistema</string>
 
     <!-- Multiview -->
-    <string name="add_screen">AÃ±adir pantalla</string>
+    <string name="add_screen">Anadir pantalla</string>
     <string name="change_channel">Cambiar canal</string>
     <string name="enlarge_screen">Agrandar pantalla</string>
     <string name="reduce_screen">Reducir pantalla</string>
     <string name="remove_screen">Eliminar pantalla</string>
     <string name="full_screen">Pantalla completa</string>
     <string name="exit_multiview">Salir de multi-vista</string>
-    <string name="multiview_max_reached">MÃ¡ximo 9 pantallas activas</string>
+    <string name="multiview_max_reached">Maximo 9 pantallas activas</string>
 
     <!-- mpvRx Engine & Filters -->
-    <string name="player_engine">Motor de reproducciÃ³n</string>
+    <string name="player_engine">Motor de reproduccion</string>
     <string name="engine_exoplayer">ExoPlayer (Por defecto)</string>
     <string name="engine_mpvrx">mpvRx (libmpv)</string>
     <string name="engine_justplayer">JustPlayer</string>
     <string name="mpvrx_filters">Filtros y Shaders mpvRx</string>
     <string name="mpvrx_presets">Preajustes de color</string>
     <string name="mpv_preset_default">Predeterminado</string>
-    <string name="mpv_preset_vivid">VÃ­vido</string>
-    <string name="mpv_preset_cinematic">CinemÃ¡tico</string>
-    <string name="mpv_preset_dramatic">DramÃ¡tico</string>
+    <string name="mpv_preset_vivid">Vivido</string>
+    <string name="mpv_preset_cinematic">Cinematico</string>
+    <string name="mpv_preset_dramatic">Dramatico</string>
     <string name="mpv_preset_ghibli">Estilo Ghibli</string>
-    <string name="mpv_preset_neon_pop">NeÃ³n Pop</string>
+    <string name="mpv_preset_neon_pop">Neon Pop</string>
     <string name="mpv_preset_deep_black">Negro Profundo</string>
     <string name="mpv_brightness">Brillo</string>
     <string name="mpv_contrast">Contraste</string>
-    <string name="mpv_saturation">SaturaciÃ³n</string>
+    <string name="mpv_saturation">Saturacion</string>
     <string name="mpv_gamma">Gamma</string>
     <string name="mpv_hue">Matiz (Hue)</string>
     <string name="mpv_sharpness">Nitidez (CAS)</string>
-    <string name="mpv_deband_mode">EliminaciÃ³n de bandas</string>
+    <string name="mpv_deband_mode">Eliminacion de bandas</string>
     <string name="mpv_deband_iterations">Iteraciones deband</string>
     <string name="mpv_deband_threshold">Umbral deband</string>
     <string name="mpv_deband_range">Rango deband</string>
@@ -386,39 +386,40 @@
     <!-- Android Auto -->
     <string name="auto_root_title">openTivi</string>
     <string name="auto_groups_title">Grupos</string>
-    <string name="video_disabled_while_driving">VÃDEO DESACTIVADO MIENTRAS CONDUCES.\nCAMBIA VÃDEO EN MOVIMIENTO EN AJUSTES &gt; REPRODUCCIÃ“N.</string>
-    <string name="video_in_motion">VÃ­deo en movimiento</string>
+    <string name="video_disabled_while_driving">VIDEO DESACTIVADO MIENTRAS CONDUCES.\nCAMBIA VIDEO EN MOVIMIENTO EN AJUSTES &gt; REPRODUCCION.</string>
+    <string name="video_in_motion">Video en movimiento</string>
     <string name="video_motion_threshold">Umbral de bloqueo por velocidad</string>
     <string name="video_in_motion_disclaimer_title">Aviso importante de seguridad y legal</string>
-    <string name="video_in_motion_disclaimer_message">La funciÃ³n Â«VÃ­deo en movimientoÂ» puede entrar en conflicto con las leyes de trÃ¡fico locales. Usted es el Ãºnico responsable de cumplir la normativa aplicable. La reproducciÃ³n de vÃ­deo solo debe usarse con el vehÃ­culo estacionado de forma segura.</string>
+    <string name="video_in_motion_disclaimer_message">La funcion Video en movimiento puede entrar en conflicto con las leyes de trafico locales. Usted es el unico responsable de cumplir la normativa aplicable. La reproduccion de video solo debe usarse con el vehiculo estacionado de forma segura.</string>
     <string name="video_in_motion_enable_responsible">Activar, asumo la responsabilidad</string>
     <string name="video_in_motion_dont_enable">No activar</string>
     <string name="car_host_allow_any">Aceptar cualquier host de Android Auto</string>
     <string name="language_label">Idioma</string>
     <string name="language_system">Predeterminado del sistema</string>
-    <string name="language_es">EspaÃ±ol</string>
+    <string name="language_es">Espanol</string>
     <string name="language_en">English</string>
     <string name="skip_intro">Saltar intro</string>
     <string name="skip_intro_dismiss">Descartar</string>
     <string name="next_episode">Siguiente episodio</string>
     <string name="starting_torrent">Iniciando torrent</string>
-    <string name="search_in_this_section">Buscar en esta secciÃ³n</string>
-    <string name="clear_search">Borrar bÃºsqueda</string>
+    <string name="search_in_this_section">Buscar en esta seccion</string>
+    <string name="clear_search">Borrar busqueda</string>
     <string name="connecting">Conectando...</string>
-    <string name="no_signal">Sin seÃ±al</string>
-    <string name="playback_problem">Problema de reproducciÃ³n</string>
+    <string name="channel_attempt_banner">Intento %1$d/3 - %2$ds</string>
+    <string name="no_signal">Sin senal</string>
+    <string name="playback_problem">Problema de reproduccion</string>
     <string name="try_another_stream">Prueba otro canal o enlace</string>
     <string name="state_on">ACTIVADO</string>
     <string name="state_off">DESACTIVADO</string>
     <string name="app_private">Privada de la app</string>
-    <string name="more_controls">MÃ¡s controles</string>
+    <string name="more_controls">Mas controles</string>
     <string name="search_settings">Buscar ajustes</string>
     <string name="osd_timeout">Tiempo de los controles del reproductor</string>
-    <string name="player_engine_hint">MPVRX lee archivos torrent incompletos; ExoPlayer es mÃ¡s rÃ¡pido con enlaces directos</string>
-    <string name="car_host_allow_any_hint">Acepta cualquier host de Android Auto; actÃ­valo solo en un equipo de confianza</string>
-    <string name="confirm_delete">Â¿Eliminar este elemento?</string>
+    <string name="player_engine_hint">MPVRX lee archivos torrent incompletos; ExoPlayer es mas rapido con enlaces directos</string>
+    <string name="car_host_allow_any_hint">Acepta cualquier host de Android Auto; activalo solo en un equipo de confianza</string>
+    <string name="confirm_delete">Eliminar este elemento?</string>
     <!-- Strorrent -->
-    <string name="strorrent_movies">PelÃ­culas</string>
+    <string name="strorrent_movies">Peliculas</string>
     <string name="strorrent_series">Series</string>
     <string name="strorrent_all">Todos</string>
     <string name="strorrent_settings">Ajustes</string>
@@ -426,19 +427,19 @@
     <string name="strorrent_addons_title">Addons de Strorrent</string>
     <string name="strorrent_addons_remove">Quitar</string>
     <string name="strorrent_addons_add_hint">URL del manifest del addon</string>
-    <string name="strorrent_addons_add_button">AÃ±adir addon</string>
+    <string name="strorrent_addons_add_button">Anadir addon</string>
     <string name="strorrent_addons_synced">Addons sincronizados correctamente</string>
     <string name="strorrent_addons_sync_failed">Error al sincronizar los addons</string>
-    <string name="strorrent_filter_catalog">Filtrar en esta categorÃ­a</string>
+    <string name="strorrent_filter_catalog">Filtrar en esta categoria</string>
     <string name="strorrent_show_all">Ver todos (%1$d)</string>
-    <string name="strorrent_show_more">Ver mÃ¡s (quedan %1$d)</string>
+    <string name="strorrent_show_more">Ver mas (quedan %1$d)</string>
     <string name="strorrent_search_history">Recientes</string>
     <string name="strorrent_clear_history">Borrar</string>
-    <string name="strorrent_voice_search">BÃºsqueda por voz</string>
+    <string name="strorrent_voice_search">Busqueda por voz</string>
     <string name="strorrent_voice_prompt">Buscar en Strorrent</string>
-    <string name="strorrent_loading_streams">Cargando enlacesâ€¦</string>
-    <string name="strorrent_no_streams">No hay enlaces de %1$s para esta selecciÃ³n</string>
-    <string name="strorrent_add_rd_key">AÃ±ade una clave API de RealDebrid o TorBox en los ajustes de Strorrent para ver enlaces de debrid</string>
+    <string name="strorrent_loading_streams">Cargando enlaces...</string>
+    <string name="strorrent_no_streams">No hay enlaces de %1$s para esta seleccion</string>
+    <string name="strorrent_add_rd_key">Anade una clave API de RealDebrid o TorBox en los ajustes de Strorrent para ver enlaces de debrid</string>
     <string name="strorrent_direct_only">Solo directos</string>
     <string name="strorrent_badge_direct">DIRECTO</string>
     <string name="strorrent_badge_pack">PACK</string>
@@ -447,56 +448,56 @@
     <string name="strorrent_retry">Reintentar</string>
     <string name="strorrent_another_stream">Otro enlace</string>
     <string name="strorrent_change_engine">Cambiar motor</string>
-    <string name="strorrent_issue_http">La fuente del enlace respondiÃ³ HTTP %1$d</string>
-    <string name="strorrent_issue_engine">FallÃ³ el motor de reproducciÃ³n (%1$s)</string>
+    <string name="strorrent_issue_http">La fuente del enlace respondio HTTP %1$d</string>
+    <string name="strorrent_issue_engine">Fallo el motor de reproduccion (%1$s)</string>
     <string name="strorrent_issue_timeout">Tiempo de espera agotado tras %1$d s</string>
     <string name="strorrent_issue_unsupported">Fuente no compatible: %1$s</string>
     <string name="strorrent_issue_network">Error de red: %1$s</string>
-    <string name="strorrent_issue_unknown">Error de reproducciÃ³n: %1$s</string>
+    <string name="strorrent_issue_unknown">Error de reproduccion: %1$s</string>
     <string name="strorrent_options_title">Ajustes de Strorrent</string>
-    <string name="strorrent_opt_engine">Motor de reproducciÃ³n</string>
-    <string name="strorrent_opt_auto">AutomÃ¡tico</string>
+    <string name="strorrent_opt_engine">Motor de reproduccion</string>
+    <string name="strorrent_opt_auto">Automatico</string>
     <string name="strorrent_opt_low_ram">Modo de poca RAM</string>
     <string name="strorrent_opt_low">Bajo</string>
     <string name="strorrent_opt_normal">Normal</string>
-    <string name="strorrent_opt_seek_step">Salto de bÃºsqueda</string>
+    <string name="strorrent_opt_seek_step">Salto de busqueda</string>
     <string name="strorrent_opt_next_notification">Aviso de siguiente episodio</string>
     <string name="strorrent_opt_ends_at">Mostrar reloj &quot;Termina a las&quot;</string>
     <string name="strorrent_opt_frame_rate">Ajuste de frecuencia de imagen</string>
     <string name="strorrent_opt_passthrough">Paso de audio (passthrough)</string>
     <string name="strorrent_opt_connections">Conexiones torrent</string>
-    <string name="strorrent_opt_speed_limit">LÃ­mite de descarga (KB/s)</string>
-    <string name="strorrent_opt_prefix">Prefijo de bÃºfer (MB)</string>
-    <string name="strorrent_opt_seek_priority">Priorizar posiciÃ³n al buscar</string>
-    <string name="strorrent_opt_subtitle_lang">Idioma de subtÃ­tulos</string>
+    <string name="strorrent_opt_speed_limit">Limite de descarga (KB/s)</string>
+    <string name="strorrent_opt_prefix">Prefijo de bufer (MB)</string>
+    <string name="strorrent_opt_seek_priority">Priorizar posicion al buscar</string>
+    <string name="strorrent_opt_subtitle_lang">Idioma de subtitulos</string>
     <string name="strorrent_opt_os_key">Clave API de OpenSubtitles</string>
     <string name="strorrent_opt_rd_key">Clave API de RealDebrid</string>
     <string name="strorrent_rd_connect">Conectar Real-Debrid (web)</string>
-    <string name="strorrent_rd_login_title">Inicio de sesiÃ³n de Real-Debrid</string>
-    <string name="strorrent_rd_login_instructions">En tu telÃ©fono o PC abrÃ­ %1$s e ingresÃ¡ este cÃ³digo:</string>
-    <string name="strorrent_rd_login_waiting">Esperando autorizaciÃ³n...</string>
+    <string name="strorrent_rd_login_title">Inicio de sesion de Real-Debrid</string>
+    <string name="strorrent_rd_login_instructions">En tu telefono o PC abri %1$s e ingresa este codigo:</string>
+    <string name="strorrent_rd_login_waiting">Esperando autorizacion...</string>
     <string name="strorrent_rd_login_connected">Real-Debrid conectado: %1$s</string>
     <string name="strorrent_rd_login_connected_generic">Real-Debrid conectado</string>
-    <string name="strorrent_rd_login_failed">No se pudo iniciar sesiÃ³n en Real-Debrid. IntentÃ¡ de nuevo.</string>
+    <string name="strorrent_rd_login_failed">No se pudo iniciar sesion en Real-Debrid. Intenta de nuevo.</string>
     <string name="strorrent_opt_tb_key">Clave API de TorBox</string>
     <string name="strorrent_tb_connect">Conectar TorBox (web)</string>
-    <string name="strorrent_tb_login_title">Inicio de sesiÃ³n de TorBox</string>
-    <string name="strorrent_tb_login_instructions">En tu telÃ©fono o PC abrÃ­ %1$s e ingresÃ¡ este cÃ³digo:</string>
-    <string name="strorrent_tb_login_waiting">Esperando autorizaciÃ³n...</string>
+    <string name="strorrent_tb_login_title">Inicio de sesion de TorBox</string>
+    <string name="strorrent_tb_login_instructions">En tu telefono o PC abri %1$s e ingresa este codigo:</string>
+    <string name="strorrent_tb_login_waiting">Esperando autorizacion...</string>
     <string name="strorrent_tb_login_connected">TorBox conectado: %1$s</string>
     <string name="strorrent_tb_login_connected_generic">TorBox conectado</string>
-    <string name="strorrent_tb_login_failed">No se pudo iniciar sesiÃ³n en TorBox. IntentÃ¡ de nuevo.</string>
-    <string name="strorrent_tb_login_failed_reason">No se pudo iniciar sesiÃ³n en TorBox: %1$s</string>
-    <string name="strorrent_subtitles">SubtÃ­tulos</string>
-    <string name="strorrent_subtitles_loading">Buscando subtÃ­tulosâ€¦</string>
-    <string name="strorrent_subtitles_empty">No se encontraron subtÃ­tulos para este tÃ­tulo</string>
+    <string name="strorrent_tb_login_failed">No se pudo iniciar sesion en TorBox. Intenta de nuevo.</string>
+    <string name="strorrent_tb_login_failed_reason">No se pudo iniciar sesion en TorBox: %1$s</string>
+    <string name="strorrent_subtitles">Subtitulos</string>
+    <string name="strorrent_subtitles_loading">Buscando subtitulos...</string>
+    <string name="strorrent_subtitles_empty">No se encontraron subtitulos para este titulo</string>
     <string name="strorrent_subtitle_none">Desactivado</string>
     <string name="strorrent_subtitles_offset">Desfase: %1$d ms</string>
     <string name="strorrent_ends_at">Termina a las %1$s</string>
     <string name="strorrent_up_next_play">Reproducir siguiente episodio</string>
     <string name="strorrent_up_next_close">Descartar</string>
-    <string name="catalog_update_in_progress">Actualizando playlists y catÃ¡logos...</string>
-    <string name="catalog_update_complete">Â¡ActualizaciÃ³n completa!</string>
+    <string name="catalog_update_in_progress">Actualizando playlists y catalogos...</string>
+    <string name="catalog_update_complete">Actualizacion completa!</string>
     <string name="epg_update_in_progress">Actualizando EPG...</string>
-    <string name="more_like_this">MÃ¡s como esto</string>
+    <string name="more_like_this">Mas como esto</string>
 </resources>
