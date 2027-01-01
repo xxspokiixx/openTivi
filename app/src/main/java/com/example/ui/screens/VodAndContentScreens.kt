@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -252,8 +254,13 @@ fun MoviesScreen(
   }
 
   uiState.session.inspectedMovie?.let { movie ->
+    val similar = remember(movie.id, movie.categoryId, movie.playlistId, uiState.movies) {
+      similarMovies(movie, uiState.movies)
+    }
     MovieDetailDialog(
       movie = movie,
+      similar = similar,
+      onSelectSimilar = { viewModel.inspectMovie(it) },
       onPlayFromStart = { viewModel.playMovie(movie, resume = false) },
       onResume = { viewModel.playMovie(movie, resume = true) },
       onToggleFavorite = { viewModel.toggleMovieFavorite(movie) },
@@ -361,9 +368,14 @@ fun ShowsScreen(
   }
 
   uiState.session.inspectedSeries?.let { show ->
+    val similar = remember(show.id, show.categoryId, show.playlistId, uiState.series) {
+      similarSeries(show, uiState.series)
+    }
     SeriesDetailDialog(
       series = show,
       episodes = uiState.session.inspectedSeriesEpisodes,
+      similar = similar,
+      onSelectSimilar = { viewModel.inspectSeries(it) },
       onPlayEpisode = { ep, resume -> viewModel.playEpisode(show, ep, resume) },
       onToggleFavorite = { viewModel.toggleSeriesFavorite(show) },
       onDismiss = { viewModel.inspectSeries(null) },
@@ -1004,9 +1016,63 @@ private fun VodPosterCard(
   }
 }
 
+private data class SimilarCardItem(
+  val key: String,
+  val tag: String,
+  val title: String,
+  val image: String?,
+  val onClick: () -> Unit,
+)
+
+@Composable
+private fun SimilarCard(item: SimilarCardItem) {
+  val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
+  Column(
+    modifier = Modifier
+      .width(104.dp)
+      .clip(RoundedCornerShape(8.dp))
+      .background(if (focused) palette.focusHighlight else Color.Transparent)
+      .tvDpadActivate(focused, item.onClick)
+      .tvFocusRing(focused, 8.dp)
+      .onFocusChanged { focused = it.isFocused }
+      .focusable()
+      .clickable { item.onClick() }
+      .padding(4.dp)
+      .testTag(item.tag),
+  ) {
+    AsyncImage(
+      model = item.image,
+      contentDescription = item.title,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(6.dp)).background(palette.panelHeaderBg),
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+      item.title,
+      color = if (focused) palette.selectedItemText else palette.textPrimary,
+      style = MaterialTheme.typography.labelSmall,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+private fun MoreLikeThisRow(items: List<SimilarCardItem>) {
+  if (items.isEmpty()) return
+  val palette = LocalTvPalette.current
+  Text(stringResource(R.string.more_like_this), style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    items(items, key = { it.key }) { item -> SimilarCard(item) }
+  }
+}
+
 @Composable
 private fun MovieDetailDialog(
   movie: MovieEntity,
+  similar: List<MovieEntity>,
+  onSelectSimilar: (MovieEntity) -> Unit,
   onPlayFromStart: () -> Unit,
   onResume: () -> Unit,
   onToggleFavorite: () -> Unit,
@@ -1014,13 +1080,21 @@ private fun MovieDetailDialog(
 ) {
   val palette = LocalTvPalette.current
   Dialog(onDismissRequest = onDismiss) {
-    Card(modifier = Modifier.widthIn(max = 520.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
+    Card(
+      modifier = Modifier.widthIn(max = 560.dp).heightIn(max = 460.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+    ) {
       Column(modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(movie.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
         val meta = listOf(movie.year, movie.genre, if (movie.rating > 0) "★ ${movie.rating}" else "").filter { it.isNotBlank() }.joinToString(" • ")
         if (meta.isNotBlank()) Text(meta, color = palette.accentLight, style = MaterialTheme.typography.labelMedium)
         if (movie.plot.isNotBlank()) Text(movie.plot, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
         if (movie.cast.isNotBlank()) Text("Cast: ${movie.cast}", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        MoreLikeThisRow(
+          similar.map {
+            SimilarCardItem("movie_${it.id}", "similar_movie_${it.id}", it.name, it.image) { onSelectSimilar(it) }
+          },
+        )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (movie.lastPlayedPositionMs > 5_000L) {
             Button(onClick = onResume, colors = ButtonDefaults.buttonColors(containerColor = palette.accent)) {
@@ -1050,6 +1124,8 @@ private fun MovieDetailDialog(
 private fun SeriesDetailDialog(
   series: SeriesEntity,
   episodes: List<com.example.data.db.EpisodeEntity>,
+  similar: List<SeriesEntity>,
+  onSelectSimilar: (SeriesEntity) -> Unit,
   onPlayEpisode: (com.example.data.db.EpisodeEntity, Boolean) -> Unit,
   onToggleFavorite: () -> Unit,
   onDismiss: () -> Unit,
@@ -1059,8 +1135,14 @@ private fun SeriesDetailDialog(
   var selectedSeason by remember(seasons) { mutableIntStateOf(seasons.firstOrNull() ?: 1) }
 
   Dialog(onDismissRequest = onDismiss) {
-    Card(modifier = Modifier.widthIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = palette.panelBg)) {
-      Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(
+      modifier = Modifier.widthIn(max = 620.dp).heightIn(max = 460.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.panelBg),
+    ) {
+      Column(
+        modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Text(series.name, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary, modifier = Modifier.weight(1f))
           IconButton(onClick = onToggleFavorite) {
@@ -1072,7 +1154,7 @@ private fun SeriesDetailDialog(
           }
         }
         if (series.plot.isNotBlank()) {
-          Text(series.plot, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+          Text(series.plot, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
         }
         if (seasons.isNotEmpty()) {
           Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1086,17 +1168,27 @@ private fun SeriesDetailDialog(
             }
           }
         }
-        LazyColumn(modifier = Modifier.height(240.dp)) {
+        LazyColumn(modifier = Modifier.height(180.dp)) {
           val seasonEps = episodes.filter { it.seasonNumber == selectedSeason }
           items(seasonEps, key = { it.id }) { ep ->
+            val resumeLabel = stringResource(R.string.resume)
+            val subtitle = buildList {
+              if (ep.lastPlayedPositionMs > 5_000L) add(resumeLabel)
+              if (ep.plot.isNotBlank()) add(ep.plot)
+            }.joinToString(" · ").ifBlank { null }
             TvSelectableRow(
-              title = "E${ep.episodeNumber} • ${ep.title}",
-              subtitle = if (ep.lastPlayedPositionMs > 5_000L) stringResource(R.string.resume) else null,
+              title = "E${ep.episodeNumber} · ${ep.title}",
+              subtitle = subtitle,
               tag = "ep_${ep.id}",
               onClick = { onPlayEpisode(ep, ep.lastPlayedPositionMs > 5_000L) },
             )
           }
         }
+        MoreLikeThisRow(
+          similar.map {
+            SimilarCardItem("series_${it.id}", "similar_series_${it.id}", it.name, it.image) { onSelectSimilar(it) }
+          },
+        )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = palette.textSecondary) }
         }

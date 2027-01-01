@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -322,17 +324,18 @@ fun VodXugarScreen(
   }
 
   selected?.let { item ->
+    val similar = remember(item.id, items) { similarXugar(item, items) }
     AlertDialog(
       onDismissRequest = { selected = null },
       title = { Text(item.name) },
       text = {
-        Column {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
           if (item.backdrop.isNotBlank()) {
             AsyncImage(
               model = item.backdrop,
               contentDescription = null,
               contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(8.dp)),
+              modifier = Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(8.dp)),
             )
             Spacer(Modifier.height(8.dp))
           }
@@ -340,7 +343,20 @@ fun VodXugarScreen(
           if (item.director.isNotBlank()) Text("Director: ${item.director}", style = MaterialTheme.typography.bodySmall)
           if (item.cast.isNotBlank()) Text("Cast: ${item.cast}", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
           Spacer(Modifier.height(8.dp))
-          Text(item.plot, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+          Text(item.plot, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+          if (similar.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.more_like_this), style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              items(similar, key = { it.id }) { s ->
+                XugarSimilarCard(s) {
+                  selected = s
+                  error = ""
+                }
+              }
+            }
+          }
           if (seasons.size > 1) {
             Spacer(Modifier.height(10.dp))
             Text("Seasons", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
@@ -396,6 +412,40 @@ fun VodXugarScreen(
           }) { Text(if (loading) "Loading..." else "Play") }
         }
       },
+    )
+  }
+}
+
+@Composable
+private fun XugarSimilarCard(item: XugarVodItem, onClick: () -> Unit) {
+  val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
+  Column(
+    modifier = Modifier
+      .width(96.dp)
+      .clip(RoundedCornerShape(8.dp))
+      .background(if (focused) palette.focusHighlight else Color.Transparent)
+      .tvDpadActivate(focused, onClick)
+      .tvFocusRing(focused, 8.dp)
+      .onFocusChanged { focused = it.isFocused }
+      .focusable()
+      .clickable(onClick = onClick)
+      .padding(4.dp)
+      .testTag("xugar_similar_${item.id}"),
+  ) {
+    AsyncImage(
+      model = item.icon.ifBlank { item.backdrop },
+      contentDescription = item.name,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(6.dp)),
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+      item.name,
+      color = if (focused) palette.selectedItemText else palette.textPrimary,
+      style = MaterialTheme.typography.labelSmall,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }

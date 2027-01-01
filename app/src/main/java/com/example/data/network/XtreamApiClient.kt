@@ -6,6 +6,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -53,17 +54,98 @@ data class XtreamSeriesDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class XtreamEpisodeInfoDto(
+  val plot: String? = null,
+  val overview: String? = null,
+  val description: String? = null,
+  @Json(name = "duration_secs") val durationSecs: String? = null,
+  val duration: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class XtreamEpisodeDto(
   val id: String = "",
   @Json(name = "episode_num") val episodeNum: Int = 1,
   val title: String = "",
   @Json(name = "container_extension") val containerExtension: String? = "mp4",
+  val season: String? = null,
+  val info: XtreamEpisodeInfoDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class XtreamSeriesInfoDto(
+  val plot: String? = null,
+  val description: String? = null,
+  val overview: String? = null,
+  val genre: String? = null,
+  val cast: String? = null,
+  @Json(name = "releaseDate") val releaseDate: String? = null,
+  @Json(name = "release_date") val releaseDateSnake: String? = null,
+  val rating: String? = null,
+  val cover: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class XtreamSeriesInfoResponse(
+  val info: XtreamSeriesInfoDto? = null,
   val episodes: Map<String, List<XtreamEpisodeDto>>? = null,
 )
+
+data class XtreamVodInfo(
+  val plot: String = "",
+  val title: String = "",
+  val originalTitle: String = "",
+  val genre: String = "",
+  val cast: String = "",
+  val director: String = "",
+  val year: String = "",
+  val durationMinutes: Int = 0,
+  val rating: Double = 0.0,
+  val trailerUrl: String = "",
+  val image: String = "",
+)
+
+private fun JSONObject.firstNonBlank(vararg keys: String): String {
+  for (key in keys) {
+    val value = opt(key) ?: continue
+    if (value == JSONObject.NULL) continue
+    val text = value.toString().trim()
+    if (text.isNotEmpty() && !text.equals("null", ignoreCase = true)) return text
+  }
+  return ""
+}
+
+internal fun xtreamDurationMinutes(secs: Any?, duration: Any?): Int {
+  val seconds = when (secs) {
+    is Number -> secs.toLong()
+    is String -> secs.trim().toLongOrNull()
+    else -> null
+  }
+  if (seconds != null && seconds > 0L) return ((seconds + 30L) / 60L).toInt()
+  val text = (duration as? String)?.trim().orEmpty()
+  if (text.isEmpty()) return 0
+  Regex("^(\\d{1,2}):(\\d{2}):(\\d{2})$").find(text)?.let {
+    val h = it.groupValues[1].toIntOrNull() ?: 0
+    val m = it.groupValues[2].toIntOrNull() ?: 0
+    val s = it.groupValues[3].toIntOrNull() ?: 0
+    return h * 60 + m + if (s >= 30) 1 else 0
+  }
+  Regex("^(\\d+):(\\d{2})$").find(text)?.let {
+    val m = it.groupValues[1].toIntOrNull() ?: 0
+    val s = it.groupValues[2].toIntOrNull() ?: 0
+    return m + if (s >= 30) 1 else 0
+  }
+  Regex("(\\d+)\\s*(?:min|m)\\b", RegexOption.IGNORE_CASE).find(text)?.let {
+    return it.groupValues[1].toIntOrNull() ?: 0
+  }
+  return text.toIntOrNull()?.takeIf { it > 0 } ?: 0
+}
+
+internal fun xtreamYear(raw: String?): String {
+  val value = raw?.trim().orEmpty()
+  Regex("(\\d{4})").find(value)?.let { return it.groupValues[1] }
+  return value.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) } ?: value
+}
 
 class XtreamApiClient(
   private val okHttpClient: OkHttpClient = defaultClient(),
@@ -112,6 +194,36 @@ class XtreamApiClient(
 
   fun fetchSeries(server: String, user: String, pass: String, ua: String): List<XtreamSeriesDto> =
     fetchJsonList(apiUrl(server, user, pass, "get_series"), ua)
+
+  fun fetchVodInfo(server: String, user: String, pass: String, vodId: Long, ua: String): XtreamVodInfo? {
+    val url = "${apiUrl(server, user, pass, "get_vod_info")}&vod_id=$vodId"
+    val req = Request.Builder().url(url).apply {
+      if (ua.isNotBlank()) header("User-Agent", ua)
+    }.build()
+    return okHttpClient.newCall(req).execute().use { resp ->
+      if (!resp.isSuccessful) return null
+      val body = resp.body?.string().orEmpty()
+      if (body.isBlank()) return null
+      val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+      val info = root.optJSONObject("info") ?: return null
+      val release = info.firstNonBlank("releasedate", "releaseDate", "release_date", "year")
+      XtreamVodInfo(
+        plot = info.firstNonBlank("plot", "description", "synopsis", "overview"),
+        title = info.firstNonBlank("name"),
+        originalTitle = info.firstNonBlank("o_name", "original_name", "originalName"),
+        genre = info.firstNonBlank("genre", "genres"),
+        cast = info.firstNonBlank("cast", "actors"),
+        director = info.firstNonBlank("director"),
+        year = xtreamYear(release),
+        durationMinutes = xtreamDurationMinutes(info.opt("duration_secs"), info.opt("duration")).let { minutes ->
+          if (minutes > 0) minutes else xtreamDurationMinutes(null, info.opt("episode_run_time"))
+        },
+        rating = info.firstNonBlank("rating").toDoubleOrNull() ?: 0.0,
+        trailerUrl = info.firstNonBlank("youtube_trailer", "trailer"),
+        image = info.firstNonBlank("movie_image", "cover_big", "cover"),
+      )
+    }
+  }
 
   fun fetchSeriesInfo(server: String, user: String, pass: String, seriesId: Long, ua: String): XtreamSeriesInfoResponse? {
     val url = "${apiUrl(server, user, pass, "get_series_info")}&series_id=$seriesId"

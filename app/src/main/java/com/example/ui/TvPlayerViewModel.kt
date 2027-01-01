@@ -1665,14 +1665,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun inspectMovie(movie: MovieEntity?) {
     sessionState.update { it.copy(inspectedMovie = movie) }
+    if (movie != null) {
+      viewModelScope.launch {
+        val enriched = runCatching { playlistRepo.loadMovieDetails(movie) }.getOrNull() ?: return@launch
+        if (enriched != movie) {
+          sessionState.update {
+            if (it.inspectedMovie?.id == movie.id) it.copy(inspectedMovie = enriched) else it
+          }
+        }
+      }
+    }
   }
 
   fun inspectSeries(series: SeriesEntity?) {
     sessionState.update { it.copy(inspectedSeries = series, inspectedSeriesEpisodes = emptyList()) }
     if (series != null) {
       viewModelScope.launch {
-        val eps = runCatching { playlistRepo.loadEpisodesForSeries(series) }.getOrNull() ?: return@launch
-        sessionState.update { it.copy(inspectedSeriesEpisodes = eps) }
+        val details = runCatching { playlistRepo.loadSeriesDetails(series) }.getOrNull() ?: return@launch
+        sessionState.update {
+          if (it.inspectedSeries?.id != series.id) it
+          else it.copy(inspectedSeries = details.series, inspectedSeriesEpisodes = details.episodes)
+        }
       }
     }
   }

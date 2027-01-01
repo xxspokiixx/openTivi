@@ -497,4 +497,5 @@
     <string name="catalog_update_in_progress">Updating playlists and catalogs...</string>
     <string name="catalog_update_complete">Update complete!</string>
     <string name="epg_update_in_progress">Updating EPG...</string>
+    <string name="more_like_this">More like this</string>
 </resources>

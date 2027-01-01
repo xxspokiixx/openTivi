@@ -674,6 +674,9 @@ fun StrorrentScreen(
 
   val watchProgress = remember(d.seriesEpisodes, progressTick) { prefs.watchProgressMap() }
   d.meta?.let { current ->
+    val similar = remember(current.imdbId, current.type, catalogs, results) {
+      similarStremio(current, catalogs.map { it.all }, results)
+    }
     Dialog(
       onDismissRequest = { stepBack() },
       properties = DialogProperties(
@@ -726,6 +729,10 @@ fun StrorrentScreen(
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
+              }
+              if (similar.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                StrorrentSimilarRow(similar) { openMeta(it) }
               }
               Spacer(Modifier.height(8.dp))
               val seasons = d.seriesEpisodes.map { it.season }.distinct().sorted()
@@ -800,6 +807,10 @@ fun StrorrentScreen(
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(8.dp))
+              }
+              if (similar.isNotEmpty()) {
+                StrorrentSimilarRow(similar) { openMeta(it) }
                 Spacer(Modifier.height(8.dp))
               }
               Row(
@@ -941,6 +952,46 @@ fun StrorrentScreen(
             }) { Text(stringResource(R.string.close)) }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun StrorrentSimilarRow(items: List<StremioMeta>, onSelect: (StremioMeta) -> Unit) {
+  val palette = LocalTvPalette.current
+  Text(stringResource(R.string.more_like_this), style = MaterialTheme.typography.labelLarge, color = palette.textPrimary)
+  Spacer(Modifier.height(4.dp))
+  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    items(items, key = { it.imdbId }) { meta ->
+      var focused by remember { mutableStateOf(false) }
+      Column(
+        modifier = Modifier
+          .width(92.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(if (focused) palette.focusHighlight else palette.panelHeaderBg)
+          .tvDpadActivate(focused) { onSelect(meta) }
+          .tvFocusRing(focused, 8.dp)
+          .onFocusChanged { focused = it.isFocused }
+          .focusable()
+          .clickable { onSelect(meta) }
+          .padding(4.dp)
+          .testTag("strorrent_similar_${meta.imdbId}"),
+      ) {
+        AsyncImage(
+          model = meta.poster,
+          contentDescription = meta.name,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(6.dp)),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+          meta.name,
+          color = if (focused) palette.selectedItemText else palette.textPrimary,
+          style = MaterialTheme.typography.labelSmall,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
     }
   }

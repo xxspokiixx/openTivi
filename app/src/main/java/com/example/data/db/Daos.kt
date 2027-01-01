@@ -368,6 +368,37 @@ interface VodDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertEpisodes(list: List<EpisodeEntity>): List<Long>
 
+  @Query("UPDATE movies SET plot = :plot, genre = :genre, director = :director, `cast` = :cast, year = :year, durationMinutes = :durationMinutes, rating = :rating, trailerUrl = :trailerUrl, image = COALESCE(:image, image) WHERE id = :id")
+  suspend fun updateMovieDetails(
+    id: Long,
+    plot: String,
+    genre: String,
+    director: String,
+    cast: String,
+    year: String,
+    durationMinutes: Int,
+    rating: Double,
+    trailerUrl: String?,
+    image: String?,
+  )
+
+  @Query("UPDATE series SET plot = :plot, genre = :genre, `cast` = :cast, year = :year, rating = :rating, image = COALESCE(:image, image) WHERE id = :id")
+  suspend fun updateSeriesDetails(
+    id: Long,
+    plot: String,
+    genre: String,
+    cast: String,
+    year: String,
+    rating: Double,
+    image: String?,
+  )
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertEpisode(episode: EpisodeEntity): Long
+
+  @Update
+  suspend fun updateEpisode(episode: EpisodeEntity)
+
   @Query("UPDATE movies SET isFavorite = :favorite WHERE id = :id")
   suspend fun setMovieFavorite(id: Long, favorite: Boolean)
 

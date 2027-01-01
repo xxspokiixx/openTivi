@@ -19,6 +19,10 @@ import com.example.data.db.SeriesCategoryEntity
 import com.example.data.db.SeriesEntity
 import com.example.data.db.TvPlayerDatabase
 import com.example.data.network.XtreamApiClient
+import com.example.data.network.xtreamDurationMinutes
+import com.example.data.network.xtreamYear
+import com.example.strorrent.StremioClient
+import com.example.strorrent.StremioMeta
 import com.example.data.db.TvgChannelEntity
 import com.example.data.db.TvgProgramEntity
 import com.example.data.db.TvgSourceEntity
@@ -91,6 +95,11 @@ fun isMihogarPlaylist(playlist: PlaylistEntity): Boolean =
     playlist.name == MIHOGAR_LEGACY_PLAYLIST_NAME ||
     playlist.url.contains("mihogar", ignoreCase = true)
 
+data class SeriesDetails(
+  val series: SeriesEntity,
+  val episodes: List<EpisodeEntity>,
+)
+
 class PlaylistRepository(
   private val context: Context,
   private val db: TvPlayerDatabase,
@@ -99,6 +108,8 @@ class PlaylistRepository(
 ) {
   private val snapshotCache = CatalogSnapshotCache(context)
   private val lowRamDevice: Boolean by lazy { isLowRamDevice(context) }
+  private val movieDetailsAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+  private val seriesDetailsAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
 
   /** True once every catalog flow has emitted real Room data (not just the cached snapshot seed). */
   val roomCatalogReady: Boolean get() = roomFlowMask == 0xFF
@@ -992,42 +1003,190 @@ class PlaylistRepository(
     checkpointWal()
   }
 
-  suspend fun loadEpisodesForSeries(series: SeriesEntity): List<EpisodeEntity> =
-    withContext(Dispatchers.IO) {
-      val cached = db.vodDao().getEpisodesForSeriesLight(series.id)
-      if (cached.isNotEmpty() || series.xcId <= 0L) return@withContext cached
-      val playlist = db.playlistDao().getById(series.playlistId) ?: return@withContext emptyList()
-      if (playlist.playlistType != "XTREAM") return@withContext emptyList()
-      val info = apiClient.fetchSeriesInfo(
+  private suspend fun cinemetaImdb(titles: List<String>, year: String, type: String): String? {
+    val candidates = titles.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    if (candidates.isEmpty()) return null
+    StremioClient.init(context)
+    return runCatching { StremioClient.resolveImdbId(candidates, year, type) }.getOrNull()
+  }
+
+  private suspend fun cinemetaSynopsisById(imdbId: String, title: String, year: String, type: String): String {
+    val meta = StremioMeta(imdbId = imdbId, name = title, year = year, type = type, poster = "")
+    return runCatching { StremioClient.details(meta).plot }.getOrDefault("")
+  }
+
+  /** Fallback synopsis for providers that leave Xtream plot/description empty (new releases). */
+  private suspend fun cinemetaSynopsis(titles: List<String>, year: String, type: String): String {
+    val imdb = cinemetaImdb(titles, year, type) ?: return ""
+    return cinemetaSynopsisById(imdb, titles.firstOrNull().orEmpty(), year, type)
+  }
+
+  /** Fetches Xtream get_vod_info on demand and caches synopsis/metadata in the movies row. */
+  suspend fun loadMovieDetails(movie: MovieEntity): MovieEntity = withContext(Dispatchers.IO) {
+    val needsInfo = movie.plot.isBlank() || movie.genre.isBlank() || movie.year.isBlank() || movie.durationMinutes <= 0
+    if (!needsInfo || movie.xcId <= 0L || !movieDetailsAttempted.add(movie.id)) return@withContext movie
+    val playlist = db.playlistDao().getById(movie.playlistId) ?: return@withContext movie
+    if (playlist.playlistType != "XTREAM") return@withContext movie
+    val info = runCatching {
+      apiClient.fetchVodInfo(
+        playlist.xtreamServer,
+        playlist.xtreamUsername,
+        playlist.xtreamPassword,
+        movie.xcId,
+        prefs.current.userAgent,
+      )
+    }.getOrNull() ?: return@withContext movie
+    val providerPlot = info.plot.ifBlank { movie.plot }
+    val plot = providerPlot.ifBlank {
+      cinemetaSynopsis(
+        listOf(movie.name, info.title, info.originalTitle),
+        info.year.ifBlank { movie.year },
+        "movie",
+      )
+    }
+    val enriched = movie.copy(
+      plot = plot.take(4000),
+      genre = info.genre.ifBlank { movie.genre },
+      director = info.director.ifBlank { movie.director },
+      cast = info.cast.ifBlank { movie.cast },
+      year = info.year.ifBlank { movie.year },
+      durationMinutes = if (info.durationMinutes > 0) info.durationMinutes else movie.durationMinutes,
+      rating = if (info.rating > 0.0) info.rating else movie.rating,
+      trailerUrl = info.trailerUrl.ifBlank { movie.trailerUrl.orEmpty() }.takeIf { it.isNotBlank() },
+      image = info.image.ifBlank { movie.image.orEmpty() }.takeIf { it.isNotBlank() } ?: movie.image,
+    )
+    if (enriched != movie) {
+      db.vodDao().updateMovieDetails(
+        id = movie.id,
+        plot = enriched.plot,
+        genre = enriched.genre,
+        director = enriched.director,
+        cast = enriched.cast,
+        year = enriched.year,
+        durationMinutes = enriched.durationMinutes,
+        rating = enriched.rating,
+        trailerUrl = enriched.trailerUrl,
+        image = if (enriched.image != movie.image) enriched.image else null,
+      )
+    }
+    enriched
+  }
+
+  /** Fetches Xtream get_series_info on demand; fills series metadata and episode synopsis/duration. */
+  suspend fun loadSeriesDetails(series: SeriesEntity): SeriesDetails = withContext(Dispatchers.IO) {
+    val cached = db.vodDao().getEpisodesForSeriesLight(series.id)
+    val needsInfo = series.plot.isBlank() || series.genre.isBlank() || series.cast.isBlank() ||
+      cached.isEmpty() || cached.any { it.plot.isBlank() || it.durationMinutes <= 0 }
+    if (!needsInfo || series.xcId <= 0L || !seriesDetailsAttempted.add(series.id)) {
+      return@withContext SeriesDetails(series, cached)
+    }
+    val playlist = db.playlistDao().getById(series.playlistId) ?: return@withContext SeriesDetails(series, cached)
+    if (playlist.playlistType != "XTREAM") return@withContext SeriesDetails(series, cached)
+    val info = runCatching {
+      apiClient.fetchSeriesInfo(
         playlist.xtreamServer,
         playlist.xtreamUsername,
         playlist.xtreamPassword,
         series.xcId,
         prefs.current.userAgent,
-      ) ?: return@withContext emptyList()
+      )
+    }.getOrNull() ?: return@withContext SeriesDetails(series, cached)
 
-      val entities = mutableListOf<EpisodeEntity>()
-      info.episodes?.forEach { (seasonKey, epList) ->
-        val seasonNum = seasonKey.toIntOrNull() ?: 1
-        epList.forEach { ep ->
-          val ext = ep.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
-          entities.add(
-            EpisodeEntity(
-              seriesId = series.id,
-              seasonNumber = seasonNum,
-              episodeNumber = ep.episodeNum,
-              title = ep.title.ifBlank { "Episode ${ep.episodeNum}" },
-              url = "${playlist.xtreamServer}/series/${playlist.xtreamUsername}/${playlist.xtreamPassword}/${ep.id}.$ext",
-            ),
+    val details = info.info
+    val basePlot = details?.plot?.takeIf { it.isNotBlank() }
+      ?: details?.description?.takeIf { it.isNotBlank() }
+      ?: details?.overview?.takeIf { it.isNotBlank() }
+      ?: series.plot
+    val seriesYear = xtreamYear(details?.releaseDate?.ifBlank { details.releaseDateSnake.orEmpty() }).ifBlank { series.year }
+    var enriched = series.copy(
+      plot = basePlot.take(4000),
+      genre = details?.genre?.ifBlank { series.genre } ?: series.genre,
+      cast = details?.cast?.ifBlank { series.cast } ?: series.cast,
+      year = seriesYear,
+      rating = details?.rating?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: series.rating,
+      image = details?.cover?.ifBlank { series.image.orEmpty() }.orEmpty().takeIf { it.isNotBlank() } ?: series.image,
+    )
+    var seriesImdb: String? = null
+    if (enriched.plot.isBlank()) {
+      seriesImdb = cinemetaImdb(listOf(enriched.name), enriched.year.take(4), "series")
+      if (seriesImdb != null) {
+        enriched = enriched.copy(plot = cinemetaSynopsisById(seriesImdb, enriched.name, enriched.year, "series").take(4000))
+      }
+    }
+
+    val byKey = cached.associateBy { it.seasonNumber to it.episodeNumber }.toMutableMap()
+    info.episodes?.forEach { (seasonKey, epList) ->
+      val seasonNum = seasonKey.toIntOrNull() ?: epList.firstOrNull()?.season?.toIntOrNull() ?: 1
+      epList.forEach { ep ->
+        val ext = ep.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
+        val epPlot = ep.info?.plot?.takeIf { it.isNotBlank() }
+          ?: ep.info?.overview?.takeIf { it.isNotBlank() }
+          ?: ep.info?.description?.takeIf { it.isNotBlank() }
+          ?: ""
+        val duration = xtreamDurationMinutes(ep.info?.durationSecs, ep.info?.duration)
+        val title = ep.title.ifBlank { "Episode ${ep.episodeNum}" }
+        val url = "${playlist.xtreamServer}/series/${playlist.xtreamUsername}/${playlist.xtreamPassword}/${ep.id}.$ext"
+        val key = seasonNum to ep.episodeNum
+        val existing = byKey[key]
+        if (existing == null) {
+          val entity = EpisodeEntity(
+            seriesId = series.id,
+            seasonNumber = seasonNum,
+            episodeNumber = ep.episodeNum,
+            title = title,
+            url = url,
+            plot = epPlot.take(4000),
+            durationMinutes = duration,
           )
+          val id = db.vodDao().insertEpisode(entity)
+          byKey[key] = entity.copy(id = id)
+        } else {
+          val merged = existing.copy(
+            title = title.ifBlank { existing.title },
+            url = url,
+            plot = epPlot.ifBlank { existing.plot }.take(4000),
+            durationMinutes = if (duration > 0) duration else existing.durationMinutes,
+          )
+          if (merged != existing) {
+            db.vodDao().updateEpisode(merged)
+            byKey[key] = merged
+          }
         }
       }
-      if (entities.isNotEmpty()) {
-        val ids = db.vodDao().insertEpisodes(entities)
-        return@withContext entities.zip(ids).map { (e, id) -> e.copy(id = id) }
-      }
-      emptyList()
     }
+    if (byKey.values.any { it.plot.isBlank() }) {
+      val imdb = seriesImdb ?: cinemetaImdb(listOf(enriched.name), enriched.year.take(4), "series")
+      if (imdb != null) {
+        val cmEpisodes = runCatching { StremioClient.episodes(imdb) }.getOrDefault(emptyList())
+        val bySeasonEpisode = cmEpisodes.associateBy { it.season to it.number }
+        for (key in byKey.keys.toList()) {
+          val current = byKey[key] ?: continue
+          if (current.plot.isNotBlank()) continue
+          val synopsis = bySeasonEpisode[key]?.description.orEmpty()
+          if (synopsis.isNotBlank()) {
+            val updated = current.copy(plot = synopsis.take(4000))
+            db.vodDao().updateEpisode(updated)
+            byKey[key] = updated
+          }
+        }
+      }
+    }
+    if (enriched != series) {
+      db.vodDao().updateSeriesDetails(
+        id = series.id,
+        plot = enriched.plot,
+        genre = enriched.genre,
+        cast = enriched.cast,
+        year = enriched.year,
+        rating = enriched.rating,
+        image = if (enriched.image != series.image) enriched.image else null,
+      )
+    }
+    SeriesDetails(
+      series = enriched,
+      episodes = byKey.values.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber })),
+    )
+  }
 
   suspend fun deletePlaylist(playlistId: Long) = withContext(Dispatchers.IO) {
     db.channelDao().deleteByPlaylist(playlistId)
