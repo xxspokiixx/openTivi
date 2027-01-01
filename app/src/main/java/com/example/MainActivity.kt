@@ -80,6 +80,7 @@ import com.example.ui.excludingMihogar
 import com.example.ui.GroupSelection
 import com.example.ui.withScopedCatalog
 import com.example.ui.MainSection
+import com.example.ui.AnimeViewModel
 import com.example.ui.TvPlayerViewModel
 import com.example.ui.components.AddEpgSourceDialog
 import com.example.ui.components.AddPlaylistWizardDialog
@@ -100,6 +101,7 @@ import com.example.ui.screens.VodXugarScreen
 import com.example.ui.screens.XugarVodKind
 import com.example.ui.screens.MoviesScreen
 import com.example.ui.screens.MyListScreen
+import com.example.ui.screens.AnimeScreen
 import com.example.ui.screens.RecordingsAndRemindersScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsDrawerOverlay
@@ -856,6 +858,14 @@ private fun TiviPlayerRoot(
             MainSection.STRORRENT -> StrorrentScreen(viewModel = viewModel)
             MainSection.MOVIES -> MoviesScreen(uiState = scoped, viewModel = viewModel)
             MainSection.SHOWS -> ShowsScreen(uiState = scoped, viewModel = viewModel)
+            MainSection.ANIME -> {
+              val animeViewModel: AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+              AnimeScreen(
+                viewModel = animeViewModel,
+                onPlay = { url, title -> viewModel.playVodUrl(url, title) },
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
             MainSection.RECORDINGS -> RecordingsAndRemindersScreen(
               uiState = scoped,
               viewModel = viewModel,

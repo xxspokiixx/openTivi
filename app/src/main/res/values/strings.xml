@@ -500,4 +500,24 @@
     <string name="catalog_update_complete">Update complete!</string>
     <string name="epg_update_in_progress">Updating EPG...</string>
     <string name="more_like_this">More like this</string>
+
+    <string name="nav_anime">Anime</string>
+    <string name="anime_search_hint">Search all anime sources...</string>
+    <string name="anime_search">Search</string>
+    <string name="anime_searching_all">Searching all sources...</string>
+    <string name="anime_no_results">No results in any source</string>
+    <string name="anime_search_all_results">Search results from all sources (%1$d)</string>
+    <string name="anime_loading">Loading...</string>
+    <string name="anime_empty">No anime available</string>
+    <string name="anime_load_more">Load more</string>
+    <string name="anime_loading_detail">Loading details...</string>
+    <string name="anime_no_detail">Details unavailable</string>
+    <string name="anime_no_synopsis">No synopsis</string>
+    <string name="anime_episodes">Episodes (%1$d)</string>
+    <string name="anime_no_episodes">No episodes</string>
+    <string name="anime_servers">Servers</string>
+    <string name="anime_select_episode">Pick an episode</string>
+    <string name="anime_loading_servers">Loading servers...</string>
+    <string name="anime_no_servers">No servers</string>
+    <string name="anime_resolving">Resolving stream...</string>
 </resources>

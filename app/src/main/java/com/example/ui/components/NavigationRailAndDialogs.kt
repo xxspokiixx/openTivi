@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -238,6 +239,15 @@ fun TvNavigationRail(
         compact = compact,
         tag ="nav_shows",
         onClick = { onSelectSection(MainSection.SHOWS) },
+      )
+      NavRailItem(
+        icon = Icons.Default.Animation,
+        label = stringResource(R.string.nav_anime),
+        selected = !isSettingsOpen && currentSection == MainSection.ANIME,
+        expanded = isExpanded,
+        compact = compact,
+        tag = "nav_anime",
+        onClick = { onSelectSection(MainSection.ANIME) },
       )
       NavRailItem(
         icon = Icons.Default.FiberManualRecord,

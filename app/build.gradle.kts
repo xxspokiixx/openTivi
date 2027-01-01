@@ -179,6 +179,8 @@ dependencies {
   implementation("androidx.constraintlayout:constraintlayout:2.2.1")
   implementation("com.getkeepsafe.taptargetview:taptargetview:1.13.3")
   implementation("com.sigpwned:chardet4j:78.1.0")
+  implementation("org.jsoup:jsoup:1.24.1")
+  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
   implementation(project(":android-file-chooser"))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

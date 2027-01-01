@@ -174,6 +174,7 @@ enum class MainSection {
   STRORRENT,
   MOVIES,
   SHOWS,
+  ANIME,
   RECORDINGS,
   MY_LIST,
   SEARCH,
