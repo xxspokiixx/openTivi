@@ -69,11 +69,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -119,6 +121,117 @@ import com.example.ui.theme.rememberFormFactor
 import com.example.ui.theme.tvFontSizeScale
 import com.example.ui.trackTextInput
 import kotlin.math.roundToInt
+
+/** TV-friendly slider: D-pad Up/Down moves focus; Left/Right only adjust after OK enters edit mode. */
+@Composable
+internal fun TvSliderRow(
+  label: String,
+  valueText: String,
+  value: Float,
+  onValueChange: (Float) -> Unit,
+  onCommit: () -> Unit,
+  valueRange: ClosedFloatingPointRange<Float>,
+  step: Float,
+  steps: Int,
+  tag: String,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalTvPalette.current
+  var focused by remember { mutableStateOf(false) }
+  var editing by remember { mutableStateOf(false) }
+  val okKeys = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+    android.view.KeyEvent.KEYCODE_ENTER,
+    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+  )
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(6.dp))
+      .background(if (focused) palette.focusHighlight else Color.Transparent)
+      .then(
+        if (focused || editing) {
+          Modifier.border(
+            3.dp,
+            if (editing) palette.accent else palette.focusRing,
+            RoundedCornerShape(6.dp),
+          )
+        } else Modifier,
+      )
+      .onPreviewKeyEvent { event ->
+        val native = event.nativeKeyEvent
+        val code = native.keyCode
+        when {
+          code in okKeys -> {
+            if (focused) {
+              if (native.action == android.view.KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                if (editing) {
+                  editing = false
+                  onCommit()
+                } else {
+                  editing = true
+                }
+              }
+              true
+            } else false
+          }
+          editing && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+            if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+              onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive))
+            }
+            true
+          }
+          editing && code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+              onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive))
+            }
+            true
+          }
+          else -> false
+        }
+      }
+      .onFocusChanged { state ->
+        if (state.isFocused) {
+          focused = true
+        } else {
+          if (focused) {
+            focused = false
+            if (editing) {
+              editing = false
+              onCommit()
+            }
+          }
+        }
+      }
+      .focusable()
+      .padding(horizontal = 16.dp, vertical = 8.dp)
+      .testTag(tag),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+      Text(
+        text = label,
+        color = if (focused) palette.selectedItemText else palette.textPrimary,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.weight(1f),
+      )
+      Text(
+        text = if (editing) "◀ $valueText ▶" else valueText,
+        color = if (focused) palette.selectedItemText else palette.accentLight,
+        style = MaterialTheme.typography.bodyMedium,
+      )
+    }
+    Slider(
+      value = value,
+      onValueChange = onValueChange,
+      onValueChangeFinished = onCommit,
+      valueRange = valueRange,
+      steps = steps,
+      colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
+      modifier = Modifier.fillMaxWidth().focusProperties { canFocus = false },
+    )
+  }
+}
 
 @Composable
 fun SettingsDrawerOverlay(
@@ -458,31 +571,31 @@ fun SettingsDrawerOverlay(
               TvSelectableRow(stringResource(R.string.color_theme), valueText = "${prefs.colorBackgroundId}/${prefs.colorAccentId}", tag = "app_theme") {
                 showThemePicker = true
               }
-              Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                val fontPct = (tvFontSizeScale(prefs.fontSize, prefs.fontScalePct) * 100).roundToInt()
-                Text("${stringResource(R.string.font_size)}: $fontPct%", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                var fontDraft by remember(prefs.fontScalePct) { mutableStateOf(fontPct.toFloat()) }
-                Slider(
-                  value = fontDraft,
-                  onValueChange = { fontDraft = it },
-                  onValueChangeFinished = { prefsRepo.setInt("fontScalePct", fontDraft.roundToInt()) },
-                  valueRange = 75f..150f,
-                  steps = 14,
-                  colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
-                  modifier = Modifier.testTag("app_font"),
-                )
-              }
-              Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("${stringResource(R.string.ui_transparency)}: ${prefs.uiTransparencyPct}%", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                var transparencyDraft by remember { mutableStateOf(prefs.uiTransparencyPct.toFloat()) }
-                Slider(
-                  value = transparencyDraft,
-                  onValueChange = { transparencyDraft = it },
-                  onValueChangeFinished = { prefsRepo.setInt("uiTransparencyPct", transparencyDraft.toInt()) },
-                  valueRange = 0f..75f,
-                  colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
-                )
-              }
+              val fontPct = (tvFontSizeScale(prefs.fontSize, prefs.fontScalePct) * 100).roundToInt()
+              var fontDraft by remember(prefs.fontScalePct) { mutableStateOf(fontPct.toFloat()) }
+              TvSliderRow(
+                label = stringResource(R.string.font_size),
+                valueText = "${fontDraft.roundToInt()}%",
+                value = fontDraft,
+                onValueChange = { fontDraft = it },
+                onCommit = { prefsRepo.setInt("fontScalePct", fontDraft.roundToInt()) },
+                valueRange = 75f..150f,
+                step = 5f,
+                steps = 14,
+                tag = "app_font",
+              )
+              var transparencyDraft by remember { mutableStateOf(prefs.uiTransparencyPct.toFloat()) }
+              TvSliderRow(
+                label = stringResource(R.string.ui_transparency),
+                valueText = "${transparencyDraft.roundToInt()}%",
+                value = transparencyDraft,
+                onValueChange = { transparencyDraft = it },
+                onCommit = { prefsRepo.setInt("uiTransparencyPct", transparencyDraft.roundToInt()) },
+                valueRange = 0f..75f,
+                step = 5f,
+                steps = 0,
+                tag = "app_transparency",
+              )
               TvSelectableRow(
                 "Screen margins (overscan)",
                 valueText = "${prefs.screenMarginsPerMille}‰",
