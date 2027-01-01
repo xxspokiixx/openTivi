@@ -1,0 +1,22 @@
+Prebuilt decoder extension AARs
+===============================
+
+Files in this directory:
+  lib-decoder-av1-release.aar    (dav1d AV1 video decoder extension)
+  lib-decoder-iamf-release.aar   (IAMF audio decoder extension)
+  lib-decoder-mpegh-release.aar  (MPEG-H audio decoder extension)
+  media3-ffmpeg-decoder-1.11.1-1.aar (FFmpeg audio decoder extension, see BUILD_INFO.txt)
+
+Source
+  Taken unmodified from moneytoo/Player commit aa85148 (app/libs), which built them
+  from AndroidX Media3 tag 1.11.1 (matching the app's androidx.media3 1.11.1).
+  https://github.com/moneytoo/Player/tree/aa85148/app/libs
+
+Licenses
+  Media3 decoder wrappers: Apache License 2.0 (https://github.com/androidx/media)
+  dav1d (AV1): BSD 2-Clause (https://code.videolan.org/videolan/dav1d)
+  iamf_tools / libiamf (IAMF): Apache License 2.0 (https://github.com/AOMediaCodec/iamf-tools)
+  mpeghdec (MPEG-H): see upstream Fraunhofer-IIS/mpeghdec license
+  The moneytoo/Player repository itself is released under The Unlicense.
+
+Native libraries included per ABI: arm64-v8a, armeabi-v7a, x86, x86_64.

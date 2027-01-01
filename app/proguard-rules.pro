@@ -29,5 +29,11 @@
 -keep class com.example.MainActivity { *; }
 -keep class com.example.OpenTiviApplication { *; }
 
+# JustPlayer bundled Media3 decoder extensions (AV1, IAMF, MPEG-H), loaded by
+# DefaultRenderersFactory via reflection and JNI.
+-keep class androidx.media3.decoder.av1.** { *; }
+-keep class androidx.media3.decoder.iamf.** { *; }
+-keep class androidx.media3.decoder.mpegh.** { *; }
+
 # Room, Media3, Coil and Compose ship consumer keep rules via their AARs.
 -dontwarn org.jetbrains.annotations.**
