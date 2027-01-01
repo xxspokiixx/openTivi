@@ -1,12 +1,20 @@
 package com.example.data.db
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val DB_NAME = "TvPlayer.db"
+private const val WAL_SIZE_LIMIT_BYTES = 32L * 1024 * 1024
+private const val WAL_CHECKPOINT_THRESHOLD_BYTES = 8L * 1024 * 1024
 
 @Database(
   entities = [
@@ -64,17 +72,45 @@ abstract class TvPlayerDatabase : RoomDatabase() {
 
     @Volatile
     private var INSTANCE: TvPlayerDatabase? = null
+    private val walChecked = AtomicBoolean(false)
 
     fun getInstance(context: Context): TvPlayerDatabase =
       INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
           context.applicationContext,
           TvPlayerDatabase::class.java,
-          "TvPlayer.db",
+          DB_NAME,
         )
           .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
           .setDriver(androidx.sqlite.driver.bundled.BundledSQLiteDriver())
-          .setQueryExecutor(kotlinx.coroutines.Dispatchers.IO.asExecutor())
+          // Room's internal scope (invalidation refresh) throws uncaught on writer timeouts and
+          // kills the process; log instead. Individual queries still surface errors to callers.
+          .setQueryCoroutineContext(
+            Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+              Log.w("TvPlayerDatabase", "Room background task failed: ${error.message}")
+            },
+          )
+          .addCallback(object : RoomDatabase.Callback() {
+            override fun onOpen(connection: androidx.sqlite.SQLiteConnection) {
+              runCatching {
+                connection.prepare("PRAGMA journal_size_limit = $WAL_SIZE_LIMIT_BYTES").use { it.step() }
+              }
+              if (!walChecked.compareAndSet(false, true)) return
+              val wal = File(context.getDatabasePath(DB_NAME).absolutePath + "-wal")
+              val before = wal.takeIf { it.exists() }?.length() ?: 0L
+              if (before <= WAL_CHECKPOINT_THRESHOLD_BYTES) return
+              val started = System.currentTimeMillis()
+              runCatching {
+                connection.prepare("PRAGMA wal_checkpoint(TRUNCATE)").use { stmt ->
+                  while (stmt.step()) Unit
+                }
+                Log.i(
+                  "TvPlayerDatabase",
+                  "WAL checkpoint ${before / 1_048_576} MB -> ${wal.length() / 1_048_576} MB in ${System.currentTimeMillis() - started} ms",
+                )
+              }.onFailure { Log.w("TvPlayerDatabase", "WAL checkpoint failed: ${it.message}") }
+            }
+          })
           .build().also { INSTANCE = it }
       }
   }

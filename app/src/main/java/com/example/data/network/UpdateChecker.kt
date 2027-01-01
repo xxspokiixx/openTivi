@@ -1,6 +1,7 @@
 package com.example.data.network
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -16,6 +17,17 @@ data class AppUpdate(
 
 internal fun updatePercent(downloaded: Long, total: Long): Int =
   if (total <= 0L) 0 else ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+
+/** Prefers the release APK built for the device ABI so 32-bit TVs download half the bytes. */
+internal fun chooseApkAsset(assets: List<Pair<String, String?>>, supportedAbis: List<String>): String? {
+  val apks = assets.filter { it.first.endsWith(".apk", ignoreCase = true) && !it.second.isNullOrBlank() }
+  for (abi in supportedAbis) {
+    apks.firstOrNull { it.first.contains(abi, ignoreCase = true) }?.let { return it.second }
+  }
+  return apks.firstOrNull { !it.first.contains("arm64-v8a", ignoreCase = true) && !it.first.contains("armeabi-v7a", ignoreCase = true) }
+    ?.second
+    ?: apks.firstOrNull()?.second
+}
 
 object AppVersion {
   /** Returns true when [latest] is newer than [current], ignoring a leading "v". */
@@ -49,17 +61,14 @@ class UpdateChecker(
       val version = release.optString("tag_name").removePrefix("v")
       if (version.isBlank()) return@withContext null
       val assets = release.optJSONArray("assets")
-      var apkUrl: String? = null
+      val assetList = mutableListOf<Pair<String, String?>>()
       if (assets != null) {
         for (i in 0 until assets.length()) {
           val asset = assets.optJSONObject(i) ?: continue
-          val name = asset.optString("name")
-          if (name.endsWith(".apk", ignoreCase = true)) {
-            apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-            break
-          }
+          assetList += asset.optString("name") to asset.optString("browser_download_url").takeIf { it.isNotBlank() }
         }
       }
+      val apkUrl = chooseApkAsset(assetList, Build.SUPPORTED_ABIS.toList())
       AppUpdate(
         version = version,
         apkUrl = apkUrl,

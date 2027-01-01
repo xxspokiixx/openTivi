@@ -227,6 +227,7 @@ private enum class ChannelRecoveryMode { MANUAL, VARIANT }
 private const val CHANNEL_RECONNECT_RETRIES = 3
 private const val CHANNEL_STALL_TIMEOUT_MS = 8_000L
 private const val CHANNEL_RETRY_DELAY_MS = 300L
+private const val MIN_UPDATE_FREE_BYTES = 100L * 1024 * 1024
 
 enum class PendingPinAction {
   OPEN_SETTINGS,
@@ -436,12 +437,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private var epgMatchIndexRef: EpgNameIndex? = null
   private var epgMatchMap: Map<Long, String> = emptyMap()
 
-  private val lowRamDevice: Boolean by lazy {
-    val app = getApplication<Application>()
-    val manager = app.getSystemService(ActivityManager::class.java)
-    val memInfo = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
-    manager?.isLowRamDevice == true || memInfo.totalMem < 2L * 1024 * 1024 * 1024
-  }
+  private val lowRamDevice: Boolean by lazy { com.example.isLowRamDevice(getApplication()) }
 
   private val nowSec = System.currentTimeMillis() / 1000L
   // Weak 32-bit TVs cannot hold a 3-day EPG (129k rows) plus 16k channels without GC storms.
@@ -655,6 +651,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   /** Background catalog refresh run after the cached guide is shown; never blocks the main thread. */
   private suspend fun refreshCatalogsInBackground() {
+    // Androids no longer store the 7-day EPG on small TVs; trim whatever older builds left behind.
+    if (lowRamDevice) runCatching { playlistRepo.pruneEpgOutsideRetention() }
     // Mi Hogar playlist bootstrap (staleness-aware live refresh).
     runCatching { playlistRepo.ensureMiHogarPlaylist() }
       .onFailure { Log.e("TvPlayerViewModel", "startup Mi Hogar refresh failed", it) }
@@ -1062,7 +1060,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   /** Re-syncs XuGar TV licenses after a failed titan start and returns the channel's fresh URL. */
   private suspend fun refreshMihogarChannelUrl(channel: ChannelEntity): String? {
     val playlist = uiState.value.playlists.firstOrNull { isMihogarPlaylist(it) } ?: return null
-    playlistRepo.syncMihogarLive(playlist, force = true)
+    runCatching { playlistRepo.syncMihogarLive(playlist, force = true) }
     return runCatching { db.channelDao().getUrlById(channel.id) }.getOrNull()
   }
 
@@ -1673,7 +1671,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     sessionState.update { it.copy(inspectedSeries = series, inspectedSeriesEpisodes = emptyList()) }
     if (series != null) {
       viewModelScope.launch {
-        val eps = playlistRepo.loadEpisodesForSeries(series)
+        val eps = runCatching { playlistRepo.loadEpisodesForSeries(series) }.getOrNull() ?: return@launch
         sessionState.update { it.copy(inspectedSeriesEpisodes = eps) }
       }
     }
@@ -2176,22 +2174,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun moveChannelInGroup(first: ChannelEntity, second: ChannelEntity) {
-    viewModelScope.launch { playlistRepo.swapChannelOrder(first, second) }
+    viewModelScope.launch {
+      runCatching { playlistRepo.swapChannelOrder(first, second) }
+        .onFailure { Log.w("TvPlayerViewModel", "channel reorder failed: ${it.message}") }
+    }
   }
 
   fun createCustomGroup(name: String) {
     if (name.isBlank()) return
     viewModelScope.launch {
-      playlistRepo.createCustomGroup(name)
-      showStatus("Group created")
+      val res = runCatching { playlistRepo.createCustomGroup(name) }
+      if (res.isSuccess) showStatus("Group created")
     }
   }
 
   fun copyOrMoveChannels(channelIds: Set<Long>, targetGroupId: Long, move: Boolean) {
     viewModelScope.launch {
-      playlistRepo.copyOrMoveChannels(channelIds, targetGroupId, move)
-      sessionState.update { it.copy(activeOverlay = ActiveOverlay.None) }
-      showStatus(if (move) "Channels moved" else "Channels copied")
+      val ok = runCatching { playlistRepo.copyOrMoveChannels(channelIds, targetGroupId, move) }.isSuccess
+      if (ok) {
+        sessionState.update { it.copy(activeOverlay = ActiveOverlay.None) }
+        showStatus(if (move) "Channels moved" else "Channels copied")
+      }
     }
   }
 
@@ -2265,8 +2268,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun deletePlaylist(playlistId: Long) {
     viewModelScope.launch {
-      playlistRepo.deletePlaylist(playlistId)
-      showStatus("Playlist deleted")
+      val ok = runCatching { playlistRepo.deletePlaylist(playlistId) }.isSuccess
+      showStatus(if (ok) "Playlist deleted" else "Could not delete playlist")
     }
   }
 
@@ -2300,7 +2303,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun deleteEpgSource(id: Long) {
     launchDbWrite {
-      db.epgDao().deleteProgramsBySource(id)
+      while (db.epgDao().deleteProgramsBySourceBatch(id, com.example.data.repo.EPG_DELETE_CHUNK) > 0) {
+        // each batch releases the writer
+      }
       db.epgDao().deleteTvgChannelsBySource(id)
       db.epgDao().deleteSource(id)
     }
@@ -2308,7 +2313,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
 
   fun clearAllEpg() {
     launchDbWrite {
-      db.epgDao().clearAllPrograms()
+      while (db.epgDao().deleteProgramsBatch(com.example.data.repo.EPG_DELETE_CHUNK) > 0) {
+        // each batch releases the writer
+      }
       showStatus("EPG cleared")
     }
   }
@@ -2556,8 +2563,10 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   fun search(query: String) {
     sessionState.update { it.copy(searchQuery = query, isSearching = true) }
     viewModelScope.launch {
-      val res = playlistRepo.searchAll(query)
-      sessionState.update { it.copy(searchResults = res, isSearching = false) }
+      val res = runCatching { playlistRepo.searchAll(query) }.getOrNull()
+      sessionState.update {
+        it.copy(searchResults = res ?: it.searchResults, isSearching = false)
+      }
     }
   }
 
@@ -2611,6 +2620,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  @OptIn(coil.annotation.ExperimentalCoilApi::class)
   fun downloadUpdate() {
     val state = sessionState.value
     val update = state.availableUpdate ?: return
@@ -2624,21 +2634,37 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
       return
     }
     viewModelScope.launch {
+      val app = getApplication<Application>()
       sessionState.update { it.copy(updateProgress = 0f) }
       try {
-        val file = updateChecker.downloadApk(getApplication(), url) { progress ->
+        val freeBefore = runCatching {
+          app.imageLoader.diskCache?.clear()
+          UpdateChecker.deleteStaleApks(app)
+          android.os.StatFs(app.cacheDir.absolutePath).availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
+        if (freeBefore < MIN_UPDATE_FREE_BYTES) {
+          sessionState.update { it.copy(updateProgress = null) }
+          showStatus(app.getString(com.example.R.string.update_low_storage))
+          return@launch
+        }
+        val file = updateChecker.downloadApk(app, url) { progress ->
           sessionState.update { it.copy(updateProgress = progress) }
         }
+        val freeAfter = runCatching {
+          android.os.StatFs(app.cacheDir.absolutePath).availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
         sessionState.update {
-          it.copy(
-            updateProgress = null,
-            downloadedUpdatePath = file.absolutePath,
-            pendingInstallPath = file.absolutePath,
-          )
+          it.copy(updateProgress = null, downloadedUpdatePath = file.absolutePath)
         }
+        // The system installer stages and copies the APK, so it needs at least twice its size.
+        if (freeAfter < file.length() * 2) {
+          showStatus(app.getString(com.example.R.string.update_low_storage))
+          return@launch
+        }
+        sessionState.update { it.copy(pendingInstallPath = file.absolutePath) }
       } catch (_: Exception) {
         sessionState.update { it.copy(updateProgress = null) }
-        showStatus(getApplication<Application>().getString(com.example.R.string.update_failed))
+        showStatus(app.getString(com.example.R.string.update_failed))
       }
     }
   }

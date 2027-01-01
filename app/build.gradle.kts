@@ -21,6 +21,16 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
   }
 
+  // Per-ABI APKs plus a universal fallback: 32-bit TVs need half the download/install space.
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include("arm64-v8a", "armeabi-v7a")
+      isUniversalApk = true
+    }
+  }
+
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
   signingConfigs {

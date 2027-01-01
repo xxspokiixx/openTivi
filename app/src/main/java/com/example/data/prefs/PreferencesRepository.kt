@@ -2,6 +2,7 @@ package com.example.data.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.isLowRamDevice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +11,7 @@ import java.security.MessageDigest
 class PreferencesRepository(context: Context) {
   private val prefs: SharedPreferences =
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  private val lowRamDevice: Boolean = isLowRamDevice(context)
 
   private val _state = MutableStateFlow(loadFromPrefs())
   val state: StateFlow<AppPreferences> = _state.asStateFlow()
@@ -105,7 +107,8 @@ class PreferencesRepository(context: Context) {
       videoMotionThresholdKmh = prefs.getInt("videoMotionThresholdKmh", 150).coerceIn(150, 200),
       carHostAllowAny = prefs.getBoolean("carHostAllowAny", true),
       epgPastDaysToKeep = prefs.getInt("epgPastDaysToKeep", 7),
-      shouldStoreProgramDescriptions = prefs.getBoolean("shouldStoreProgramDescriptions", true),
+      // Full EPG descriptions across all global sources blew the TV database up to 672 MB.
+      shouldStoreProgramDescriptions = prefs.getBoolean("shouldStoreProgramDescriptions", !lowRamDevice),
       epgUpdateIntervalHours = prefs.getInt("epgUpdateIntervalHours", 0),
       shouldUpdateTvGuideOnAppStart = prefs.getBoolean("shouldUpdateTvGuideOnAppStart", false),
       shouldUpdateTvGuideOnPlaylistsChange = prefs.getBoolean("shouldUpdateTvGuideOnPlaylistsChange", false),

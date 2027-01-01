@@ -246,8 +246,21 @@ interface EpgDao {
   @Query("DELETE FROM tvg_programs WHERE tvgSourceId = :sourceId")
   suspend fun deleteProgramsBySource(sourceId: Long)
 
+  /** Bounded delete: each call releases Room's single writer instead of holding it for the whole purge. */
+  @Query("DELETE FROM tvg_programs WHERE id IN (SELECT id FROM tvg_programs WHERE tvgSourceId = :sourceId LIMIT :limit)")
+  suspend fun deleteProgramsBySourceBatch(sourceId: Long, limit: Int): Int
+
+  @Query("DELETE FROM tvg_programs WHERE id IN (SELECT id FROM tvg_programs LIMIT :limit)")
+  suspend fun deleteProgramsBatch(limit: Int): Int
+
   @Query("DELETE FROM tvg_programs WHERE stopEpochSeconds < :cutoffEpochSeconds")
   suspend fun pruneOldPrograms(cutoffEpochSeconds: Long)
+
+  @Query("DELETE FROM tvg_programs WHERE id IN (SELECT id FROM tvg_programs WHERE stopEpochSeconds < :cutoffEpochSeconds LIMIT :limit)")
+  suspend fun pruneOldProgramsBatch(cutoffEpochSeconds: Long, limit: Int): Int
+
+  @Query("DELETE FROM tvg_programs WHERE id IN (SELECT id FROM tvg_programs WHERE startEpochSeconds > :cutoffEpochSeconds LIMIT :limit)")
+  suspend fun pruneFutureProgramsBatch(cutoffEpochSeconds: Long, limit: Int): Int
 
   @Query("DELETE FROM tvg_programs")
   suspend fun clearAllPrograms()

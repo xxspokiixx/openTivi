@@ -313,6 +313,7 @@
     <string name="update_later">Después</string>
     <string name="update_downloading">Descargando actualización…</string>
     <string name="update_failed">No se pudo descargar. Se abrirá la página de la versión.</string>
+    <string name="update_low_storage">No hay espacio libre suficiente para instalar la actualización. Liberá espacio en el dispositivo e intentá de nuevo.</string>
     <string name="update_percent">%1$d%% descargado</string>
     <string name="update_check">Buscar actualizaciones</string>
     <string name="update_up_to_date">openTivi está actualizado</string>

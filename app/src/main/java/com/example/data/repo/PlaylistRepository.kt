@@ -25,6 +25,7 @@ import com.example.data.db.TvgSourceEntity
 import com.example.data.parser.M3uParser
 import com.example.data.parser.XmltvParser
 import com.example.data.prefs.PreferencesRepository
+import com.example.isLowRamDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,20 @@ const val MIHOGAR_LIVE_GROUP = "XuGar en vivo"
 const val MIHOGAR_PLAYLIST_TYPE = "MIHOGAR"
 const val MIHOGAR_PLAYLIST_URL = "mihogar://live"
 const val MIHOGAR_SYNC_STALE_MS = 30 * 60 * 1000L
+
+/** Rows per short write transaction: keeps Room's single writer free on slow eMMC TVs. */
+private const val SYNC_ROW_CHUNK = 2_000
+const val EPG_DELETE_CHUNK = 2_000
+private const val LOW_RAM_EPG_PAST_SEC = 12 * 3600L
+private const val LOW_RAM_EPG_FUTURE_SEC = 72 * 3600L
+
+/** Stored EPG retention [minStop, maxStart]; small TVs only render now-6h..now+18h. */
+internal fun epgRetentionWindow(nowSec: Long, lowRam: Boolean, pastDaysToKeep: Int): Pair<Long, Long> =
+  if (lowRam) {
+    (nowSec - LOW_RAM_EPG_PAST_SEC) to (nowSec + LOW_RAM_EPG_FUTURE_SEC)
+  } else {
+    (nowSec - pastDaysToKeep.coerceAtLeast(1) * 86_400L) to (nowSec + 7 * 86_400L)
+  }
 
 private fun capped(value: String?, max: Int = 2048): String? = value?.take(max)
 
@@ -83,6 +98,7 @@ class PlaylistRepository(
   private val apiClient: XtreamApiClient = XtreamApiClient(),
 ) {
   private val snapshotCache = CatalogSnapshotCache(context)
+  private val lowRamDevice: Boolean by lazy { isLowRamDevice(context) }
 
   /** True once every catalog flow has emitted real Room data (not just the cached snapshot seed). */
   val roomCatalogReady: Boolean get() = roomFlowMask == 0xFF
@@ -193,7 +209,22 @@ class PlaylistRepository(
     return try {
       block()
     } finally {
+      // Readers are paused while epgSyncing is true, so this truncates the WAL cleanly.
+      checkpointWal()
       epgSyncing.value = false
+    }
+  }
+
+  /** Truncates an oversized WAL after bulk writes so killed processes do not leave it behind. */
+  suspend fun checkpointWal() {
+    withContext(Dispatchers.IO) {
+      runCatching {
+        db.useWriterConnection { transactor ->
+          transactor.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { stmt ->
+            while (stmt.step()) Unit
+          }
+        }
+      }
     }
   }
 
@@ -514,6 +545,7 @@ class PlaylistRepository(
       }
       // M3U sync deletes stale channels/groups, including the titan:// live set.
       syncMihogarLivePlaylists(force = mihogarForce)
+      checkpointWal()
       list.size
     }
   }
@@ -539,66 +571,79 @@ class PlaylistRepository(
     }
 
     val effectiveTvgUrl = playlist.tvgUrl.ifBlank { parsed.headerTvgUrls.firstOrNull().orEmpty() }
-    // Atomic replace: never expose an empty catalog between delete and reinsert.
-    inTransaction {
-    db.channelDao().deleteByPlaylist(playlist.id)
-    db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
-    db.vodDao().deleteMoviesByPlaylist(playlist.id)
-    db.vodDao().deleteMovieCategoriesByPlaylist(playlist.id)
-
     var chCount = 0
-    if (playlist.includeTvChannels && parsed.channels.isNotEmpty()) {
-      val groupNames = parsed.channels.map { it.groupTitle }.distinct()
-      val groupEntities = groupNames.mapIndexed { idx, gName ->
-        ChannelGroupEntity(playlistId = playlist.id, name = gName, positionInPlaylist = idx)
-      }
-      val groupIds = db.channelGroupDao().insertAll(groupEntities)
-      val groupIdMap = groupNames.zip(groupIds).toMap()
-
-      val channels = parsed.channels.mapIndexed { idx, ch ->
-        val resolvedUrl = rewriteUdpProxy(ch.url, currentPrefs.udpProxy)
-        ChannelEntity(
-          playlistId = playlist.id,
-          groupId = groupIdMap[ch.groupTitle] ?: 0L,
-          name = capped(ch.name) ?: "Channel",
-          url = capped(resolvedUrl) ?: "",
-          logo = capped(ch.tvgLogo),
-          tvgId = capped(ch.tvgId),
-          tvgName = capped(ch.tvgName),
-          tvgChNo = if (ch.tvgChNo > 0) ch.tvgChNo else idx + 1,
-          tvgShift = ch.tvgShift,
-          catchupType = ch.catchupType,
-          catchupHours = ch.catchupHours,
-          catchupSource = capped(ch.catchupSource),
-          positionInPlaylist = idx + 1,
-          positionInGroup = idx + 1,
-        )
-      }
-      db.channelDao().insertAll(channels)
-      chCount = channels.size
-    }
-
     var vodCount = 0
-    if (playlist.includeVod && parsed.vodItems.isNotEmpty()) {
-      val cats = parsed.vodItems.map { it.groupTitle }.distinct()
-      val catEntities = cats.mapIndexed { idx, c ->
-        MovieCategoryEntity(playlistId = playlist.id, name = c, positionInPlaylist = idx)
-      }
-      val catIds = db.vodDao().insertMovieCategories(catEntities)
-      val catMap = cats.zip(catIds).toMap()
-      val movies = parsed.vodItems.map { m ->
-        MovieEntity(
-          playlistId = playlist.id,
-          categoryId = catMap[m.groupTitle] ?: 0L,
-          name = m.name,
-          url = m.url,
-          image = m.tvgLogo,
-        )
-      }
-      db.vodDao().insertMovies(movies)
-      vodCount = movies.size
-    }
+    val pendingChannels = mutableListOf<List<ChannelEntity>>()
+    val pendingMovies = mutableListOf<List<MovieEntity>>()
+    // Delete stale rows and insert the first chunk in one transaction so the catalog is never
+    // exposed empty; remaining chunks commit separately to keep Room's writer free on slow TVs.
+    inTransaction {
+      db.channelDao().deleteByPlaylist(playlist.id)
+      db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
+      db.vodDao().deleteMoviesByPlaylist(playlist.id)
+      db.vodDao().deleteMovieCategoriesByPlaylist(playlist.id)
 
+      if (playlist.includeTvChannels && parsed.channels.isNotEmpty()) {
+        val groupNames = parsed.channels.map { it.groupTitle }.distinct()
+        val groupEntities = groupNames.mapIndexed { idx, gName ->
+          ChannelGroupEntity(playlistId = playlist.id, name = gName, positionInPlaylist = idx)
+        }
+        val groupIds = db.channelGroupDao().insertAll(groupEntities)
+        val groupIdMap = groupNames.zip(groupIds).toMap()
+
+        val channels = parsed.channels.mapIndexed { idx, ch ->
+          val resolvedUrl = rewriteUdpProxy(ch.url, currentPrefs.udpProxy)
+          ChannelEntity(
+            playlistId = playlist.id,
+            groupId = groupIdMap[ch.groupTitle] ?: 0L,
+            name = capped(ch.name) ?: "Channel",
+            url = capped(resolvedUrl) ?: "",
+            logo = capped(ch.tvgLogo),
+            tvgId = capped(ch.tvgId),
+            tvgName = capped(ch.tvgName),
+            tvgChNo = if (ch.tvgChNo > 0) ch.tvgChNo else idx + 1,
+            tvgShift = ch.tvgShift,
+            catchupType = ch.catchupType,
+            catchupHours = ch.catchupHours,
+            catchupSource = capped(ch.catchupSource),
+            positionInPlaylist = idx + 1,
+            positionInGroup = idx + 1,
+          )
+        }
+        chCount = channels.size
+        val chunks = channels.chunked(SYNC_ROW_CHUNK)
+        if (chunks.isNotEmpty()) {
+          db.channelDao().insertAll(chunks.first())
+          pendingChannels += chunks.drop(1)
+        }
+      }
+
+      if (playlist.includeVod && parsed.vodItems.isNotEmpty()) {
+        val cats = parsed.vodItems.map { it.groupTitle }.distinct()
+        val catEntities = cats.mapIndexed { idx, c ->
+          MovieCategoryEntity(playlistId = playlist.id, name = c, positionInPlaylist = idx)
+        }
+        val catIds = db.vodDao().insertMovieCategories(catEntities)
+        val catMap = cats.zip(catIds).toMap()
+        val movies = parsed.vodItems.map { m ->
+          MovieEntity(
+            playlistId = playlist.id,
+            categoryId = catMap[m.groupTitle] ?: 0L,
+            name = m.name,
+            url = m.url,
+            image = m.tvgLogo,
+          )
+        }
+        vodCount = movies.size
+        val chunks = movies.chunked(SYNC_ROW_CHUNK)
+        if (chunks.isNotEmpty()) {
+          db.vodDao().insertMovies(chunks.first())
+          pendingMovies += chunks.drop(1)
+        }
+      }
+    }
+    for (chunk in pendingChannels) db.channelDao().insertAll(chunk)
+    for (chunk in pendingMovies) db.vodDao().insertMovies(chunk)
     db.playlistDao().update(
       playlist.copy(
         tvgUrl = effectiveTvgUrl,
@@ -609,11 +654,11 @@ class PlaylistRepository(
         lastUpdateSuccess = true,
       ),
     )
-    }
 
     if (effectiveTvgUrl.isNotBlank()) {
       ensureAndSyncEpgSource(playlist.id, playlist.name, effectiveTvgUrl)
     }
+    checkpointWal()
   }
 
   private suspend fun syncXtreamPlaylist(playlist: PlaylistEntity) {
@@ -649,102 +694,122 @@ class PlaylistRepository(
       return
     }
 
-    inTransaction {
-    db.channelDao().deleteByPlaylist(playlist.id)
-    db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
-    db.vodDao().deleteMoviesByPlaylist(playlist.id)
-    db.vodDao().deleteMovieCategoriesByPlaylist(playlist.id)
-    db.vodDao().deleteSeriesByPlaylist(playlist.id)
-    db.vodDao().deleteSeriesCategoriesByPlaylist(playlist.id)
-
     var chCount = 0
-    if (playlist.includeTvChannels) {
-      val categories = liveCategories
-      val groupEntities = categories.mapIndexed { idx, cat ->
-        ChannelGroupEntity(playlistId = playlist.id, name = cat.categoryName, positionInPlaylist = idx)
-      }
-      val groupIds = db.channelGroupDao().insertAll(groupEntities)
-      val catMap = categories.map { it.categoryId }.zip(groupIds).toMap().toMutableMap()
-
-      val streams = liveStreams
-      var fallbackGroupId: Long? = null
-      val channelEntities = mutableListOf<ChannelEntity>()
-      for ((idx, s) in streams.withIndex()) {
-        val mappedGroup = catMap[s.categoryId.orEmpty()] ?: fallbackGroupId ?: run {
-          val gid = db.channelGroupDao().insert(
-            ChannelGroupEntity(playlistId = playlist.id, name = "Live TV", positionInPlaylist = groupEntities.size),
-          )
-          fallbackGroupId = gid
-          gid
-        }
-        val streamUrl = "$server/live/$user/$pass/${s.streamId}.ts"
-        channelEntities.add(
-          ChannelEntity(
-            playlistId = playlist.id,
-            groupId = mappedGroup,
-            xcId = s.streamId,
-            name = capped(s.name) ?: "Channel",
-            url = capped(streamUrl) ?: "",
-            logo = capped(s.streamIcon),
-            tvgId = capped(s.epgChannelId),
-            tvgChNo = idx + 1,
-            catchupType = if (s.tvArchive == 1) 1 else 0,
-            catchupHours = s.tvArchiveDuration * 24,
-            positionInPlaylist = idx + 1,
-            positionInGroup = idx + 1,
-          ),
-        )
-      }
-      db.channelDao().insertAll(channelEntities)
-      chCount = channelEntities.size
-    }
-
     var movieCount = 0
     var seriesCount = 0
-    if (playlist.includeVod) {
-      val mCatEntities = mCats.mapIndexed { idx, c ->
-        MovieCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
-      }
-      val mCatIds = db.vodDao().insertMovieCategories(mCatEntities)
-      val mCatMap = mCats.map { it.categoryId }.zip(mCatIds).toMap()
-      val movieEntities = vods.map { m ->
-        val ext = m.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
-        MovieEntity(
-          playlistId = playlist.id,
-          categoryId = mCatMap[m.categoryId.orEmpty()] ?: 0L,
-          xcId = m.streamId,
-          name = m.name.orEmpty().ifBlank { "Movie ${m.streamId}" },
-          url = "$server/movie/$user/$pass/${m.streamId}.$ext",
-          image = m.streamIcon,
-          rating = m.rating?.toDoubleOrNull() ?: 0.0,
-        )
-      }
-      db.vodDao().insertMovies(movieEntities)
-      movieCount = movieEntities.size
+    val pendingChannels = mutableListOf<List<ChannelEntity>>()
+    val pendingMovies = mutableListOf<List<MovieEntity>>()
+    val pendingSeries = mutableListOf<List<SeriesEntity>>()
+    // Delete stale rows and insert the first chunk in one transaction so the catalog is never
+    // exposed empty; remaining chunks commit separately to keep Room's writer free on slow TVs.
+    inTransaction {
+      db.channelDao().deleteByPlaylist(playlist.id)
+      db.channelGroupDao().deleteSyncedByPlaylist(playlist.id)
+      db.vodDao().deleteMoviesByPlaylist(playlist.id)
+      db.vodDao().deleteMovieCategoriesByPlaylist(playlist.id)
+      db.vodDao().deleteSeriesByPlaylist(playlist.id)
+      db.vodDao().deleteSeriesCategoriesByPlaylist(playlist.id)
 
-      val sCatEntities = sCats.mapIndexed { idx, c ->
-        SeriesCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
+      if (playlist.includeTvChannels) {
+        val categories = liveCategories
+        val groupEntities = categories.mapIndexed { idx, cat ->
+          ChannelGroupEntity(playlistId = playlist.id, name = cat.categoryName, positionInPlaylist = idx)
+        }
+        val groupIds = db.channelGroupDao().insertAll(groupEntities)
+        val catMap = categories.map { it.categoryId }.zip(groupIds).toMap().toMutableMap()
+
+        val streams = liveStreams
+        var fallbackGroupId: Long? = null
+        val channelEntities = mutableListOf<ChannelEntity>()
+        for ((idx, s) in streams.withIndex()) {
+          val mappedGroup = catMap[s.categoryId.orEmpty()] ?: fallbackGroupId ?: run {
+            val gid = db.channelGroupDao().insert(
+              ChannelGroupEntity(playlistId = playlist.id, name = "Live TV", positionInPlaylist = groupEntities.size),
+            )
+            fallbackGroupId = gid
+            gid
+          }
+          val streamUrl = "$server/live/$user/$pass/${s.streamId}.ts"
+          channelEntities.add(
+            ChannelEntity(
+              playlistId = playlist.id,
+              groupId = mappedGroup,
+              xcId = s.streamId,
+              name = capped(s.name) ?: "Channel",
+              url = capped(streamUrl) ?: "",
+              logo = capped(s.streamIcon),
+              tvgId = capped(s.epgChannelId),
+              tvgChNo = idx + 1,
+              catchupType = if (s.tvArchive == 1) 1 else 0,
+              catchupHours = s.tvArchiveDuration * 24,
+              positionInPlaylist = idx + 1,
+              positionInGroup = idx + 1,
+            ),
+          )
+        }
+        chCount = channelEntities.size
+        val chunks = channelEntities.chunked(SYNC_ROW_CHUNK)
+        if (chunks.isNotEmpty()) {
+          db.channelDao().insertAll(chunks.first())
+          pendingChannels += chunks.drop(1)
+        }
       }
-      val sCatIds = db.vodDao().insertSeriesCategories(sCatEntities)
-      val sCatMap = sCats.map { it.categoryId }.zip(sCatIds).toMap()
-      val seriesEntities = seriesList.map { s ->
-        SeriesEntity(
-          playlistId = playlist.id,
-          categoryId = sCatMap[s.categoryId.orEmpty()] ?: 0L,
-          xcId = s.seriesId,
-          name = s.name,
-          image = s.cover,
-          plot = s.plot.orEmpty(),
-          genre = s.genre.orEmpty(),
-          cast = s.cast.orEmpty(),
-          year = s.releaseDate.orEmpty(),
-          rating = s.rating?.toDoubleOrNull() ?: 0.0,
-        )
+
+      if (playlist.includeVod) {
+        val mCatEntities = mCats.mapIndexed { idx, c ->
+          MovieCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
+        }
+        val mCatIds = db.vodDao().insertMovieCategories(mCatEntities)
+        val mCatMap = mCats.map { it.categoryId }.zip(mCatIds).toMap()
+        val movieEntities = vods.map { m ->
+          val ext = m.containerExtension?.takeIf { it.isNotBlank() } ?: "mp4"
+          MovieEntity(
+            playlistId = playlist.id,
+            categoryId = mCatMap[m.categoryId.orEmpty()] ?: 0L,
+            xcId = m.streamId,
+            name = m.name.orEmpty().ifBlank { "Movie ${m.streamId}" },
+            url = "$server/movie/$user/$pass/${m.streamId}.$ext",
+            image = m.streamIcon,
+            rating = m.rating?.toDoubleOrNull() ?: 0.0,
+          )
+        }
+        movieCount = movieEntities.size
+        val movieChunks = movieEntities.chunked(SYNC_ROW_CHUNK)
+        if (movieChunks.isNotEmpty()) {
+          db.vodDao().insertMovies(movieChunks.first())
+          pendingMovies += movieChunks.drop(1)
+        }
+
+        val sCatEntities = sCats.mapIndexed { idx, c ->
+          SeriesCategoryEntity(playlistId = playlist.id, xcId = c.categoryId, name = c.categoryName, positionInPlaylist = idx)
+        }
+        val sCatIds = db.vodDao().insertSeriesCategories(sCatEntities)
+        val sCatMap = sCats.map { it.categoryId }.zip(sCatIds).toMap()
+        val seriesEntities = seriesList.map { s ->
+          SeriesEntity(
+            playlistId = playlist.id,
+            categoryId = sCatMap[s.categoryId.orEmpty()] ?: 0L,
+            xcId = s.seriesId,
+            name = s.name,
+            image = s.cover,
+            plot = s.plot.orEmpty(),
+            genre = s.genre.orEmpty(),
+            cast = s.cast.orEmpty(),
+            year = s.releaseDate.orEmpty(),
+            rating = s.rating?.toDoubleOrNull() ?: 0.0,
+          )
+        }
+        seriesCount = seriesEntities.size
+        val seriesChunks = seriesEntities.chunked(SYNC_ROW_CHUNK)
+        if (seriesChunks.isNotEmpty()) {
+          db.vodDao().insertSeries(seriesChunks.first())
+          pendingSeries += seriesChunks.drop(1)
+        }
       }
-      db.vodDao().insertSeries(seriesEntities)
-      seriesCount = seriesEntities.size
     }
-
+    for (chunk in pendingChannels) db.channelDao().insertAll(chunk)
+    for (chunk in pendingMovies) db.vodDao().insertMovies(chunk)
+    for (chunk in pendingSeries) db.vodDao().insertSeries(chunk)
     db.playlistDao().update(
       playlist.copy(
         channelCount = chCount,
@@ -754,11 +819,11 @@ class PlaylistRepository(
         lastUpdateSuccess = true,
       ),
     )
-    }
 
     if (playlist.tvgUrl.isNotBlank()) {
       ensureAndSyncEpgSource(playlist.id, "${playlist.name} EPG", playlist.tvgUrl)
     }
+    checkpointWal()
   }
 
   private suspend fun ensureAndSyncEpgSource(playlistId: Long, name: String, url: String) {
@@ -851,8 +916,7 @@ class PlaylistRepository(
   suspend fun syncEpgSource(source: TvgSourceEntity): Int = withContext(Dispatchers.IO) {
     val currentPrefs = prefs.current
     val nowSec = System.currentTimeMillis() / 1000L
-    val minStop = nowSec - (currentPrefs.epgPastDaysToKeep.coerceAtLeast(1) * 86400L)
-    val maxStart = nowSec + (7 * 86400L)
+    val (minStop, maxStart) = epgRetentionWindow(nowSec, lowRamDevice, currentPrefs.epgPastDaysToKeep)
     val shiftSec = source.timeOffsetHours * 3600L
     val stream = apiClient.openStream(source.url, currentPrefs.userAgent)
     var channelCount = 0
@@ -860,8 +924,12 @@ class PlaylistRepository(
     suspend fun clearOld() {
       if (cleared) return
       cleared = true
+      // Huge EPG feeds produced hundreds of thousands of rows; deleting them in one statement
+      // held Room's single writer >30 s and crashed the app on slow TVs.
+      while (db.epgDao().deleteProgramsBySourceBatch(source.id, EPG_DELETE_CHUNK) > 0) {
+        // each batch commits and releases the writer
+      }
       db.epgDao().deleteTvgChannelsBySource(source.id)
-      db.epgDao().deleteProgramsBySource(source.id)
     }
     stream.use {
       // Parse straight into Room in small batches: never materialize a full XMLTV feed in memory.
@@ -909,6 +977,19 @@ class PlaylistRepository(
       ),
     )
     channelCount
+  }
+
+  /** Drops EPG rows outside the stored retention window in short batched deletes. */
+  suspend fun pruneEpgOutsideRetention() = withContext(Dispatchers.IO) {
+    val nowSec = System.currentTimeMillis() / 1000L
+    val (minStop, maxStart) = epgRetentionWindow(nowSec, lowRamDevice, prefs.current.epgPastDaysToKeep)
+    while (db.epgDao().pruneOldProgramsBatch(minStop, EPG_DELETE_CHUNK) > 0) {
+      // each batch commits and releases the writer
+    }
+    while (db.epgDao().pruneFutureProgramsBatch(maxStart, EPG_DELETE_CHUNK) > 0) {
+      // each batch commits and releases the writer
+    }
+    checkpointWal()
   }
 
   suspend fun loadEpisodesForSeries(series: SeriesEntity): List<EpisodeEntity> =
@@ -993,7 +1074,8 @@ class PlaylistRepository(
   suspend fun searchAll(query: String): SearchResults = withContext(Dispatchers.IO) {
     val clean = query.trim()
     if (clean.isEmpty()) return@withContext SearchResults()
-    db.userActivityDao().insertSearchQuery(SearchQueryEntity(query = clean, time = System.currentTimeMillis()))
+    // Search history is best-effort: a busy writer must never make search fail.
+    runCatching { db.userActivityDao().insertSearchQuery(SearchQueryEntity(query = clean, time = System.currentTimeMillis())) }
     val minStop = if (prefs.current.showPastProgramsWithoutCatchupOnSearch) 0L else System.currentTimeMillis() / 1000L
     SearchResults(
       channels = db.channelDao().search(clean),
