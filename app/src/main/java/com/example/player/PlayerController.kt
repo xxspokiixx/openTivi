@@ -21,6 +21,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -196,6 +199,7 @@ class PlayerController(private val context: Context) {
   fun getOrCreatePlayer(prefs: AppPreferences): ExoPlayer {
     val existing = _exoPlayer
     if (existing != null &&
+      lastPrefs?.playerEngine == prefs.playerEngine &&
       lastPrefs?.bufferSize == prefs.bufferSize &&
       lastPrefs?.videoDecoder == prefs.videoDecoder &&
       lastPrefs?.isTunneledPlaybackEnabled == prefs.isTunneledPlaybackEnabled &&
@@ -330,9 +334,19 @@ class PlayerController(private val context: Context) {
       trackSelector.setParameters(paramBuilder)
     }
 
+    // JustPlayer defaults: HDMV DTS streams in TS and JustPlayer's TS timestamp search window.
+    val mediaSourceFactory = if (prefs.playerEngine == PlayerEngine.JUSTPLAYER) {
+      val extractors = DefaultExtractorsFactory()
+        .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+        .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+      DefaultMediaSourceFactory(context, extractors).setDataSourceFactory(dataSourceFactory)
+    } else {
+      DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
+    }
+
     val player = ExoPlayer.Builder(context, renderersFactory)
       .setTrackSelector(trackSelector)
-      .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+      .setMediaSourceFactory(mediaSourceFactory)
       .setLoadControl(loadControl)
       .setAudioAttributes(
         AudioAttributes.Builder()
@@ -347,13 +361,13 @@ class PlayerController(private val context: Context) {
       player.addListener(
         object : Player.Listener {
           override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
+            if (isExoBacked(_uiState.value.activeEngine)) {
               _uiState.update { it.copy(isPlaying = isPlaying) }
             }
           }
 
           override fun onPlaybackStateChanged(playbackState: Int) {
-            if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
+            if (isExoBacked(_uiState.value.activeEngine)) {
               _uiState.update {
                 it.copy(
                   isBuffering = playbackState == Player.STATE_BUFFERING,
@@ -365,19 +379,19 @@ class PlayerController(private val context: Context) {
           }
 
           override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
+            if (isExoBacked(_uiState.value.activeEngine)) {
               _uiState.update { it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height) }
             }
           }
 
           override fun onTracksChanged(tracks: Tracks) {
-            if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
+            if (isExoBacked(_uiState.value.activeEngine)) {
               updateTracksState(tracks)
             }
           }
 
           override fun onPlayerError(error: PlaybackException) {
-            if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
+            if (isExoBacked(_uiState.value.activeEngine)) {
               val httpErr = error.cause as? HttpDataSource.InvalidResponseCodeException
               val curUrl = _uiState.value.currentUrl
               val prefsForRetry = lastPrefs
@@ -457,7 +471,7 @@ class PlayerController(private val context: Context) {
               .filterNotNull()
               .filter { it.isNotBlank() }
               .distinct()
-              .joinToString(" • ")
+              .joinToString(" â€¢ ")
             audioList.add(TrackOption(group.mediaTrackGroup, i, label.ifBlank { "Audio ${audioList.size + 1}" }, selected))
             if (selected) {
               activeCodec = format.sampleMimeType.orEmpty()
@@ -479,7 +493,7 @@ class PlayerController(private val context: Context) {
             val label = listOf(format.label, format.language?.uppercase())
               .filterNotNull()
               .filter { it.isNotBlank() }
-              .joinToString(" • ")
+              .joinToString(" â€¢ ")
               .ifBlank { "Subtitle ${subList.size + 1}" }
             subList.add(TrackOption(group.mediaTrackGroup, i, label, selected))
           }
@@ -525,10 +539,12 @@ class PlayerController(private val context: Context) {
     if (!isFallbackRetry) {
       retriedFallbackUrlFor = null
     }
-    val targetEngine = if (prefs.playerEngine == PlayerEngine.MPVRX && mpvController.isSupportedOnDevice()) {
-      PlayerEngine.MPVRX
-    } else {
-      PlayerEngine.EXOPLAYER
+    val targetEngine = when {
+      prefs.playerEngine == PlayerEngine.MPVRX && mpvController.isSupportedOnDevice() -> PlayerEngine.MPVRX
+      // JustPlayer runs through the in-app ExoPlayer pipeline with JustPlayer tuning so openTivi's
+      // fullscreen controls and session handling stay available.
+      prefs.playerEngine == PlayerEngine.JUSTPLAYER -> PlayerEngine.JUSTPLAYER
+      else -> PlayerEngine.EXOPLAYER
     }
 
     _uiState.update {
@@ -634,28 +650,15 @@ class PlayerController(private val context: Context) {
     }
   }
 
-  /** Plays inside our app using the embedded JustPlayer activity (no external package needed). */
-  fun openInJustPlayer(url: String, title: String, startPositionMs: Long = 0L): Boolean {
-    val intent = Intent(context, com.brouken.player.PlayerActivity::class.java).apply {
-      action = Intent.ACTION_VIEW
-      setDataAndType(Uri.parse(url), "video/*")
-      putExtra("title", title.ifBlank { "openTivi" })
-      if (startPositionMs > 0L) {
-        putExtra("position", startPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-      }
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    return runCatching { context.startActivity(intent) }.isSuccess
-  }
+  private fun isExoBacked(engine: PlayerEngine): Boolean =
+    engine == PlayerEngine.EXOPLAYER || engine == PlayerEngine.JUSTPLAYER
 
   fun switchEngine(engine: PlayerEngine, prefs: AppPreferences) {
-    // JustPlayer is an external app; it applies on the next playback start, leaving any current internal stream alone.
-    if (engine == PlayerEngine.JUSTPLAYER) return
     val state = _uiState.value
-    val effectiveEngine = if (engine == PlayerEngine.MPVRX && mpvController.isSupportedOnDevice()) {
-      PlayerEngine.MPVRX
-    } else {
-      PlayerEngine.EXOPLAYER
+    val effectiveEngine = when {
+      engine == PlayerEngine.MPVRX && mpvController.isSupportedOnDevice() -> PlayerEngine.MPVRX
+      engine == PlayerEngine.MPVRX -> PlayerEngine.EXOPLAYER
+      else -> engine
     }
     if (state.activeEngine == effectiveEngine) return
     val pos = _progress.value.positionMs
@@ -836,7 +839,7 @@ class PlayerController(private val context: Context) {
             }
           }
         }
-        if (_uiState.value.activeEngine == PlayerEngine.EXOPLAYER) {
+        if (isExoBacked(_uiState.value.activeEngine)) {
           val p = _exoPlayer
           if (p != null) {
             val next = PlaybackProgress(
