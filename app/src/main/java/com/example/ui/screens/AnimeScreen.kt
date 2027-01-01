@@ -183,7 +183,7 @@ fun AnimeScreen(
         AnimeDetailDialog(
             state = state,
             onClose = { viewModel.closeDetail() },
-            onSelectEpisode = { viewModel.selectEpisode(it) },
+            onSelectEpisode = { viewModel.selectEpisode(it) { request -> onPlay(request) } },
             onPlayServer = { viewModel.playServer(it) { request -> onPlay(request) } },
         )
     }

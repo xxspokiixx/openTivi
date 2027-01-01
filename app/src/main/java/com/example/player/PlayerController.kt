@@ -198,7 +198,9 @@ class PlayerController(private val context: Context) {
     }
   }
 
-  fun getOrCreatePlayer(prefs: AppPreferences, headers: Map<String, String> = emptyMap()): ExoPlayer {
+  // headers == null means "just bind the current player" (UI surface); only playMedia supplies the
+  // real per-stream headers, so binding must not release/recreate the player started with them.
+  fun getOrCreatePlayer(prefs: AppPreferences, headers: Map<String, String>? = null): ExoPlayer {
     val existing = _exoPlayer
     if (existing != null &&
       lastPrefs?.playerEngine == prefs.playerEngine &&
@@ -207,7 +209,7 @@ class PlayerController(private val context: Context) {
       lastPrefs?.isTunneledPlaybackEnabled == prefs.isTunneledPlaybackEnabled &&
       lastPrefs?.userAgent == prefs.userAgent &&
       lastPrefs?.forceSwDecoder == prefs.forceSwDecoder &&
-      lastHeaders == headers
+      (headers == null || lastHeaders == headers)
     ) {
       return existing
     }
@@ -215,8 +217,9 @@ class PlayerController(private val context: Context) {
     _mediaSession = null
     existing?.release()
     lastPrefs = prefs
-    lastHeaders = headers
-    val created = buildExoPlayer(prefs, attachListener = true, headers = headers)
+    val resolvedHeaders = headers ?: lastHeaders
+    lastHeaders = resolvedHeaders
+    val created = buildExoPlayer(prefs, attachListener = true, headers = resolvedHeaders)
     _exoPlayer = created
     _mediaSession = runCatching {
       MediaSession.Builder(context, created)

@@ -1261,12 +1261,16 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     clearSeriesQueues()
     val prefs = prefsRepo.current
     val episode = request.episodes.getOrNull(request.episodeIndex)
-    val next = nextEpisodeIndex(request.episodes, request.episodeIndex)?.let { request.episodes[it] }
+    // Sources list episodes newest-first; play next follows episode numbers ascending.
+    val orderedEpisodes = request.episodes.sortedBy { it.episodeNumber }
+    val currentIndex = orderedEpisodes.indexOfFirst { it.episodeSlug == episode?.episodeSlug }
+      .takeIf { it >= 0 } ?: request.episodeIndex
+    val next = nextEpisodeIndex(orderedEpisodes, currentIndex)?.let { orderedEpisodes[it] }
     animePlayback = AnimePlayback(
       source = request.source,
       server = request.server,
-      episodes = request.episodes,
-      currentIndex = request.episodeIndex,
+      episodes = orderedEpisodes,
+      currentIndex = currentIndex,
       showTitle = request.showTitle,
       showImage = request.showImage,
     )

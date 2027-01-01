@@ -208,7 +208,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
     private fun AnimeDetail.ifBlankCover(fallback: String): AnimeDetail =
         if (coverUrl.isBlank() && fallback.isNotBlank()) copy(coverUrl = fallback) else this
 
-    fun selectEpisode(episode: EpisodeSummary) {
+    fun selectEpisode(episode: EpisodeSummary, onAutoPlay: (AnimePlayRequest) -> Unit = {}) {
         val source = _state.value.detailSource
         _state.update {
             it.copy(
@@ -224,6 +224,12 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { cur ->
                     if (cur.selectedEpisode?.episodeSlug != episode.episodeSlug) cur
                     else cur.copy(episodeServers = servers, serversLoading = false, serversError = if (servers.isEmpty()) "No servers found" else null)
+                }
+                // autoPlay on episode select: pick the first resolved server (like animeKingdom);
+                // if none resolved, still try the first server (WebView fallback handles HTML embeds).
+                val autoServer = servers.firstOrNull { !it.directStreamUrl.isNullOrBlank() } ?: servers.firstOrNull()
+                if (autoServer != null && _state.value.selectedEpisode?.episodeSlug == episode.episodeSlug) {
+                    playServer(autoServer, onAutoPlay)
                 }
             }.onFailure { err ->
                 _state.update { cur ->

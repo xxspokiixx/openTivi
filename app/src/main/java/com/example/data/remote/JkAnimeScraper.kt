@@ -133,7 +133,6 @@ fun parseJkDirectoryHtml(html: String): List<AnimeItem> {
         val slug = obj["slug"]?.jsonPrimitive?.content?.trim().orEmpty()
         val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
         if (slug.isBlank() || title.isBlank()) return@mapNotNull null
-        // The catalog should show uploaded/airing titles, not "Por estrenar" upcoming entries.
         val statusRaw = obj["status"]?.jsonPrimitive?.content?.trim().orEmpty()
         val estadoRaw = obj["estado"]?.jsonPrimitive?.content?.trim().orEmpty()
         if (statusRaw.equals("notyet", ignoreCase = true) ||
@@ -276,6 +275,13 @@ class JkAnimeScraper {
         status: String? = null,
         sort: String? = null,
     ): List<AnimeItem> {
+        // The unfiltered directorio currently lists only "Por estrenar" (notyet) titles, so the
+        // default JKAnime feed uses the home page's latest uploaded episodes instead.
+        val noFilters = category.isNullOrBlank() && genre.isNullOrBlank() &&
+            status.isNullOrBlank() && sort.isNullOrBlank()
+        if (noFilters) {
+            return if (page > 1) emptyList() else fetchLatestAndTrending()
+        }
         val url = buildJkCatalogUrl(page, category, genre, status, sort)
         val html = HttpClientProvider.fetchText(url, referer = baseUrl)
         return parseJkDirectoryHtml(html)
@@ -333,8 +339,6 @@ class JkAnimeScraper {
             }
         }
 
-        // Upcoming titles show "0 episodios" and have no #proxep link; do not fabricate E1
-        // (it 404s on jkanime). Only build the episode range from a known latest episode.
         val episodes = if (maxEp <= 0) emptyList() else (maxEp downTo 1).map { epNum ->
             EpisodeSummary(
                 episodeNumber = epNum,
@@ -371,14 +375,15 @@ class JkAnimeScraper {
         jsIframeRegex.findAll(html).forEachIndexed { idx, match ->
             val embed = resolveUrl(match.groupValues[1])
             if (HttpClientProvider.isSafeHttpUrl(embed)) {
+                val extracted = StreamExtractor.extractDirectStream(embed, url)
                 servers += VideoServerOption(
                     serverName = "JK Server ${idx + 1}",
                     audioLang = "SUB",
                     embedUrl = embed,
-                    directStreamUrl = null,
-                    streamReferer = url,
-                    streamMimeType = null,
-                    subtitles = emptyList(),
+                    directStreamUrl = extracted.directUrl,
+                    streamReferer = extracted.referer,
+                    streamMimeType = extracted.mimeType,
+                    subtitles = extracted.subtitles,
                 )
             }
         }
@@ -394,14 +399,15 @@ class JkAnimeScraper {
                     val decoded = decodeBase64IfNeeded(remote)
                     val embed = resolveUrl(decoded)
                     if (HttpClientProvider.isSafeHttpUrl(embed) && servers.none { it.embedUrl == embed }) {
+                        val extracted = StreamExtractor.extractDirectStream(embed, url)
                         servers += VideoServerOption(
                             serverName = name,
                             audioLang = "SUB",
                             embedUrl = embed,
-                            directStreamUrl = null,
-                            streamReferer = url,
-                            streamMimeType = null,
-                            subtitles = emptyList(),
+                            directStreamUrl = extracted.directUrl,
+                            streamReferer = extracted.referer,
+                            streamMimeType = extracted.mimeType,
+                            subtitles = extracted.subtitles,
                         )
                     }
                 }
@@ -411,14 +417,15 @@ class JkAnimeScraper {
         doc.select("iframe[src]").forEachIndexed { idx, iframe ->
             val embed = resolveUrl(iframe.attr("src"))
             if (HttpClientProvider.isSafeHttpUrl(embed) && servers.none { it.embedUrl == embed }) {
+                val extracted = StreamExtractor.extractDirectStream(embed, url)
                 servers += VideoServerOption(
                     serverName = "Player ${idx + 1}",
                     audioLang = "SUB",
                     embedUrl = embed,
-                    directStreamUrl = null,
-                    streamReferer = url,
-                    streamMimeType = null,
-                    subtitles = emptyList(),
+                    directStreamUrl = extracted.directUrl,
+                    streamReferer = extracted.referer,
+                    streamMimeType = extracted.mimeType,
+                    subtitles = extracted.subtitles,
                 )
             }
         }
