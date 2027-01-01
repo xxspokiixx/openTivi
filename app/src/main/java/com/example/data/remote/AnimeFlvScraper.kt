@@ -325,15 +325,14 @@ class AnimeFlvScraper {
             val decoded = decodeBase64Url(encoded)
             val serverName = tooltip.ifBlank { btn.text().trim().ifBlank { "Server ${idx + 1}" } }
             if (HttpClientProvider.isSafeHttpUrl(decoded)) {
-                val extracted = StreamExtractor.extractDirectStream(decoded, episodeUrl)
                 servers += VideoServerOption(
                     serverName = serverName,
                     audioLang = lang,
                     embedUrl = decoded,
-                    directStreamUrl = extracted.directUrl,
-                    streamReferer = extracted.referer,
-                    streamMimeType = extracted.mimeType,
-                    subtitles = extracted.subtitles,
+                    directStreamUrl = null,
+                    streamReferer = episodeUrl,
+                    streamMimeType = null,
+                    subtitles = emptyList(),
                 )
             }
         }
@@ -342,15 +341,14 @@ class AnimeFlvScraper {
             val defaultEncoded = doc.selectFirst("#iframeHolder")?.attr("data-default-src").orEmpty()
             val decoded = decodeBase64Url(defaultEncoded)
             if (HttpClientProvider.isSafeHttpUrl(decoded)) {
-                val extracted = StreamExtractor.extractDirectStream(decoded, episodeUrl)
                 servers += VideoServerOption(
                     serverName = "Default",
                     audioLang = "SUB",
                     embedUrl = decoded,
-                    directStreamUrl = extracted.directUrl,
-                    streamReferer = extracted.referer,
-                    streamMimeType = extracted.mimeType,
-                    subtitles = extracted.subtitles,
+                    directStreamUrl = null,
+                    streamReferer = episodeUrl,
+                    streamMimeType = null,
+                    subtitles = emptyList(),
                 )
             }
         }

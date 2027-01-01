@@ -48,12 +48,25 @@ data class AnimeUiState(
         if (source == AnimeSource.EXPERIMENTAL) xtreamLabel ?: "Xtream" else source.label
 }
 
+data class AnimePlayRequest(
+    val url: String,
+    val title: String,
+    val headers: Map<String, String>,
+    val source: AnimeSource,
+    val server: VideoServerOption,
+    val episodes: List<EpisodeSummary>,
+    val episodeIndex: Int,
+    val showTitle: String,
+    val showImage: String,
+)
+
 class AnimeViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AnimeRepository(application)
     private val _state = MutableStateFlow(AnimeUiState())
     val state = _state.asStateFlow()
     private var feedJob: Job? = null
     private var searchJob: Job? = null
+    private var reopenDetailPending = false
 
     init {
         refreshSources()
@@ -221,13 +234,19 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playServer(server: VideoServerOption, onPlay: (url: String, title: String, headers: Map<String, String>) -> Unit) {
+    fun playServer(server: VideoServerOption, onPlay: (AnimePlayRequest) -> Unit) {
         val s = _state.value
         if (s.resolvingServer) return
         val source = s.detailSource
+        val detail = s.detail
+        val episodes = detail?.episodes.orEmpty()
+        val selected = s.selectedEpisode
+        val episodeIndex = if (selected != null) episodes.indexOfFirst { it.episodeSlug == selected.episodeSlug } else -1
+        val showTitle = detail?.title ?: s.detailItem?.title.orEmpty()
+        val showImage = detail?.coverUrl?.ifBlank { s.detailItem?.coverUrl.orEmpty() } ?: s.detailItem?.coverUrl.orEmpty()
         val title = buildString {
-            append(s.detail?.title ?: s.detailItem?.title.orEmpty())
-            s.selectedEpisode?.let { ep ->
+            append(showTitle)
+            selected?.let { ep ->
                 if (ep.title.isNotBlank() && ep.title != "Episode ${ep.episodeNumber}") append(" - ${ep.title}")
                 else append(" - E${ep.episodeNumber}")
             }
@@ -241,8 +260,8 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             if (url.isNullOrBlank()) {
                 if (server.embedUrl.startsWith("http", ignoreCase = true)) {
                     // JS/captcha-protected hosts (Byse, Voe, StreamSB, Okru...): let their own
-                    // web player run inside the app.
-                    _state.update { it.copy(detailOpen = false, playError = null) }
+                    // web player run inside the app; keep the detail dialog for returning.
+                    _state.update { it.copy(playError = null) }
                     runCatching {
                         com.example.AnimeWebPlayerActivity.start(getApplication(), server.embedUrl, referer)
                     }.onFailure { err ->
@@ -257,13 +276,36 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 val headers = buildMap {
                     if (referer != null) put("Referer", referer)
                 }
+                reopenDetailPending = true
                 _state.update { it.copy(detailOpen = false) }
-                onPlay(url, title, headers)
+                onPlay(
+                    AnimePlayRequest(
+                        url = url,
+                        title = title,
+                        headers = headers,
+                        source = source,
+                        server = server,
+                        episodes = episodes,
+                        episodeIndex = episodeIndex,
+                        showTitle = showTitle,
+                        showImage = showImage,
+                    ),
+                )
             }
         }
     }
 
+    /** Called when the fullscreen player closes: return to this anime's detail/server dialog. */
+    fun reopenDetailAfterPlayback() {
+        if (!reopenDetailPending) return
+        reopenDetailPending = false
+        if (_state.value.detailItem != null || _state.value.detail != null) {
+            _state.update { it.copy(detailOpen = true) }
+        }
+    }
+
     fun closeDetail() {
+        reopenDetailPending = false
         _state.update { it.copy(detailOpen = false, detail = null, detailItem = null, selectedEpisode = null, episodeServers = emptyList()) }
     }
 

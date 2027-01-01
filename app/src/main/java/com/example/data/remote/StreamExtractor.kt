@@ -39,7 +39,13 @@ object StreamExtractor {
             cleanEmbed.endsWith(".mp4", ignoreCase = true) ||
             cleanEmbed.endsWith(".m3u8", ignoreCase = true)
         ) {
-            return verifyPlayableCandidate(cleanEmbed, referer, emptyList())
+            // Direct media URL already: hand it to the player without an extra preflight round-trip.
+            val mime = if (cleanEmbed.contains(".m3u8", true) || cleanEmbed.contains("/m3u8/", true)) {
+                MimeTypes.APPLICATION_M3U8
+            } else {
+                MimeTypes.VIDEO_MP4
+            }
+            return ExtractedStream(cleanEmbed, referer, mime, emptyList())
         }
 
         // Skip attempting HTTP scrape on hosts that strictly decrypt in-browser (e.g. Mega)
@@ -66,6 +72,28 @@ object StreamExtractor {
             }
 
             val subtitles = extractSubtitles(body)
+            // Fast paths for hosts whose embed page exposes the MP4 directly; skip candidate probing
+            // so low-RAM TVs start playback immediately.
+            if (cleanEmbed.contains("yourupload.com", true)) {
+                val doc = Jsoup.parse(body, pageUrl)
+                val og = doc.selectFirst("meta[property=og:video]")?.attr("content")?.trim().orEmpty()
+                val jw = Regex("""file\s*:\s*['"](https?://[^'"]+\.mp4[^'"]*)['"]""", RegexOption.IGNORE_CASE)
+                    .find(body)?.groupValues?.getOrNull(1)
+                val resolved = if (og.startsWith("http", true)) og else jw
+                if (HttpClientProvider.isSafeHttpUrl(resolved)) {
+                    return@runCatching ExtractedStream(resolved, "https://www.yourupload.com/", MimeTypes.VIDEO_MP4, subtitles)
+                }
+            }
+            if (cleanEmbed.contains("mp4upload.com", true)) {
+                val doc = Jsoup.parse(body, pageUrl)
+                val videoSrc = doc.selectFirst("video[src], video source[src]")?.attr("src")?.trim().orEmpty()
+                val mp4 = videoSrc.takeIf { it.startsWith("http", true) }
+                    ?: Regex("""player\.src\(\s*['"](https?://[^'"]+\.mp4[^'"]*)['"]""", RegexOption.IGNORE_CASE)
+                        .find(body)?.groupValues?.getOrNull(1)
+                if (HttpClientProvider.isSafeHttpUrl(mp4)) {
+                    return@runCatching ExtractedStream(mp4, "https://www.mp4upload.com/", MimeTypes.VIDEO_MP4, subtitles)
+                }
+            }
             val siteReferer = when {
                 cleanEmbed.contains("yourupload.com", true) -> "https://www.yourupload.com/"
                 cleanEmbed.contains("mp4upload.com", true) -> "https://www.mp4upload.com/"

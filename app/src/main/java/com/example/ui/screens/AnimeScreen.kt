@@ -53,6 +53,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AnimeItem
 import com.example.model.AnimeSource
+import com.example.ui.AnimePlayRequest
 import com.example.ui.AnimeUiState
 import com.example.ui.AnimeViewModel
 import com.example.ui.components.TvSelectableRow
@@ -64,7 +65,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun AnimeScreen(
     viewModel: AnimeViewModel,
-    onPlay: (url: String, title: String, headers: Map<String, String>) -> Unit,
+    onPlay: (AnimePlayRequest) -> Unit,
+    isVodPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalTvPalette.current
@@ -75,6 +77,10 @@ fun AnimeScreen(
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) { viewModel.refreshSources() }
+    // Back from the fullscreen player returns to this anime's detail/server list.
+    LaunchedEffect(isVodPlaying) {
+        if (!isVodPlaying) viewModel.reopenDetailAfterPlayback()
+    }
 
     // Movie/Show-style live search; debounce network search across all anime sources.
     LaunchedEffect(query) {
@@ -178,7 +184,7 @@ fun AnimeScreen(
             state = state,
             onClose = { viewModel.closeDetail() },
             onSelectEpisode = { viewModel.selectEpisode(it) },
-            onPlayServer = { viewModel.playServer(it) { url, title, headers -> onPlay(url, title, headers) } },
+            onPlayServer = { viewModel.playServer(it) { request -> onPlay(request) } },
         )
     }
 }

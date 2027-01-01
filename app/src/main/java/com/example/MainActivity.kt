@@ -862,7 +862,8 @@ private fun TiviPlayerRoot(
               val animeViewModel: AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
               AnimeScreen(
                 viewModel = animeViewModel,
-                onPlay = { url, title, headers -> viewModel.playVodUrl(url, title, headers = headers) },
+                onPlay = { request -> viewModel.playAnime(request) },
+                isVodPlaying = session.isVodFullscreen,
                 modifier = Modifier.fillMaxSize(),
               )
             }

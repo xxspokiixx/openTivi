@@ -24,7 +24,12 @@ import com.example.data.db.TvgSourceEntity
 import com.example.data.network.AppUpdate
 import com.example.data.network.AppVersion
 import com.example.data.network.UpdateChecker
+import com.example.AnimeWebPlayerActivity
 import com.example.data.prefs.AppPreferences
+import com.example.data.remote.AnimeRepository
+import com.example.model.AnimeSource
+import com.example.model.EpisodeSummary
+import com.example.model.VideoServerOption
 import com.example.data.prefs.BufferSizeOption
 import com.example.data.prefs.ChannelSortOrder
 import com.example.data.prefs.DecoderMode
@@ -136,6 +141,15 @@ data class StrorrentDialogState(
   val playbackOpen: Boolean = false,
   val playbackIssue: PlaybackIssue? = null,
   val failedStream: StremioStream? = null,
+)
+
+private data class AnimePlayback(
+  val source: AnimeSource,
+  val server: VideoServerOption,
+  val episodes: List<EpisodeSummary>,
+  val currentIndex: Int,
+  val showTitle: String,
+  val showImage: String,
 )
 
 private data class StrorrentQueue(
@@ -418,6 +432,8 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private var xugarSubtitleSeason = 0
   private var strorrentQueue: StrorrentQueue? = null
   private var strorrentPlayback: StrorrentPlaybackSession? = null
+  private var animePlayback: AnimePlayback? = null
+  private val animeRepository by lazy { AnimeRepository(application) }
   private var strorrentPriorityJob: Job? = null
   private val strorrentPrefs by lazy { StrorrentPrefs(getApplication()) }
   private val strorrentAddons by lazy { AddonManager(getApplication()) }
@@ -1239,6 +1255,118 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     playerController.playMedia(playUrl, title, enginePrefs, headers = headers)
   }
 
+  fun playAnime(request: AnimePlayRequest) {
+    stopChannelRecovery()
+    finishVodRecording()
+    clearSeriesQueues()
+    val prefs = prefsRepo.current
+    val episode = request.episodes.getOrNull(request.episodeIndex)
+    val next = nextEpisodeIndex(request.episodes, request.episodeIndex)?.let { request.episodes[it] }
+    animePlayback = AnimePlayback(
+      source = request.source,
+      server = request.server,
+      episodes = request.episodes,
+      currentIndex = request.episodeIndex,
+      showTitle = request.showTitle,
+      showImage = request.showImage,
+    )
+    sessionState.update {
+      it.copy(
+        isVodFullscreen = true,
+        isFullscreen = true,
+        isStrorrentPlayback = false,
+        currentVodTitle = request.title,
+        currentVodUrl = request.url,
+        currentMovieId = -1L,
+        currentEpisodeId = -1L,
+        currentSeriesId = -1L,
+        currentRecordingId = -1L,
+        subtitleVideoKey = if (episode != null) "anime:${request.source.name}:${episode.episodeSlug}" else "anime:${request.source.name}:${request.title}",
+        subtitleTitle = request.showTitle,
+        subtitleAltTitle = "",
+        subtitleYear = "",
+        subtitleType = if (request.episodes.isNotEmpty()) "series" else "movie",
+        subtitleSeason = 0,
+        subtitleEpisode = episode?.episodeNumber ?: 0,
+        subtitleImdbId = "",
+        hasNextEpisode = next != null,
+        nextEpisodeSeason = 0,
+        nextEpisodeNumber = next?.episodeNumber ?: 0,
+        nextEpisodeTitle = next?.title.orEmpty(),
+        nextEpisodeLabel = next?.let {
+          if (it.title.isNotBlank() && it.title != "Episode ${it.episodeNumber}") "E${it.episodeNumber} - ${it.title}"
+          else "E${it.episodeNumber}"
+        }.orEmpty(),
+        nextEpisodeThumbnail = if (next != null) request.showImage else "",
+        nextUpShowName = request.showTitle,
+        // Anime episodes get the same 90s skip-intro window as XuGar/Shows playback.
+        introEndMs = if (episode != null) 90_000L else 0L,
+        introSkipped = false,
+      )
+    }
+    playerController.playMedia(request.url, request.title, prefs, headers = request.headers)
+  }
+
+  private fun advanceAnimeEpisode() {
+    val current = animePlayback ?: return
+    val nextIndex = nextEpisodeIndex(current.episodes, current.currentIndex)
+    if (nextIndex == null) {
+      exitVodPlayback()
+      return
+    }
+    val nextEp = current.episodes[nextIndex]
+    viewModelScope.launch {
+      val state = sessionState.value
+      if (!state.isVodFullscreen || animePlayback !== current) return@launch
+      val servers = animeRepository.fetchEpisodeServers(current.source, nextEp.episodeSlug).getOrDefault(emptyList())
+      val ordered = servers.sortedBy { if (it.serverName.equals(current.server.serverName, ignoreCase = true)) 0 else 1 }
+      var chosenUrl: String? = null
+      var chosenServer: VideoServerOption? = null
+      var chosenHeaders: Map<String, String> = emptyMap()
+      for (server in ordered) {
+        val url = animeRepository.resolveDirectStream(server, current.source) ?: continue
+        val referer = server.streamReferer?.takeIf { it.isNotBlank() }
+          ?: current.source.baseUrl.takeIf { it.isNotBlank() }
+        chosenUrl = url
+        chosenServer = server
+        chosenHeaders = buildMap { if (referer != null) put("Referer", referer) }
+        break
+      }
+      if (animePlayback !== current || !sessionState.value.isVodFullscreen) return@launch
+      val selectedServer = chosenServer
+      val selectedUrl = chosenUrl
+      if (selectedUrl != null && selectedServer != null) {
+        val title = buildString {
+          append(current.showTitle)
+          append(" - E${nextEp.episodeNumber}")
+          if (nextEp.title.isNotBlank() && nextEp.title != "Episode ${nextEp.episodeNumber}") append(" - ${nextEp.title}")
+        }
+        playAnime(
+          AnimePlayRequest(
+            url = selectedUrl,
+            title = title,
+            headers = chosenHeaders,
+            source = current.source,
+            server = selectedServer,
+            episodes = current.episodes,
+            episodeIndex = nextIndex,
+            showTitle = current.showTitle,
+            showImage = current.showImage,
+          ),
+        )
+      } else {
+        val embed = ordered.firstOrNull { it.embedUrl.startsWith("http", ignoreCase = true) }
+        if (embed != null) {
+          exitVodPlayback()
+          runCatching { AnimeWebPlayerActivity.start(getApplication(), embed.embedUrl, embed.streamReferer ?: current.source.baseUrl) }
+        } else {
+          showStatus("No server for next episode")
+          exitVodPlayback()
+        }
+      }
+    }
+  }
+
   /** Plays a resolved Stremio stream and remembers the series episode order for auto-advance. */
   fun playStrorrentStream(
     url: String,
@@ -1454,6 +1582,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   private fun hasNextQueuedEpisode(): Boolean {
+    animePlayback?.let { anime ->
+      if (nextEpisodeIndex(anime.episodes, anime.currentIndex) != null) return true
+    }
     if (xugarEpisodes.isNotEmpty()) {
       return nextEpisodeIndex(xugarEpisodes, xugarEpisodeIndex) != null
     }
@@ -1528,6 +1659,7 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
     xugarEpisodeIndex = -1
     strorrentQueue = null
     strorrentPlayback = null
+    animePlayback = null
     strorrentPriorityJob?.cancel()
     strorrentPriorityJob = null
     activeXtreamSeries = null
@@ -1545,7 +1677,9 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   private fun onPlaybackEnded(force: Boolean = false) {
     val state = sessionState.value
     if (!state.isVodFullscreen || (!force && !prefsRepo.current.autoPlayNextEpisode)) return
-    if (state.currentEpisodeId > 0L && state.currentSeriesId > 0L) {
+    if (animePlayback != null) {
+      advanceAnimeEpisode()
+    } else if (state.currentEpisodeId > 0L && state.currentSeriesId > 0L) {
       advanceXtreamEpisode(state.currentSeriesId, state.currentEpisodeId)
     } else if (xugarEpisodes.isNotEmpty()) {
       advanceXugarEpisode()

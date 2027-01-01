@@ -254,15 +254,16 @@ class TioAnimeScraper {
                     val serverName = inner.getOrNull(0)?.jsonPrimitive?.content ?: "Server"
                     val embedUrl = inner.getOrNull(1)?.jsonPrimitive?.content.orEmpty()
                     if (HttpClientProvider.isSafeHttpUrl(embedUrl)) {
-                        val extracted = StreamExtractor.extractDirectStream(embedUrl, url)
+                        // Resolve the direct stream lazily when the user picks the server so the
+                        // server list shows immediately (important on low-RAM TVs).
                         servers += VideoServerOption(
                             serverName = serverName,
                             audioLang = "SUB",
                             embedUrl = embedUrl,
-                            directStreamUrl = extracted.directUrl,
-                            streamReferer = extracted.referer,
-                            streamMimeType = extracted.mimeType,
-                            subtitles = extracted.subtitles,
+                            directStreamUrl = null,
+                            streamReferer = url,
+                            streamMimeType = null,
+                            subtitles = emptyList(),
                         )
                     }
                 }
