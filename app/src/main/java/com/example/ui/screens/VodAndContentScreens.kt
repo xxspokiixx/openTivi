@@ -259,9 +259,10 @@ fun MoviesScreen(
   }
 
   uiState.session.inspectedMovie?.let { movie ->
-    val similar = remember(movie.id, movie.categoryId, movie.playlistId, uiState.movies) {
+    val fallbackSimilar = remember(movie.id, movie.categoryId, movie.playlistId, uiState.movies) {
       similarMovies(movie, uiState.movies)
     }
+    val similar = uiState.session.inspectedMovieSimilar.takeIf { it.isNotEmpty() } ?: fallbackSimilar
     MovieDetailDialog(
       movie = movie,
       similar = similar,
@@ -373,9 +374,10 @@ fun ShowsScreen(
   }
 
   uiState.session.inspectedSeries?.let { show ->
-    val similar = remember(show.id, show.categoryId, show.playlistId, uiState.series) {
+    val fallbackSimilar = remember(show.id, show.categoryId, show.playlistId, uiState.series) {
       similarSeries(show, uiState.series)
     }
+    val similar = uiState.session.inspectedSeriesSimilar.takeIf { it.isNotEmpty() } ?: fallbackSimilar
     SeriesDetailDialog(
       series = show,
       episodes = uiState.session.inspectedSeriesEpisodes,

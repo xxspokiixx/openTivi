@@ -110,6 +110,31 @@ class PlaylistRepository(
   private val lowRamDevice: Boolean by lazy { isLowRamDevice(context) }
   private val movieDetailsAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
   private val seriesDetailsAttempted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+  private val movieOriginalTitles = java.util.concurrent.ConcurrentHashMap<Long, String>()
+
+  /** Provider original title (e.g. o_name) remembered from get_vod_info, for IMDb title lookup. */
+  fun originalTitleFor(movieId: Long): String? = movieOriginalTitles[movieId]
+
+  /** Returns the provider original title, fetching get_vod_info once when it was not cached yet. */
+  suspend fun resolveOriginalTitle(movie: MovieEntity): String? = withContext(Dispatchers.IO) {
+    movieOriginalTitles[movie.id]?.let { return@withContext it }
+    if (movie.xcId <= 0L) return@withContext null
+    val playlist = db.playlistDao().getById(movie.playlistId) ?: return@withContext null
+    if (playlist.playlistType != "XTREAM") return@withContext null
+    val info = runCatching {
+      apiClient.fetchVodInfo(
+        playlist.xtreamServer,
+        playlist.xtreamUsername,
+        playlist.xtreamPassword,
+        movie.xcId,
+        prefs.current.userAgent,
+      )
+    }.getOrNull() ?: return@withContext null
+    val original = info.originalTitle.trim()
+      .takeIf { it.isNotEmpty() && !it.equals(movie.name.trim(), ignoreCase = true) }
+    if (original != null) movieOriginalTitles[movie.id] = original
+    original
+  }
 
   /** True once every catalog flow has emitted real Room data (not just the cached snapshot seed). */
   val roomCatalogReady: Boolean get() = roomFlowMask == 0xFF
@@ -1037,6 +1062,8 @@ class PlaylistRepository(
       )
     }.getOrNull() ?: return@withContext movie
     val providerPlot = info.plot.ifBlank { movie.plot }
+    info.originalTitle.trim().takeIf { it.isNotEmpty() && !it.equals(movie.name.trim(), ignoreCase = true) }
+      ?.let { movieOriginalTitles[movie.id] = it }
     val plot = providerPlot.ifBlank {
       cinemetaSynopsis(
         listOf(movie.name, info.title, info.originalTitle),

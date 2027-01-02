@@ -75,6 +75,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.repo.ImdbSimilar
+import com.example.data.repo.SimilarTitle
 import com.example.strorrent.AddonManager
 import com.example.strorrent.PlaybackIssue
 import com.example.strorrent.PrefsHealthRecordStore
@@ -674,8 +676,12 @@ fun StrorrentScreen(
 
   val watchProgress = remember(d.seriesEpisodes, progressTick) { prefs.watchProgressMap() }
   d.meta?.let { current ->
-    val similar = remember(current.imdbId, current.type, catalogs, results) {
-      similarStremio(current, catalogs.map { it.all }, results)
+    var imdbSimilar by remember(current.imdbId) { mutableStateOf<List<SimilarTitle>>(emptyList()) }
+    LaunchedEffect(current.imdbId, current.type) {
+      imdbSimilar = if (current.imdbId.startsWith("tt")) ImdbSimilar.byImdbId(current.imdbId) else emptyList()
+    }
+    val similar = remember(current.imdbId, current.type, catalogs, results, imdbSimilar) {
+      similarStremio(current, catalogs.map { it.all }, results, imdbSimilar)
     }
     Dialog(
       onDismissRequest = { stepBack() },

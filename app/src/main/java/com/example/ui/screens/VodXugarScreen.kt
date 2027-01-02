@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.example.R
+import com.example.data.repo.ImdbSimilar
 import com.example.titan.MihogarDirectClient
 import com.example.titan.RangerVodBridge
 import com.example.titan.VodEpisode
@@ -189,6 +190,7 @@ fun VodXugarScreen(
   var error by remember { mutableStateOf("") }
   var episodes by remember { mutableStateOf<List<VodEpisode>>(emptyList()) }
   var episodeError by remember { mutableStateOf("") }
+  var similarOnline by remember { mutableStateOf<List<XugarVodItem>>(emptyList()) }
 
   val categories = remember(items, sectionType) {
     listOf(NOVEDADES) + items.filter { it.type == sectionType }.map { it.category }
@@ -280,6 +282,24 @@ fun VodXugarScreen(
     }
   }
 
+  // "More like this" from IMDb recommendations, matched against the XuGar catalog.
+  LaunchedEffect(selected?.id) {
+    similarOnline = emptyList()
+    val current = selected ?: return@LaunchedEffect
+    val imdbType = if (current.type == "teleplay") "series" else "movie"
+    val suggestions = withContext(Dispatchers.IO) {
+      ImdbSimilar.suggestionsFor(
+        context.applicationContext,
+        listOf(current.name, current.alias),
+        current.year.take(4),
+        imdbType,
+      )
+    }
+    if (selected?.id == current.id && suggestions.isNotEmpty()) {
+      similarOnline = similarXugarOnline(current, items, suggestions)
+    }
+  }
+
   fun play(
     contentId: String,
     title: String,
@@ -324,7 +344,8 @@ fun VodXugarScreen(
   }
 
   selected?.let { item ->
-    val similar = remember(item.id, items) { similarXugar(item, items) }
+    val fallbackSimilar = remember(item.id, items) { similarXugar(item, items) }
+    val similar = similarOnline.takeIf { it.isNotEmpty() } ?: fallbackSimilar
     AlertDialog(
       onDismissRequest = { selected = null },
       title = { Text(item.name) },

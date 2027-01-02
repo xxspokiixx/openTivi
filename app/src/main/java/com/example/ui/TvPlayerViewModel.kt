@@ -48,6 +48,9 @@ import com.example.data.prefs.PinVerifyResult
 import com.example.data.prefs.PlayerEngine
 import com.example.data.repo.CatalogSnapshot
 import com.example.data.repo.CatalogSnapshotStore
+import com.example.data.repo.ImdbSimilar
+import com.example.ui.screens.similarMoviesOnline
+import com.example.ui.screens.similarSeriesOnline
 import com.example.data.repo.EpgNameIndex
 import com.example.data.repo.buildEpgMatchMap
 import com.example.data.repo.epgChannelPairs
@@ -326,8 +329,10 @@ data class TvUiSessionState(
   val selectedMovieCategoryId: Long? = null,
   val selectedSeriesCategoryId: Long? = null,
   val inspectedMovie: MovieEntity? = null,
+  val inspectedMovieSimilar: List<MovieEntity> = emptyList(),
   val inspectedSeries: SeriesEntity? = null,
   val inspectedSeriesEpisodes: List<EpisodeEntity> = emptyList(),
+  val inspectedSeriesSimilar: List<SeriesEntity> = emptyList(),
   val allTvgChannels: List<TvgChannelEntity> = emptyList(),
   val availableUpdate: AppUpdate? = null,
   val updateProgress: Float? = null,
@@ -1840,13 +1845,27 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun inspectMovie(movie: MovieEntity?) {
-    sessionState.update { it.copy(inspectedMovie = movie) }
+    sessionState.update { it.copy(inspectedMovie = movie, inspectedMovieSimilar = emptyList()) }
     if (movie != null) {
       viewModelScope.launch {
-        val enriched = runCatching { playlistRepo.loadMovieDetails(movie) }.getOrNull() ?: return@launch
+        val enriched = runCatching { playlistRepo.loadMovieDetails(movie) }.getOrNull() ?: movie
         if (enriched != movie) {
           sessionState.update {
             if (it.inspectedMovie?.id == movie.id) it.copy(inspectedMovie = enriched) else it
+          }
+        }
+        val originalTitle = runCatching { playlistRepo.resolveOriginalTitle(enriched) }.getOrNull()
+        val suggestions = ImdbSimilar.suggestionsFor(
+          getApplication(),
+          listOfNotNull(enriched.name, originalTitle),
+          enriched.year.take(4),
+          "movie",
+        )
+        if (suggestions.isEmpty()) return@launch
+        val matched = similarMoviesOnline(enriched, uiState.value.movies, suggestions)
+        if (matched.isNotEmpty()) {
+          sessionState.update {
+            if (it.inspectedMovie?.id == movie.id) it.copy(inspectedMovieSimilar = matched) else it
           }
         }
       }
@@ -1854,13 +1873,31 @@ class TvPlayerViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun inspectSeries(series: SeriesEntity?) {
-    sessionState.update { it.copy(inspectedSeries = series, inspectedSeriesEpisodes = emptyList()) }
+    sessionState.update {
+      it.copy(inspectedSeries = series, inspectedSeriesEpisodes = emptyList(), inspectedSeriesSimilar = emptyList())
+    }
     if (series != null) {
       viewModelScope.launch {
-        val details = runCatching { playlistRepo.loadSeriesDetails(series) }.getOrNull() ?: return@launch
-        sessionState.update {
-          if (it.inspectedSeries?.id != series.id) it
-          else it.copy(inspectedSeries = details.series, inspectedSeriesEpisodes = details.episodes)
+        val details = runCatching { playlistRepo.loadSeriesDetails(series) }.getOrNull()
+        val target = details?.series ?: series
+        if (details != null) {
+          sessionState.update {
+            if (it.inspectedSeries?.id != series.id) it
+            else it.copy(inspectedSeries = details.series, inspectedSeriesEpisodes = details.episodes)
+          }
+        }
+        val suggestions = ImdbSimilar.suggestionsFor(
+          getApplication(),
+          listOf(target.name),
+          target.year.take(4),
+          "series",
+        )
+        if (suggestions.isEmpty()) return@launch
+        val matched = similarSeriesOnline(target, uiState.value.series, suggestions)
+        if (matched.isNotEmpty()) {
+          sessionState.update {
+            if (it.inspectedSeries?.id == series.id) it.copy(inspectedSeriesSimilar = matched) else it
+          }
         }
       }
     }
